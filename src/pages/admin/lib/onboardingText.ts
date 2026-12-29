@@ -65,6 +65,7 @@ export function timelineText(e: OnboardingTimelineEntry): { text: string; note?:
     case "payroll_saved": return { text: `Payroll details saved: ${fields(d)}` };
     case "xero_payroll_on": return { text: "Paid through Xero payroll: switched on" };
     case "xero_payroll_off": return { text: "Paid through Xero payroll: switched off" };
+    case "payroll_cleared": return { text: `Removed: ${fields(d)}${d.bank ? ` (${String(d.bank)})` : ""}`, note: String(d.reason ?? "") || undefined };
     case "bank_removed": return { text: "Bank details removed" };
     case "bank_revealed": return { text: "Bank details revealed (viewed in full)" };
     case "tax_super_saved": return { text: "Tax and super answers saved" };

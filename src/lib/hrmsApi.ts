@@ -119,7 +119,7 @@ export const correctTime = (profileId: string, supersedes: string | null, kind: 
 
 /* ------------------------------------------------------------------ pay schedules and periods */
 export type PeriodStatus = "open" | "locked" | "exported";
-export interface PayPeriod { id: string; scheduleId: string; startDate: string; endDate: string; payDate: string; status: PeriodStatus; lockedAt: string | null; exportedAt: string | null; scheduleName: string; frequency: "fortnightly" | "monthly" }
+export interface PayPeriod { id: string; scheduleId: string; startDate: string; endDate: string; payDate: string; status: PeriodStatus; lockedAt: string | null; exportedAt: string | null; /** Why a locked period cannot be unlocked (Admins only). */ unlockBlocked?: string | null; scheduleName: string; frequency: "fortnightly" | "monthly" }
 export interface PaySchedule { id: string; name: string; frequency: "fortnightly" | "monthly"; anchorDate: string; payDateOffsetDays: number; isActive: boolean; updatedAt: string; employeeCount?: number; periods?: PayPeriod[] }
 export interface EmployeePay {
   profileId: string; payScheduleId: string | null; payScheduleName: string | null; payBasis: "salary" | "hourly" | null; rate: number | null; ordinaryHoursWeek: number | null;
@@ -403,6 +403,9 @@ export interface PayrollInput { phone: string; dateOfBirth: string; address: { l
 export type PayrollSaved = { saved: true; changed: string[]; payroll: Payroll } | { saved: false; errors: Record<string, string> } | { saved: false; warning: string };
 export const getPayroll = (profileId: string) => rpc<Payroll>("hr_admin_payroll", { p_profile: profileId }, "Their payroll details could not be loaded.");
 export const savePayroll = (profileId: string, input: PayrollInput) => changed(rpc<PayrollSaved>("hr_admin_payroll_save", { p_profile: profileId, p: input }, "The payroll details could not be saved."));
+export type PayrollPart = "bank" | "tax" | "super";
+/** PAYROLL-LIVE-TEST: details saved by mistake, removed in Skyline with a reason. Nothing goes to Xero. */
+export const clearPayroll = (profileId: string, parts: PayrollPart[], reason: string) => changed(rpc<{ removed: string[]; payroll: Payroll }>("hr_admin_payroll_clear", { p_profile: profileId, p_parts: parts, p_reason: reason }, "The details could not be removed."));
 export const previewPayroll = (profileId: string, input: PayrollInput) => rpc<{ errors: Record<string, string>; xero: XeroStaff }>("hr_admin_payroll_save", { p_profile: profileId, p: input, p_preview: true }, "The changes could not be checked.");
 /** Only the given choices change. */
 export const xeroSettingsSave = (s: { earningsRateId?: string | null; overtimeRateId?: string | null; payrollCalendarId?: string | null; defaultSuperFundId?: string | null; holidayRateId?: string | null; scheduleId?: string; scheduleCalendarId?: string | null }) => changed(rpc<XeroLinkState>("hr_xero_settings_save", { p_settings: s }, "The Xero settings could not be saved."));

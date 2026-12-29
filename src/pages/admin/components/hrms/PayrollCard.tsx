@@ -1,12 +1,14 @@
 // PAYROLL-ONE-PLACE (owner 2026-12-29): a person's pay in one place: what is filled, whether they are ready to be paid, what differs in Xero, and the one Payroll form.
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screens only; what is missing and what differs is decided on the server (fixedRules.ts); no configurable value.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
+import { Modal } from "@/components/hr/HrDrawer";
 import { ALERT, Badge, LINK, NOTICE, Saved } from "@/components/hr/HrUi";
 import LoadingState from "@/components/ui/LoadingState";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonReady } from "@/lib/reason";
 import { Button, Card } from "@/pages/admin/components/ui";
-import { EMPTY_BANK, formatBsb, revealEmployeeBank, saveEmployeeBank, type EmployeeBank } from "@/lib/employeesApi";
-import { getPayroll, staffXero, type PayReady, type Payroll, type XeroStaff } from "@/lib/hrmsApi";
+import { formatBsb, revealEmployeeBank, type EmployeeBank } from "@/lib/employeesApi";
+import { clearPayroll, getPayroll, staffXero, type PayReady, type Payroll, type PayrollPart, type XeroStaff } from "@/lib/hrmsApi";
 import { fmtDate, fmtDateTime, hoursLabel, money, weekdayNames } from "@/lib/hrTime";
 import { useDataChanged } from "@/lib/liveData";
 import { neededText, taxText, tfnText, xeroMatched } from "./xeroText";
@@ -27,8 +29,31 @@ export function ReadyText({ ready, testId }: { ready: PayReady; testId?: string 
     {ready.warnings.length ? <p className="mt-1 break-words text-sm text-foreground-700">{ready.warnings.map((m) => m.label).join(". ")}.</p> : null}</div>;
 }
 
+/** What is saved in Skyline and can be removed: the bank account, the tax answers, the super. */
+const savedParts = (d: Payroll): { id: PayrollPart; label: string; text: string }[] => {
+  const h = d.here, tax = h.tax;
+  return [...(h.bank.last3 ? [{ id: "bank" as const, label: "Bank account", text: `${h.bank.accountName}, account ending ${h.bank.last3}` }] : []),
+    ...(tax.residency || tax.threshold || tax.loan || tax.tfnReason ? [{ id: "tax" as const, label: "Tax details", text: taxText(tax) || (tax.tfnReason ? `Tax file number: ${tfnText(tax, false)}` : "Started, not complete") }] : []),
+    ...(h.super.choice || h.super.member ? [{ id: "super" as const, label: "Super", text: h.super.text || "Started, not complete" }] : [])];
+};
+
+/** PAYROLL-LIVE-TEST (owner 2026-12-29): details saved by mistake, removed with a reason. */
+function RemoveDetails({ d, first, onClose, onDone }: { d: Payroll; first: PayrollPart[]; onClose: () => void; onDone: (text: string) => void }) {
+  const parts = savedParts(d), [picked, setPicked] = useState<PayrollPart[]>(first), [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const save = async () => { setBusy(true); setError(""); try { const r = await clearPayroll(d.profileId, picked, reason.trim()); onDone(`Removed: ${r.removed.join(", ")}.`); } catch (e) { setError(messageOf(e)); setBusy(false); } };
+  return <Modal open title="Remove payroll details" width="max-w-lg" closable={!busy} onClose={onClose} footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+    <NeedsButton variant="danger" missing={[picked.length ? "" : "what to remove", reasonReady(reason) ? "" : "a reason"]} disabled={busy} onClick={() => void save()} data-testid="payroll-clear-save">{busy ? "Removing…" : "Remove"}</NeedsButton></>}>
+    <div className="space-y-4" data-testid="payroll-clear">
+      <fieldset className="space-y-2"><legend className="mb-1.5 text-label font-medium text-foreground-800">What to remove</legend>{parts.map((p) => <label key={p.id} className="flex cursor-pointer items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-500" checked={picked.includes(p.id)} onChange={(e) => setPicked((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))} data-testid={`payroll-clear-${p.id}`} />
+        <span className="min-w-0"><b className="font-semibold text-foreground-950">{p.label}</b><span className="block break-words text-foreground-600">{p.text}</span></span></label>)}</fieldset>
+      <ReasonBox value={reason} onChange={setReason} hint="Kept in their history" testId="payroll-clear-reason" />
+      <p className="text-sm text-foreground-700">They are deleted in Skyline and cannot be brought back. Nothing is sent to Xero{d.xero.person?.xeroEmployeeId ? ", which keeps what it has" : ""}.</p>
+      {error ? <p role="alert" className={ALERT}>{error}</p> : null}
+    </div></Modal>;
+}
+
 export default function PayrollCard({ profileId, onChanged }: { profileId: string; onChanged?: () => void }) {
-  const [d, setD] = useState<Payroll | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [full, setFull] = useState<EmployeeBank | null>(null), [removing, setRemoving] = useState(false);
+  const [d, setD] = useState<Payroll | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [full, setFull] = useState<EmployeeBank | null>(null), [removing, setRemoving] = useState<PayrollPart[] | null>(null);
   const load = useCallback(async () => { try { setD(await getPayroll(profileId)); setError(""); } catch (e) { setError(messageOf(e)); } }, [profileId]);
   useEffect(() => { setFull(null); void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
@@ -42,7 +67,7 @@ export default function PayrollCard({ profileId, onChanged }: { profileId: strin
   const either = (mine: string, field: string) => { const there = matched ? rows.find((c) => c.field === field)?.there : ""; return mine || (there ? <>{there}<span className="block text-xs text-foreground-600">From Xero</span></> : ""); };
   const extras = h.extras.filter((e) => !e.removed);
   return <Card className="p-5" data-testid="payroll-card">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-heading text-base font-bold text-foreground-950">Payroll</h2><Button size="sm" onClick={() => setOpen(true)} data-testid="payroll-open">{p?.pending && !p.pending.sending ? "Open and retry" : "Edit payroll"}</Button></div>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-heading text-base font-bold text-foreground-950">Payroll</h2><div className="flex flex-wrap gap-2">{savedParts(d).length ? <Button size="sm" variant="outline" onClick={() => setRemoving([])} data-testid="payroll-remove">Remove details</Button> : null}<Button size="sm" onClick={() => setOpen(true)} data-testid="payroll-open">{p?.pending && !p.pending.sending ? "Open and retry" : "Edit payroll"}</Button></div></div>
     <Saved text={notice} onDone={() => setNotice("")} testId="payroll-saved" />
     {error ? <p role="alert" className={`mb-3 ${ALERT}`}>{error}</p> : null}
     <div className="mb-4 space-y-2" data-testid="payroll-state">
@@ -56,14 +81,13 @@ export default function PayrollCard({ profileId, onChanged }: { profileId: strin
       {item("Job title", either(h.jobTitle, "jobTitle"))}{item("Start date", h.startDate ? fmtDate(h.startDate, { day: "numeric", month: "short", year: "numeric" }) : either("", "startDate"))}
       {item("Bank account", h.bank.last3 ? <>{bank ? <span data-testid="payroll-bank-full">{bank.accountName}, BSB {bank.bsb}, account {bank.accountNumber}</span> : `${h.bank.accountName}, account ending ${h.bank.last3}`}<span className="mt-0.5 flex flex-wrap gap-x-3 text-xs">
         {full ? <button type="button" className={LINK} onClick={() => setFull(null)} data-testid="bank-hide">Hide</button> : <button type="button" className={LINK} disabled={busy} title="Shown in full and recorded in their history" onClick={() => void run(async () => { setFull(await revealEmployeeBank(profileId)); onChanged?.(); })} data-testid="bank-reveal">Reveal</button>}
-        <button type="button" className={LINK} disabled={busy} onClick={() => setRemoving(true)} data-testid="bank-remove">Remove</button></span></> : either("", "bank"), "payroll-now-bank")}
+        <button type="button" className={LINK} disabled={busy} onClick={() => setRemoving(["bank"])} data-testid="bank-remove">Remove</button></span></> : either("", "bank"), "payroll-now-bank")}
       {d.contractor ? null : <>{item("Tax", h.tax.whm ? "Working holiday visa: payroll sets their tax in Xero" : either(taxText(h.tax), "tax"), "payroll-now-tax")}{item("Tax file number", tfnText(h.tax, matched && rows.find((c) => c.field === "tfn")?.there === "In Xero"), "payroll-now-tfn")}
         {item("Super", either(h.super.text, "super") || (h.super.choice ? "Started, not complete" : ""), "payroll-now-super")}{item("Regular extras", extras.length ? extras.map((e) => `${e.name} ${money(e.amount)}`).join(", ") : "None", "payroll-now-extras")}</>}
       {pay.award ? item("Award", pay.award) : null}{d.contractor || !d.inXero ? null : item("Xero employee", p?.xeroName ?? (x.connected ? "Not in Xero yet" : "Xero is not connected"), "payroll-now-xero")}
     </dl>
     {open ? <PayrollDrawer profileId={profileId} onClose={() => setOpen(false)} onDone={(text) => { setNotice(text); setFull(null); onChanged?.(); void load(); }} /> : null}
-    <ConfirmDialog open={removing} title="Remove the bank account?" confirmLabel="Remove" message={`The saved account is deleted in Skyline and cannot be brought back.${matched ? " Xero keeps the account it has." : ""}`} onCancel={() => setRemoving(false)}
-      onConfirm={() => { setRemoving(false); void run(async () => { await saveEmployeeBank(profileId, EMPTY_BANK); setFull(null); setNotice("The bank account was removed."); onChanged?.(); await load(); }); }} />
+    {removing ? <RemoveDetails d={d} first={removing} onClose={() => setRemoving(null)} onDone={(text) => { setRemoving(null); setFull(null); setNotice(text); onChanged?.(); void load(); }} /> : null}
   </Card>;
 }
 

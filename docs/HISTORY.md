@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 PAYROLL-LIVE-TEST 2: the period with leave, details saved by mistake, and Unlock (live: migration 20261229130000)
+Owner task "LEAVE TEST for ZZ Test Two", "MIHIR (ST0014)", "OTHER FIXES", under the PAYROLL-LIVE-TEST approval. rules-register: PAYROLL-LIVE-TEST
+- A period with one day of annual leave, Christmas Day and eight worked days went to the Demo Company (AU): the hours in one timesheet, the leave once as leave and not on the timesheet. Skyline and Xero show the same hours, gross, tax, super and net. Xero added no leave loading. The pay run stays a draft.
+- New: Remove details on the Payroll card (hr_admin_payroll_clear). An Admin removes the bank account, the tax details or the super of one person with a reason; the reason stays in the history, nothing goes to Xero. The old Remove link of the bank account opens the same drawer. Before this tax and super could not be blanked at all.
+- Unlock is no longer offered for a period that cannot be unlocked (pay run posted, or timesheets in Xero). Approve hours and HR settings, Pay schedule say why. The words come from one place in the database (hr.period_unlock_block), which the unlock itself uses.
+- Add leave: the balance beside each name follows the leave that was just added. Hours review: the times are no longer cut off beside their clear button. Payroll setup: a Xero calendar that belongs to another pay schedule is not suggested; it says who uses it.
+- Rules: fixedRules.ts 1 new (details are removed only by an Admin, with a reason), 1 changed (a period with timesheets in Xero). No business rule changed. AVETMISS: no reportable data touched.
+- Tests: xero_exchange.sql 14 new cases (400); hrms.spec.ts: the new parts in "Payroll page", "Payroll for somebody new" and "approve everybody who is ready", desktop and phone.
+
 ## 2026-12-29 CALENDAR-HOVER: moving the mouse over a grey day no longer changes the month (live, screens only)
 Owner "CALENDAR BUG (do this first, release it on its own)". rules-register: none a fault of the calendar put right; no rule changes
 - The date field (src/components/ui/DatePicker.tsx) moved its keyboard day to the day under the mouse, and the month shown follows the keyboard day: over a grey day of the next or previous month the month jumped without a click. The mouse now only highlights. The month changes by the arrows, the month and year lists, the keyboard, or choosing a day.

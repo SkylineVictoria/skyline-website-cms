@@ -90,10 +90,10 @@ export default function PaySchedulesPanel() {
                       <tr key={p.id} data-testid={`period-${p.id}`} className={p.startDate <= today && p.endDate >= today ? "font-semibold" : ""}>
                         <td data-label="Period"><Link to={approveHoursPath(p.id)} className={LINK}>{fmtRange(p.startDate, p.endDate)}</Link>{p.startDate <= today && p.endDate >= today ? <span className="ml-2"><Badge tone="accent">Now</Badge></span> : null}</td>
                         <td data-label="Pay date">{fmtDate(p.payDate)}</td>
-                        <td data-label="Status"><Badge tone={p.status === "exported" ? "success" : p.status === "locked" ? "warn" : "muted"}>{PERIOD_STATUS_LABEL[p.status]}</Badge></td>
+                        <td data-label="Status"><Badge tone={p.status === "exported" ? "success" : p.status === "locked" ? "warn" : "muted"}>{PERIOD_STATUS_LABEL[p.status]}</Badge>{p.unlockBlocked ? <span className="mt-1 block text-xs font-normal text-foreground-600" data-testid={`period-no-unlock-${p.id}`}>{p.unlockBlocked}</span> : null}</td>
                         <td data-label="" data-actions="" className="sm:text-right">
                           {p.status === "open" ? <Button size="sm" variant="outline" disabled={busy === p.id || p.endDate >= today} title={p.endDate >= today ? `Can be locked after ${fmtDate(p.endDate)}` : undefined} onClick={() => setAsking({ id: p.id, kind: "lock" })} data-testid={`period-lock-${p.id}`}>Lock</Button> : null}
-                          {p.status === "locked" ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => setAsking({ id: p.id, kind: "unlock" })} data-testid={`period-unlock-${p.id}`}>Unlock</Button> : null}
+                          {p.status === "locked" && !p.unlockBlocked ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => setAsking({ id: p.id, kind: "unlock" })} data-testid={`period-unlock-${p.id}`}>Unlock</Button> : null}
                         </td>
                       </tr>
                     ))}

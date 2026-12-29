@@ -1,4 +1,4 @@
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
 import PersonLine from "@/components/hr/PersonLine";
 import { ALERT, Badge, FILE, LINK, NOTICE, PageHeader, Saved, SectionTabs, Toolbar } from "@/components/hr/HrUi";
@@ -212,7 +212,8 @@ function AddLeave({ staff, types, preset, onAdded, onClose }: { staff: Staff; ty
   const [results, setResults] = useState<{ name: string; ok: boolean; text: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const patch = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
-  useEffect(() => { const fy = financialYear(); leaveReport(fy.from, todayIso() < fy.to ? todayIso() : fy.to).then(setReport).catch(() => setReport(null)); }, []);
+  const version = useDataVersion(); // LIVE-DATA: the balances beside the names follow what was just added
+  useEffect(() => { const fy = financialYear(); leaveReport(fy.from, todayIso() < fy.to ? todayIso() : fy.to).then(setReport).catch(() => setReport(null)); }, [version]);
   const type = active.find((t) => t.id === form.leaveTypeId);
   const balanceOf = (profileId: string) => report?.rows.find((r) => r.profileId === profileId)?.balances[form.leaveTypeId];
   const nameOf = (id: string) => staff.find((s) => s.profileId === id)?.name ?? "";

@@ -4,6 +4,18 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 PAYROLL-ONE-PLACE stage 1: one Payroll form per employee, one Save, super and regular extras (live: migration 20261229070000, xero-push 20, integrations-admin 27)
+Owner task "Finish the HRMS and Xero payroll integration" with a one-time release approval for its three stages. rules-register: PAYROLL-ONE-PLACE
+- One "Payroll" form on the employee's page (Pay and bank), after Add as Active and after activation: contact and address, start date, job title, pay schedule, hourly or salary, rate, weekly hours, bank, tax, super, regular extras. Blanks are filled in from what Xero has; what is missing is named.
+- One Save: Skyline first (everything or nothing), then Xero. One line beside Save says what changes there ("Pay $50.00 to $65.00, bank account"). A refusal or no answer keeps everything in Skyline, says why and offers Retry. A value that changed in Xero since it was shown stops the update and both are shown.
+- "Paid through Xero payroll" (on by default); off, or a subcontractor: nothing goes to Xero. Super: a fund in Xero, one found by USI or ABN, a self-managed fund, or the default fund; the membership, and one super guarantee line only when there is none. Regular extras change only the lines Skyline added.
+- "Ready to be paid" on the person and in the list: pay, bank, tax or match missing blocks sending their hours; missing super is a warning.
+- Tax file number unchanged: to Xero only, kept nowhere. The onboarding link asks nothing new.
+- Gone: the separate pay, bank, tax, Add to Xero, Fill and Update drawers and "Save here only". Rules: edited in place, 9 new entries in fixedRules.ts; privacy page mentions super and regular allowances.
+- Found on the way: several quick saves could keep open lists from loading again for 30 seconds (each save was counted twice by the guard against endless reloads); one save counts once now (src/lib/liveData.ts).
+- Choices: extras are fixed amounts only (per-unit allowances stay with payroll); the new Xero permissions are asked at once, so one reconnect covers all three stages; without the Demo Company tick a Save stays in Skyline; before activation the person's bank card stays as it was.
+- Checks: type-check, lint, build, 19 offline tests (82 cases for the Xero function), deno check of 64 functions, AVETMISS and business rules PASS. 34 SQL suites on a fresh lab (1,382 versions): 33 pass in full (xero_exchange 277/277), phase2_authorization_red 584/585 (the known case). Browser (lab, pretend Xero), desktop and phone: 17 hrms, 5 staff-admin and 5 staff-registration tests pass. Rolled-back trial on hosted: 38 staff and Xero rows unchanged. NOT RUN: live Xero (the owner does the first real run).
+
 ## 2026-12-29 STUDIO-SIMPLE: Forms, Policies, Publishing and Workflow connections simplified (frontend only)
 Owner spec "Complete and Simplify Forms, Policies, Publishing and Workflow Connections", plus the owner's screen notes of 29 Dec.
 - Wording: Manage existing form in Studio, Use Studio form in workflow, Activate selected form, Automatically use approved updates, Keep using a selected version, Create policy, Using existing configuration.

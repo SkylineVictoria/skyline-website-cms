@@ -239,6 +239,7 @@ test("Add employee: Send an offer emails nobody until the offer or the document 
   // Add as Active now: no email, Active at once, on the employee page.
   const before = (await hrMails(direct.email)).length;
   await fill("active", direct.email);
+  await page.getByTestId("payroll-cancel").click(); // PAYROLL-ONE-PLACE (2026-12-29): their Payroll form comes next, in the same drawer
   await expect(page).toHaveURL(/\/admin\/staff\/employees\/[0-9a-f-]{36}$/);
   expect(sql(`select status from hr.staff_profiles where email = '${direct.email}'`)).toBe("active");
   expect((await hrMails(direct.email)).length).toBe(before);

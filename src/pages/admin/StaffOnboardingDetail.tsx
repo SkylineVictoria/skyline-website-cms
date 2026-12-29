@@ -29,18 +29,15 @@ import { answerText } from "../../../supabase/functions/_shared/document-form";
 import { money, fmtDate, fmtDay, fmtDateTime } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
-import { XeroNote } from "@/pages/admin/components/hrms/XeroPay";
-import { useXeroNew } from "@/pages/admin/components/hrms/useXeroNew";
-import { xeroAskable } from "@/pages/admin/components/hrms/xeroText";
-import { staffXero } from "@/lib/hrmsApi";
-import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
+import { usePayrollForm } from "@/pages/admin/components/hrms/usePayrollForm";
+import PayrollCard, { PayrollNote } from "@/pages/admin/components/hrms/PayrollCard";
+import LeaveBalancesCard from "@/pages/admin/components/hrms/LeaveBalancesCard";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, useHeldQualifications, heldStatusText, type HeldCode } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import StaffCoursesCard from "@/pages/admin/components/hrms/StaffCoursesCard";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
-import TaxDetailsCard from "@/pages/admin/components/hrms/TaxDetailsCard";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import {
   EMAIL_KIND_LABEL, EMPLOYEE_ACTION, EXPIRING_SOON_DAYS, EMPLOYEE_ACTION_TARGET, ONBOARDING_STAGE_HINT, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, employeeActions, expiryState, staffChecklist, staffDocSlug,
@@ -192,8 +189,8 @@ function StaffOnboardingDetailScreen() {
   const [docBusy, setDocBusy] = useState("");
   const [retrying, setRetrying] = useState(0);
   const [editingEmployment, setEditingEmployment] = useState(false);
-  const [xeroFor, setXeroFor] = useState<string | null>(null);
-  const xeroNew = useXeroNew({ profileId: xeroFor, ask: true, onClose: () => { setAction(null); setXeroFor(null); } });
+  const [payFor, setPayFor] = useState<string | null>(null);
+  const payroll = usePayrollForm({ profileId: payFor, added: true, onClose: () => { setAction(null); setPayFor(null); }, onDone: setNotice });
 
   const load = useCallback(async () => {
     try {
@@ -267,10 +264,9 @@ function StaffOnboardingDetailScreen() {
     setBusy(true); setDialogError(""); setNotice("");
     try {
       const result = (await run()) as StaffAdminResult | null;
-      // XERO-PAY-SYNC (owner 2026-12-28): once somebody is activated, the same drawer asks whether they go to Xero as well.
-      // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
-      const askXero = action === "activate" && !!result?.activated && !result.link && xeroAskable(await staffXero(detail.profile.id).catch(() => null));
-      if (askXero) setXeroFor(detail.profile.id); else setAction(null);
+      // PAYROLL-ONE-PLACE (owner 2026-12-29): once somebody is activated, the Payroll form follows in the same drawer.
+      // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
+      if (action === "activate" && result?.activated && !result.link) setPayFor(detail.profile.id); else setAction(null);
       if (result && "link" in result && result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt });
       await load();
       setNotice(doneMessage(action, result));
@@ -471,7 +467,7 @@ function StaffOnboardingDetailScreen() {
         <div className={cell}><dt className="text-xs text-foreground-500">Start date</dt><dd className={big}>{joining ? fmtDate(joining) : "—"}</dd></div>
       </dl>
 
-      {profile.status === "active" ? <div className="mb-4"><XeroNote profileId={profile.id} onDone={setNotice} /></div> : null}
+      {profile.status === "active" ? <div className="mb-4"><PayrollNote profileId={profile.id} onDone={setNotice} /></div> : null}
       <nav className="mb-5 flex flex-wrap gap-1 border-b border-background-200" aria-label="Employee sections">
         {tabs.map((item) => (
           <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} onClick={() => goTab(item.id)} data-testid={`staff-tab-${item.id}`}
@@ -650,7 +646,8 @@ function StaffOnboardingDetailScreen() {
         </div></Card>
       ) : null}
 
-      <BankDetailsCard profileId={profile.id} onChanged={() => void load()} />
+      {/* PAYROLL-ONE-PLACE (owner 2026-12-29): active and former staff have the one Payroll card; before that, what the person entered is checked here */}
+      {profile.status === "active" || profile.status === "inactive" ? <><PayrollCard profileId={profile.id} onChanged={() => void load()} /><LeaveBalancesCard profileId={profile.id} /></> : <><BankDetailsCard profileId={profile.id} onChanged={() => void load()} />
       <Card className="mt-6 p-5"><div data-testid="staff-tax-super">
         <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Tax and super</h2>
         {profile.tax_residency || profile.super_choice ? (
@@ -659,8 +656,7 @@ function StaffOnboardingDetailScreen() {
           </>
         ) : <p className="text-sm text-foreground-600">Not answered yet. The person answers the tax questions on their onboarding link, which never asks for the tax file number. Payroll takes their super.</p>}
       </div></Card>
-      {profile.status === "active" ? <TaxDetailsCard profileId={profile.id} onChanged={() => void load()} /> : null}
-      {profile.status === "active" || profile.status === "inactive" ? <PaySetupCard profileId={profile.id} hasEmployment={Boolean(employment)} /> : null}
+      </>}
 
 
 
@@ -772,9 +768,9 @@ function StaffOnboardingDetailScreen() {
         </div>
       </Modal>
 
-      <Modal open={action !== null} width={xeroFor ? "max-w-2xl" : undefined} fresh={xeroFor ? xeroNew.fresh : ""} closable={!xeroNew.busy} title={xeroFor ? xeroNew.title : spec ? `${spec.label}: ${name}` : ""} onClose={() => { setAction(null); setXeroFor(null); }}
-        footer={xeroFor ? xeroNew.footer : <><Button variant="outline" onClick={() => setAction(null)}>Cancel</Button><NeedsButton variant={spec?.danger ? "danger" : "primary"} missing={spec?.note === "required" ? [reasonMissing(note)] : []} onClick={() => void confirm()} disabled={busy} data-testid="staff-decision-confirm">{busy ? "Working…" : spec?.confirm ?? ""}</NeedsButton></>}>
-        {xeroFor ? xeroNew.body : spec ? (
+      <Modal open={action !== null} width={payFor ? "max-w-2xl" : undefined} fresh={payFor ? payroll.fresh : ""} closable={!payroll.busy} title={payFor ? payroll.title : spec ? `${spec.label}: ${name}` : ""} onClose={() => { setAction(null); setPayFor(null); }}
+        footer={payFor ? payroll.footer : <><Button variant="outline" onClick={() => setAction(null)}>Cancel</Button><NeedsButton variant={spec?.danger ? "danger" : "primary"} missing={spec?.note === "required" ? [reasonMissing(note)] : []} onClick={() => void confirm()} disabled={busy} data-testid="staff-decision-confirm">{busy ? "Working…" : spec?.confirm ?? ""}</NeedsButton></>}>
+        {payFor ? payroll.body : spec ? (
           <div className="space-y-4" data-testid="staff-action-dialog">
             <p className="text-sm text-foreground-700">{spec.explain}</p>
             <p className="text-xs text-foreground-600" data-testid="staff-action-status">

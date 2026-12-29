@@ -12,10 +12,8 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, SidePopups } from "@/pages/admin/components/ui";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
-import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
-import { XeroNote } from "@/pages/admin/components/hrms/XeroPay";
-import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
-import TaxDetailsCard from "@/pages/admin/components/hrms/TaxDetailsCard";
+import LeaveBalancesCard from "@/pages/admin/components/hrms/LeaveBalancesCard";
+import PayrollCard, { PayrollNote } from "@/pages/admin/components/hrms/PayrollCard";
 import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
 import StaffOnboardingDetail from "@/pages/admin/StaffOnboardingDetail";
 import EmployeeDocumentsUpload from "@/pages/admin/components/EmployeeDocumentsUpload";
@@ -63,7 +61,6 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   const [editing, setEditing] = useState(false);
   const [confirmStatus, setConfirmStatus] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [bankVersion, setBankVersion] = useState(0);
   const [editingEmployment, setEditingEmployment] = useState(false);
   const [confirmLink, setConfirmLink] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; category: string; filename: string } | null>(null);
@@ -135,7 +132,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
         onConfirm={() => { const d = removing; setRemoving(null); if (d) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }} />
       {error ? <p role="alert" className="mb-4 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
 
-      {active ? <XeroNote profileId={employee.id} onDone={setNotice} /> : null}
+      {active && tab !== "pay" ? <PayrollNote profileId={employee.id} onDone={setNotice} /> : null}
       <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-4" data-testid="employee-summary">
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Status</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950">{EMPLOYEE_STATUS_LABEL[employee.status]}</dd></div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">My HR sign-in</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950" data-testid="employee-login-state">{signIn}</dd>
@@ -176,7 +173,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
                 {row("Job title", employee.employment.jobTitle)}
                 {row("Job type", employee.employment.employmentType ? EMPLOYMENT_TYPE_LABEL[employee.employment.employmentType] : "")}
                 {row("Work location", employee.employment.workLocation)}
-                {row("Pay type", employee.employment.payType ? PAY_TYPE_LABEL[employee.employment.payType] : "Set in Pay setup")}
+                {row("Pay type", employee.employment.payType ? PAY_TYPE_LABEL[employee.employment.payType] : "Set in Payroll")}
                 {row("Department", employee.employment.department)}
                 {row("Manager", employee.employment.managerName)}
                 {row("Start date", employee.employment.joiningDate ? date(`${employee.employment.joiningDate}T00:00:00`) : "")}
@@ -213,9 +210,8 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
 
       {tab === "pay" ? (
         <div className="space-y-4">
-          <BankDetailsCard key={`bank-${employee.id}-${bankVersion}`} profileId={employee.id} />
-          <TaxDetailsCard profileId={employee.id} />
-          <PaySetupCard profileId={employee.id} hasEmployment />
+          <PayrollCard key={employee.id} profileId={employee.id} />
+          <LeaveBalancesCard profileId={employee.id} />
         </div>
       ) : null}
 
@@ -249,7 +245,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
         </Modal>
       ) : null}
       {editing ? <EmployeeFormDialog id={employee.id} initial={{ firstName: employee.firstName, lastName: employee.lastName, email: employee.email, phone: employee.phone }}
-        onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice("Details saved."); setBankVersion((v) => v + 1); void load(); }} /> : null}
+        onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice("Details saved."); void load(); }} /> : null}
       {confirmStatus && active ? <DeactivateStaff id={employee.id} name={fullName(employee)} onClose={() => setConfirmStatus(false)} onDone={(m) => { setConfirmStatus(false); setNotice(m); void load(); }} /> : null}
       {confirmStatus && !active ? (
         <Modal closable={!busy} open title={active ? "Make inactive" : "Make active"} onClose={() => { if (!busy) setConfirmStatus(false); }}

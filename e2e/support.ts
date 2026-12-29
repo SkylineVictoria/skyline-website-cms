@@ -555,6 +555,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await employeeAction(office, "activate", async () => { await expect(office.getByTestId("staff-joining-date")).toHaveValue(inDays(21)); });
   await expectStatus(office, "Active");
   await expect(office.getByTestId("onboarding-step-active")).toHaveAttribute("data-state", "done");
+  await office.getByTestId("payroll-cancel").click(); // PAYROLL-ONE-PLACE (2026-12-29): their Payroll form comes next; "Later" leaves it
   await staffTab(office, "emails");
   await expect(office.getByTestId("staff-timeline")).toContainText("Offer signed");
   await expect(office.getByTestId("staff-timeline")).toContainText("E2E Admin");

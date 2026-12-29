@@ -1,4 +1,4 @@
-// XERO-BANK-TAX (owner 2026-12-28): the tax questions of the Add to Xero and Tax details drawers. No answer is chosen beforehand; each field shows its own error.
+// XERO-BANK-TAX (owner 2026-12-28): the tax questions of the Payroll form. No answer is chosen beforehand; each field shows its own error.
 // rule-policy: technical xero-bank-tax 2026-12-28 owner (XERO-BANK-TAX): screens only; what is required is decided in the database (fixedRules.ts); no configurable value.
 import type { CSSProperties } from "react";
 import { Field, Select, TextInput } from "@/pages/admin/components/ui";

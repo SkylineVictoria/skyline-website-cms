@@ -1,5 +1,5 @@
-import type { TaxForm, XeroHoursState, XeroPay, XeroPerson, XeroPersonDetails, XeroPersonStatus, XeroStaff, XeroTaxHere } from "@/lib/hrmsApi";
-import { fmtDate, money } from "@/lib/hrTime";
+import type { PayrollInput, TaxForm, XeroCompare, XeroHoursState, XeroPerson, XeroPersonStatus, XeroStaff, XeroTaxHere } from "@/lib/hrmsApi";
+import { fmtDate, fmtDateTime } from "@/lib/hrTime";
 
 // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): the words for each state on Xero export; the database decides the state; no configurable value.
 type Tone = "success" | "primary" | "warn" | "muted" | "accent";
@@ -33,10 +33,6 @@ export function statusNote(p: XeroPerson): string {
 
 /** Said before pay is changed in Xero. */
 export const PAY_WARNING = "Xero uses this rate for pay runs from now on. A pay run already started may keep the old rate.";
-/** Pay in words, as the database writes it. */
-export const payText = (p: Pick<XeroPay, "kind" | "amount" | "hoursWeek"> | null | undefined): string => (p?.kind === "hourly" && p.amount ? `Hourly ${money(p.amount)}` : p?.kind === "salary" && p.amount ? `Salary ${money(p.amount)} a year${Number(p.hoursWeek) ? `, ${Number(p.hoursWeek)} hours a week` : ""}`
-  : p?.kind === "several" ? "More than one ordinary pay line" : p?.kind === "other" ? "Set by payroll in Xero" : "");
-
 /** "phone, home address in Australia": what is still needed, inside a sentence. */
 export const neededText = (labels: string[]) => labels.join(", ").toLowerCase().replace("australia", "Australia").replace(/\bbsb\b/, "BSB");
 
@@ -56,23 +52,23 @@ export const taxText = (t: Pick<XeroTaxHere, "whm" | "residency" | "threshold" |
 };
 export const taxFormOf = (t: XeroTaxHere): TaxForm => ({ taxResidency: t.residency, taxThreshold: t.residency === "foreign" ? "" : t.threshold, studyLoan: t.loan, jobType: t.jobType, tfn: "" });
 
+/** Whether Xero has a tax file number, in words. */
+export const tfnText = (t: XeroTaxHere, inXero: boolean) => (t.tfnReason ? `None: ${TFN_REASON[t.tfnReason]?.toLowerCase()}` : t.tfnGivenAt ? `Given to Xero ${fmtDateTime(t.tfnGivenAt)}${t.tfnGivenBy ? ` by ${t.tfnGivenBy}` : ""}` : inXero ? "In Xero" : "Not given yet");
+// rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): words only; the database decides what differs; no configurable value.
+/** One change Save makes in Xero: "Pay $50.00 to $60.00", "bank account". */
+export const changeText = (c: XeroCompare): string => {
+  if (c.field === "pay") { const [a, b] = c.there.startsWith("Hourly ") && c.here.startsWith("Hourly ") ? [c.there.slice(7), c.here.slice(7)] : [c.there, c.here]; return a ? `Pay ${a} to ${b}` : `Pay ${b}`; }
+  return c.field === "startDate" && c.there ? `Start date ${detailText(c.field, c.there)} to ${detailText(c.field, c.here)}` : c.label.toLowerCase();
+};
+
 const DATES = ["dateOfBirth", "startDate"];
 /** A detail as people read it. */
 export const detailText = (field: string, value: string) => (value && DATES.includes(field) ? fmtDate(value, { day: "numeric", month: "short", year: "numeric" }) : value);
 
-/** Exactly what is sent for a new employee, line by line. */
-export function sentLines(d: XeroPersonDetails): [string, string][] {
-  const a = d.address, name = [d.firstName, d.middleNames, d.lastName].filter(Boolean).join(" ");
-  return [["Name", name], ["Email", d.email], ["Phone", d.phone], ["Date of birth", detailText("dateOfBirth", d.dateOfBirth)],
-    ["Address", [a.line1, a.line2, [a.suburb, a.state, a.postcode].filter(Boolean).join(" ")].filter(Boolean).join(", ")], ["Start date", detailText("startDate", d.startDate)], ["Job title", d.jobTitle],
-    ["Ordinary pay item", d.ordinaryRateName], ["Pay", !payText(d.pay) ? "" : d.pay.payable ? payText(d.pay) : `${payText(d.pay)} (payroll enters it in Xero)`], ["Employment type", d.employmentType === "EMPLOYEE" ? "Employee" : ""], ["Income type", d.incomeType === "SALARYANDWAGES" ? "Salary and wages" : "Payroll chooses it in Xero (working holiday visa)"],
-    ["Bank account", d.bank.last3 ? `${d.bank.accountName}, BSB ${d.bank.bsb}, account ending ${d.bank.last3}` : ""], ["Bank statement text", d.bank.last3 ? d.bank.statementText : ""], ["Tax details", taxText(d.tax)], ["Tax file number", d.tax.tfnReason ? `None: ${TFN_REASON[d.tax.tfnReason]?.toLowerCase()}` : d.tax.tfnGivenAt ? "Given to Xero" : ""]];
-}
+export const EMPTY_SUPER: NonNullable<PayrollInput["super"]> = { choice: "", fundId: "", fundName: "", fundAbn: "", usi: "", member: "", bsb: "", accountNumber: "", accountName: "", serviceAddress: "" };
 
 // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screens only; who may do what, what is missing and what is sent is decided on the server (fixedRules.ts); no configurable value.
 /** Why nothing can be sent to Xero now ("" when it can). */
 export const xeroBlocked = (x: Pick<XeroStaff, "connected" | "canAdd">) => (!x.connected ? "Connect Xero first." : x.canAdd === false ? "Sign in to Xero again on Xero export first." : "");
 /** Matched to somebody who still works there. */
 export const xeroMatched = (x: XeroStaff | null | undefined) => !!x?.connected && !!x.person?.xeroEmployeeId && x.person.status !== "gone" && x.person.status !== "terminated";
-/** Worth asking whether a new employee goes to Xero as well. */
-export const xeroAskable = (x: XeroStaff | null | undefined) => !!x?.connected && x.inPayroll && !!x.person && !x.person.xeroEmployeeId && !x.person.adding;

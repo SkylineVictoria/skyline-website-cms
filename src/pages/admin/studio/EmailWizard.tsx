@@ -25,6 +25,19 @@ const COMMON: Record<Who, string[]> = {
   agent: ["New application received", "Offer issued to your student", "Student enrolled", "Documents needed from your student", "Commission paid", "Agent agreement renewal", "Student at risk"],
   staff: ["Welcome to the team", "Sign-in invitation", "Timesheet reminder", "Leave approved", "Marking assigned", "Class change", "Document to sign"],
 };
+// the fields the AI may use for each audience (the catalogue's names, as the email prints them)
+const FIELDS: Record<Who, RegExp> = {
+  student: /^(student_(first_name|full_name|family_name|email|id)|course_(name|code|code_and_name|start_date|end_date|campus|intake)|application_(reference|submitted_date)|enrolment_(start_date|end_date|campus)|organisation_(name|email|phone|website|rto_code|cricos_code))$/,
+  agent: /^(agent_(name|email|agency)|agency_name|student_(full_name|id)|course_(name|code_and_name|start_date)|application_reference|organisation_(name|email|phone|website))$/,
+  staff: /^(employee_(first_name|full_name|email|position|department|start_date|staff_number)|organisation_(name|email|phone|website))$/,
+};
+// a field the AI names in its own words, read as the catalogue's (student_name is student_full_name)
+const known = (text: string, cat: Array<{ key: string }>) => {
+  const have = new Set(cat.map((c) => local(c.key)));
+  return text.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, (m, k: string) => { if (have.has(k)) return m;
+    const alt = [k.replace(/_name$/, "_full_name"), k.replace(/^college_/, "organisation_"), k.replace(/^institute_/, "organisation_")].find((x) => have.has(x));
+    return alt ? `{{${alt}}}` : m; });
+};
 const WHO_WORD: Record<Who, string> = { student: "a student", agent: "an education agent", staff: "a staff member" };
 const plain = (h: string) => h.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const local = (key: string) => key.replace(/[^a-z0-9]+/g, "_");
@@ -46,13 +59,18 @@ export default function EmailWizard({ items, onClose, onMade }: { items: StudioI
   const finish = async () => {
     setBusy(true); setError("");
     try {
-      const html = a.html.trim() ? a.html : "<p>Hello,</p><p>Write your email here.</p>";
-      // the {{fields}} it uses, taken from the catalogue so they fill in from the records
       const catalogue = await loadCatalogue();
-      const used = new Set([...`${a.subject} ${html}`.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)].map((m) => m[1]));
+      const html = known(a.html.trim() ? a.html : "<p>Hello,</p><p>Write your email here.</p>", catalogue);
+      const subject = known(a.subject.trim() || name, catalogue);
+      // the {{fields}} it uses, taken from the catalogue so they fill in from the records
+      const used = new Set([...`${subject} ${html}`.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)].map((m) => m[1]));
       // rule-policy: technical email-wizard 2026-12-29 owner (EMAIL-WIZARD): email wizard fields and limits; display only.
-      const variables: Variable[] = catalogue.filter((c) => used.has(local(c.key))).map((c) => ({ id: newId(), key: local(c.key), label: c.label, type: c.type, source: { kind: "record", field: c.key }, required: true, missing: "block" }));
-      const content = { title: name, variables, blocks: [{ type: "text", html, label: "Email" }], email: { subject: a.subject.trim() || name, html } } as TemplateContent;
+      // every {{field}} gets a variable: from the records when the catalogue has it, else typed in by hand when it is sent (the save refuses a field without one)
+      const variables: Variable[] = [...used].map((k) => { const c = catalogue.find((d) => local(d.key) === k);
+        // rule-policy: technical email-wizard 2026-12-29 owner (EMAIL-WIZARD): which fields an email may use and how each gets a variable; display only, the server checks every field.
+        return c ? { id: newId(), key: k, label: c.label, type: c.type, source: { kind: "record", field: c.key }, required: true, missing: "block" } as Variable
+          : { id: newId(), key: k, label: k.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase()), type: "text", source: { kind: "manual" }, required: true } as Variable; });
+      const content = { title: name, variables, blocks: [{ type: "text", html, label: "Email" }], email: { subject, html } } as TemplateContent;
       const item = (await studio<{ item: string }>("create", { kind: "email_template", name, description: a.about.trim().slice(0, 1000), content })).item;
       await studioRel("set_scope", { item, doc_type: name });
       await compliance("context", { item, context: { for: a.who, ...(a.who === "student" && a.students ? { student_type: a.students } : {}) } });
@@ -103,7 +121,7 @@ function EmailWriter({ who, name, about, subject, html, onPick }: { who: Who; na
   const ask = async (change: string) => {
     // the variable names the AI may use: the catalogue's, as the email will print them
     // rule-policy: technical email-wizard 2026-12-29 owner (EMAIL-WIZARD): the email wizard's AI, change box and draft note; display only.
-    const keys = (await loadCatalogue().catch(() => [])).map((c) => local(c.key)).filter((k) => /^(student|agent|staff|course|enrolment|application|organisation|college|payment|invoice)_/.test(k)).slice(0, 40);
+    const keys = (await loadCatalogue().catch(() => [])).map((c) => local(c.key)).filter((k) => FIELDS[who].test(k)).slice(0, 60);
     // rule-policy: technical email-wizard 2026-12-29 owner (EMAIL-WIZARD): what the AI is asked for an email; display only, a person reviews and approves it.
     return `A complete email to ${WHO_WORD[who]}, subject "${subject}": ${name}.${about ? ` It tells them: ${about}.` : ""}${change ? ` Change: ${change}.` : ""} Greeting, short clear paragraphs, what to do next, sign-off from the college. No subject line in the body. Placeholders only from: ${keys.join(", ")}.`.slice(0, 1000);
   };

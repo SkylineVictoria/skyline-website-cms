@@ -197,7 +197,7 @@ export default function StudioContentEditor(props: {
   // LOGO-WIZARD (owner 2026-12-28 "fix clutter in content"): in the logo wizard the picture was set in the Image step, so only the logos to pick show here
   if (logoAsk) return <div className="space-y-3"><StudioAiHelp {...rest} logoAsk={logoAsk} /></div>;
   if (bare) return <KindEditor {...rest} bare />;
-  return <div className="space-y-3"><KindEditor {...rest} />{noAiHelp ? null : <StudioAiHelp {...rest} logoAsk={logoAsk} />}</div>;
+  return <div className="space-y-3"><KindEditor {...rest} />{/* EMAIL-SIMPLE: an email shows only its subject and text, no design help */}{noAiHelp || rest.kind === "email_template" ? null : <StudioAiHelp {...rest} logoAsk={logoAsk} />}</div>;
 }
 
 function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, onError, bare }: {

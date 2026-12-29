@@ -10,6 +10,7 @@ import RichTextEditor from "@/pages/admin/components/RichTextEditor";
 import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
 import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { signingAction } from "@/lib/signingApi";
+import { aiWrite, type HtmlOption } from "@/lib/studioAi";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import { KIND_LABEL, byNumber, numberOf, studio, type Ref, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
@@ -191,6 +192,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
   }, [sel, value, versions, cat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = typeof sel === "number" ? blocks[sel] : undefined;
+  const email = kind === "email_template";
   // LOGI-DESIGN-PLACES: Logi changes the layout of the email text, or of the selected text block (details and variables kept).
   const logiText = kind === "email_template" ? { label: "Email text", html: value.email?.html ?? "", apply: (html: string) => set({ email: { subject: value.email?.subject ?? "", html } }) }
     : typeof sel === "number" && selected && (selected.type === "text" || selected.type === "repeat") ? { label: `Block ${sel + 1} text`, html: selected.html, apply: (html: string) => setBlock(sel, { ...selected, html }) } : null;
@@ -225,17 +227,18 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
     {errors.length || warnings.length ? <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs" data-testid="studio-template-problems">
       {errors.map((p, i) => <p key={`e${i}`} className="text-red-800"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{p.text}</p>)}
       {warnings.map((p, i) => <p key={`w${i}`} className="text-amber-900"><i className="ri-information-line mr-1" aria-hidden="true" />{p.text}</p>)}
-    </div> : <p className="text-xs text-green-700" data-testid="studio-template-ok"><i className="ri-check-line mr-1" aria-hidden="true" />Every variable is defined and every linked component is mapped.</p>}
+    </div> : kind === "email_template" ? null : <p className="text-xs text-green-700" data-testid="studio-template-ok"><i className="ri-check-line mr-1" aria-hidden="true" />Every variable is defined and every linked component is mapped.</p>}
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
     {notice ? <p className="text-xs text-amber-900" role="status">{notice}</p> : null}
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-    <div className="grid gap-3 xl:grid-cols-[15rem_minmax(0,1fr)_17rem]">
+    {/* EMAIL-SIMPLE (owner 2026-12-29 "fix clutter"): an email is one column: subject, text (its own variable list inserts details), the preview; no structure, designer or variable column */}
+    <div className={email ? "space-y-3" : "grid gap-3 xl:grid-cols-[15rem_minmax(0,1fr)_17rem]"}>
       {/* Structure */}
-      <div className="min-w-0 space-y-2" data-testid="studio-template-structure">
+      {!email ? <div className="min-w-0 space-y-2" data-testid="studio-template-structure">
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Structure</p>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a document title is up to 200 characters; no configurable value. */}
         <label className="block text-xs text-foreground-700">Document title<input className={FIELD} value={value.title ?? ""} maxLength={200} disabled={readOnly} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Letter of Offer" /></label>
-        {kind !== "email_template" ? <>
+        <>
           <button type="button" className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${sel === "page" ? "border-primary-500 bg-primary-50" : "border-background-200 hover:bg-background-50"}`} onClick={() => setSel("page")}><i className="ri-layout-top-line mr-1" aria-hidden="true" />Letterhead, header and footer</button>
           <ol className="space-y-1">{blocks.map((b, i) => <li key={i}>
             <button type="button" className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${sel === i ? "border-primary-500 bg-primary-50" : "border-background-200 hover:bg-background-50"}`} onClick={() => setSel(i)} data-testid="studio-block">
@@ -257,7 +260,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
               <button type="button" className={SMALL} disabled={!addRef} onClick={() => { if (!addRef) return; set({ blocks: [...blocks, { type: "part", part: addRef }] }); setSel(blocks.length); setAdding(""); setAddRef(undefined); }} data-testid="studio-add-part-confirm">Add it</button>
             </div> : null}
           </div> : null}
-        </> : null}
+        </>
         <button type="button" className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${sel === "preview" ? "border-primary-500 bg-primary-50" : "border-background-200 hover:bg-background-50"}`} onClick={() => setSel("preview")} data-testid="studio-template-preview-tab"><i className="ri-eye-line mr-1" aria-hidden="true" />Live preview</button>
         {/* STUDIO-SIMPLE-FLOW: the document's own structure comes first; the helpers sit under it */}
         <ConditionTester content={value} blockName={(b) => blockName(b, items)} />
@@ -276,18 +279,18 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
           { name: "Page break / Repeating section", does: "Starts a new page / repeats a block for each row (for example each unit or fee)." },
           { name: "Live preview", does: "Shows the document with sample values." },
           { name: "Save as a reusable clause", does: "Turns the selected text into a component you can link in other templates." }]} /> : null}
-      </div>
+      </div> : null}
 
       {/* Content / preview */}
       <div ref={editorBox} className="min-w-0 space-y-2">
-        {kind === "email_template" && sel !== "preview" ? null : null}
-        {kind === "email_template" ? <div className="space-y-2">
-          {logiSign}
+        {email ? <div className="space-y-2">
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): an email subject is up to 300 characters; no configurable value. */}
           <label className="block text-sm font-medium">Subject<input className={FIELD} value={value.email?.subject ?? ""} maxLength={300} disabled={readOnly} onChange={(e) => set({ email: { subject: e.target.value, html: value.email?.html ?? "" } })} data-testid="studio-email-subject" /></label>
           {readOnly ? <div className="studio-html rounded-md border border-background-200 bg-white p-3" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.email?.html ?? "") }} />
             // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
             : <RichTextEditor mode="document" value={value.email?.html ?? ""} onChange={(html) => set({ email: { subject: value.email?.subject ?? "", html } })} letterVariables={picker} strictVariables={false} minHeight={200} label="Email text" testId="studio-email-html" />}
+          {/* EMAIL-SIMPLE (owner 2026-12-29 "allow me to change variable and recreate with AI"): each detail opens to change where it comes from; the AI rewrites the email */}
+          {!readOnly ? <EmailTools value={value} vars={vars} cat={cat} onChange={onChange} set={set} insert={insert} removeVariable={removeVariable} /> : null}
         </div> : null}
         {sel === "page" ? <div className="space-y-3 rounded-md border border-background-200 p-3">
           <RefPicker label="Letterhead" kind="letterhead" value={value.letterhead} onChange={(r) => set({ letterhead: r })} items={items} versions={versions} disabled={readOnly} optional />
@@ -346,15 +349,15 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
           {selected.type === "page_break" ? <p className="text-xs text-foreground-500">The next block starts on a new page.</p> : null}
           <ConditionEditor when={selected.when} vars={vars} disabled={readOnly} onChange={(when) => setBlock(sel, { ...selected, when } as Block)} />
         </div> : null}
-        {sel === "preview" ? <div className="space-y-1" data-testid="studio-template-preview">
+        {email ? null : sel === "preview" ? <div className="space-y-1" data-testid="studio-template-preview">
           <p className="text-xs text-foreground-500">{previewNote || "Making the preview…"}</p>
           {pdf.startsWith("html:") ? <div className="studio-html rounded-md border border-background-200 bg-white p-4" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(pdf.slice(5)) }} />
             : pdf ? <iframe title="Template preview" src={pdf} className="h-[70vh] w-full rounded-md border border-background-200" /> : null}
         </div> : null}
       </div>
 
-      {/* Variables */}
-      <div className="min-w-0 space-y-2" data-testid="studio-template-variables">
+      {/* Variables (an email has none of this column: the text editor's own variable list inserts the details) */}
+      {!email ? <div className="min-w-0 space-y-2" data-testid="studio-template-variables">
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">This template's variables</p>
         <p className="text-[11px] text-foreground-500">They belong to this template only. Map each one to a field, a fixed value, a calculation, or have it typed in when the document is made.</p>
         {!readOnly ? <div className="flex gap-1">
@@ -366,7 +369,65 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
           onChange={(nv) => set({ variables: vars.map((x) => (x.id === v.id ? nv : x)) })} onRemove={() => removeVariable(v)}
           onRename={(key) => onChange(renameVariable(value, v.key, key))} onInsert={() => insert(v.key)} />)}
         {!vars.length ? <p className="text-xs text-foreground-500">No variables yet.</p> : null}
+      </div> : null}
+    </div>
+  </div>;
+}
+
+/** An email's two helpers under its text: change a detail (where it comes from, required, name) and rewrite the email with the AI. */
+function EmailTools({ value, vars, cat, onChange, set, insert, removeVariable }: {
+  value: TemplateContent; vars: Variable[]; cat: DataSource[]; onChange: (c: TemplateContent) => void; set: (p: Partial<TemplateContent>) => void;
+  insert: (key: string) => void; removeVariable: (v: Variable) => void;
+}) {
+  const [open, setOpen] = useState("");
+  const [ask, setAsk] = useState("");
+  const [options, setOptions] = useState<HtmlOption[]>([]);
+  const [writing, setWriting] = useState(false);
+  const [error, setError] = useState("");
+  const local = (k: string) => k.replace(/[^a-z0-9]+/g, "_");
+  // the AI's text as the email: every {{detail}} it uses gets a variable (a record field when the catalogue has it, else typed in by hand)
+  const use = (html: string) => {
+    const have = new Set(vars.map((v) => v.key));
+    const added: Variable[] = [];
+    for (const m of `${value.email?.subject ?? ""} ${html}`.matchAll(/\{\{\s*([a-z][a-z0-9_]{0,59})\s*\}\}/g)) {
+      const k = m[1]; if (have.has(k)) continue; have.add(k);
+      const c = cat.find((d) => local(d.key) === k);
+      // rule-policy: technical email-wizard 2026-12-29 owner (EMAIL-WIZARD): a detail the AI uses gets a variable from the records, else typed in by hand; display only, the server checks every field.
+      added.push(c ? { id: newId(), key: k, label: c.label, type: c.type, source: { kind: "record", field: c.key }, required: true, missing: "block" }
+        : { id: newId(), key: k, label: k.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase()), type: "text", source: { kind: "manual" }, required: true, missing: "block" });
+    }
+    set({ email: { subject: value.email?.subject ?? "", html }, ...(added.length ? { variables: [...vars, ...added] } : {}) });
+  };
+  const rewrite = () => {
+    const say = ask.trim();
+    if (say.length < 3 || writing) return;
+    setWriting(true); setError("");
+    // rule-policy: technical email-wizard 2026-12-29 owner (EMAIL-WIZARD): what the AI is asked when an email is rewritten; display only, a person reviews and approves it.
+    const q = `Rewrite this email (subject "${value.email?.subject ?? ""}") as asked: ${say}. Keep it a complete email with greeting and sign-off, no subject line in the body. Use only these placeholders: ${vars.map((v) => v.key).join(", ")}.`.slice(0, 1000);
+    aiWrite("email_component", q, value.email?.html ?? "")
+      .then((o) => { if (o.length) { setOptions(o); use(o[0].html); } else setError("The AI gave no version this time."); })
+      .catch((e) => setError(e instanceof Error ? e.message : "The AI could not rewrite it just now."))
+      .finally(() => setWriting(false));
+  };
+  const v = vars.find((x) => x.id === open);
+  const chip = "rounded-full border px-3 py-1 text-xs";
+  return <div className="space-y-3">
+    <div className="space-y-2" data-testid="email-details">
+      <p className="text-xs font-semibold text-foreground-700">Details in this email <span className="font-normal text-foreground-500">· click one to change it</span></p>
+      <div className="flex flex-wrap gap-1.5">{vars.map((x) => <button key={x.id} type="button" className={`${chip} ${open === x.id ? "border-primary-500 bg-primary-50 font-semibold text-primary-900" : "border-background-300 hover:border-primary-300"}`} onClick={() => setOpen(open === x.id ? "" : x.id)} data-testid="email-detail">{x.label}{x.source.kind === "manual" ? " · typed in" : ""}</button>)}</div>
+      {v ? <VariableCard v={v} all={vars} cat={cat} onChange={(nv) => set({ variables: vars.map((x) => (x.id === v.id ? nv : x)) })} onRemove={() => { removeVariable(v); setOpen(""); }}
+        onRename={(key) => onChange(renameVariable(value, v.key, key))} onInsert={() => insert(v.key)} /> : null}
+    </div>
+    <div className="space-y-2 rounded-md border border-purple-200 bg-purple-50/40 p-3" data-testid="email-rewrite">
+      <p className="text-xs font-semibold text-purple-900"><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />Rewrite with AI</p>
+      <div className="flex gap-2">
+        {/* // rule-policy: technical email-wizard 2026-12-29 owner (EMAIL-WIZARD): what the admin asks the AI is up to 300 characters; display only. */}
+        <input className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={ask} maxLength={300} disabled={writing} placeholder="e.g. shorter and friendlier, or add when they will hear back" onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") rewrite(); }} data-testid="email-rewrite-ask" />
+        <button type="button" disabled={writing || ask.trim().length < 3} className="shrink-0 rounded-md bg-purple-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={rewrite} data-testid="email-rewrite-go">{writing ? "Writing…" : "Rewrite"}</button>
       </div>
+      {options.length ? <div className="flex flex-wrap gap-1.5">{options.map((o, i) => <button key={i} type="button" disabled={writing} className={`${chip} ${o.html === value.email?.html ? "border-purple-500 bg-white font-semibold text-purple-900" : "border-background-300 bg-white hover:border-purple-300"}`} onClick={() => use(o.html)} data-testid="email-rewrite-option">{o.name || `Version ${i + 1}`}</button>)}</div> : null}
+      {error ? <p className="text-xs text-red-700">{error}</p> : null}
+      <p className="text-[11px] text-foreground-500">The text above changes; pick another version or keep editing. Nothing is published until you press Save and publish.</p>
     </div>
   </div>;
 }

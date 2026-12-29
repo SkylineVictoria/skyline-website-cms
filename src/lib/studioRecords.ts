@@ -83,7 +83,7 @@ export const STATUS_TONE: Record<RecordStatus, string> = {
 export function statusOf(i: StudioItem, versions: StudioVersion[], needsReview: boolean): RecordStatus {
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (i.status === "retired") return "Retired";
-  if (i.checked_out_by) return "Checked out";
+  // STUDIO-SIMPLE (owner 2026-12-29: "dont have checked out, published only"): being edited is not a status; the list shows Published or Draft
   const mine = versions.filter((v) => v.item_id === i.id);
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (mine.some((v) => v.state === "in_review")) return "Waiting for approval";

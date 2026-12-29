@@ -166,7 +166,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   }, [startEditing]);
   const checkout = (from?: string) => run(() => studio("checkout", { item: item.id, ...(from ? { from } : {}), ...(published && !openRelease ? { class: klass } : {}) }), from ? "The old version is in front of you: change it if needed, then press Save and publish." : "You can edit now.");
 
-  const content = mineOut ? draft ?? {} : (latest?.content ?? {});
+  // FORM-STEPS (owner 2026-12-29: "edit should open full form which we are editing"): until the working copy arrives, Edit shows the version it was opened from
+  const content = mineOut ? draft ?? (latest?.content ?? {}) : (latest?.content ?? {});
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   // STUDIO-FORMS: a form (or a document with questions) has its questions, its policies, its connections and a preview of both sides
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
@@ -398,13 +399,14 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
       {(view === "questions" || view === "policies" || view === "body" || view === "publish") && !(fillIn && mineOut) ? <div className="flex flex-wrap items-center gap-2 text-sm">{mineOut ? <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Press Save and publish when it is ready.</span>
         // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-        : <Button size="sm" icon="ri-edit-line" disabled={busy || Boolean(holder) || item.status !== "active"} title={holder ? `${who(holder)} is editing it` : "Opens it for editing. The form in use stays as it is until you publish."} onClick={() => void checkout()} data-testid="studio-form-edit">Edit</Button>}</div> : null}
+        : <Button size="sm" icon="ri-edit-line" disabled={busy || Boolean(holder) || item.status !== "active"} title={holder ? `${who(holder)} is editing it` : "Opens it for editing. The form in use stays as it is until you publish."} onClick={() => void checkout().then((ok) => { if (ok && fillIn) setTab("body"); })} data-testid="studio-form-edit">Edit</Button>}</div> : null}
       {view === "questions" ? <FormQuestionsTab content={content as TemplateContent} base={current?.content as TemplateContent | undefined} editing={mineOut} versions={versions} onChange={setDraft} onError={setError} /> : null}
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
       {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a policy's Relies on is its own step once it has a published version; display only. */}
       {view === "relies" ? <ReliesOn itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} items={items} versions={versions} readOnly={!mineOut} /> : null}
       {view === "publish" ? <div className="space-y-4">
-        <FormPublishStep content={content as TemplateContent} department={departmentName(item.department)} onDepartment={(d) => void run(() => studioRel("set_scope", { item: item.id, department: d }), `Its owning department is now ${d}.`)}
+        {/* // rule-policy: technical studio-tidy 2026-12-29 owner (FORM-STEPS): Document Studio forms, publishing and workflow screens; display only, the server checks each step. */}
+        <FormPublishStep content={content as TemplateContent} letterhead={(() => { const d = defaultLetterheadRef(items, versions); const v = d ? versions.find((x) => x.id === d.version) : undefined; return d && v ? `${items.find((i) => i.id === d.item)?.name ?? "Letterhead"} ${numberOf(v)}` : ""; })()} department={departmentName(item.department)} onDepartment={(d) => void run(() => studioRel("set_scope", { item: item.id, department: d }), `Its owning department is now ${d}.`)}
           // rule-policy: technical form-destinations 2026-12-29 owner (FORM-DESTINATIONS): the Publish step shows versions, readiness and the owning department; display only.
           current={current ? numberOf(current) : ""} latest={latest ? numberOf(latest) : ""} number={published ? nextNumber : "1.0.0.0"} nothingNew={nothingNew} editing={mineOut} onStep={(t) => setTab(t as typeof tab)} />
         {/* // rule-policy: technical form-destinations 2026-12-29 owner (FORM-DESTINATIONS): publishing a version and making it available in workspaces are two separate steps; display only. */}

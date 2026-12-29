@@ -388,7 +388,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
 
 /** The last step of a fill-in form: what it is made of, where it goes and the number it gets; Save and publish is below. */
 // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a fill-in form is made step by step, published from its last step; display only.
-export function FormPublishStep({ content, department, onDepartment, current, latest, number, nothingNew, editing, onStep }: { content: TemplateContent; department: string; onDepartment: (d: string) => void; current: string; latest: string; number: string; nothingNew: string; editing: boolean; onStep: (tab: string) => void }) {
+export function FormPublishStep({ content, letterhead, department, onDepartment, current, latest, number, nothingNew, editing, onStep }: { content: TemplateContent; /** the default letterhead it prints on, e.g. "Letterhead 2 19.3.0.0" ("" = none set) */ letterhead: string; department: string; onDepartment: (d: string) => void; current: string; latest: string; number: string; nothingNew: string; editing: boolean; onStep: (tab: string) => void }) {
   const added = content.form?.added ?? [], sig = added.some((q) => q.type === "signature"), questions = added.filter((q) => q.type !== "signature").length;
   const policies = (content.blocks ?? []).filter((b) => b.type === "part").length, wording = (content.blocks ?? []).some((b) => b.type === "text" && b.html.trim());
   const rows: Array<[boolean, string, string, string]> = [
@@ -399,7 +399,9 @@ export function FormPublishStep({ content, department, onDepartment, current, la
     [true, "Required", `${added.filter((q) => q.required).length} of ${added.length} must be answered`, "questions"],
     [true, "Conditions", added.some((q) => q.showIf) ? `${added.filter((q) => q.showIf).length} shown only when another answer fits` : "None (optional)", "questions"],
     [true, "Policies", policies ? `${policies} included` : "None (optional)", "policies"],
-    [Boolean(content.letterhead), "Letterhead", content.letterhead ? "The letterhead in use" : "Prints without a letterhead", "preview"],
+    // FORM-LETTERHEAD (owner 2026-12-29: "use default letterhead and we must inherit it"): a fill-in form always prints on the default letterhead in use
+    // rule-policy: technical studio-tidy 2026-12-29 owner (FORM-STEPS): Document Studio forms, publishing and workflow screens; display only, the server checks each step.
+    [Boolean(letterhead), "Letterhead", letterhead ? `${letterhead} (the default, inherited)` : "No default letterhead yet: set one under Brand", "preview"],
   ];
   const ready = wording && questions > 0 && sig;
   return <div className="mx-auto max-w-xl space-y-3 text-sm" data-testid="form-publish-step">

@@ -159,7 +159,7 @@ export default function StudioPage() {
   const [connections, setConnections] = useState<Connection[]>([]);
   useEffect(() => { void loadConnections().then(setConnections).catch(() => undefined); }, [data]);
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
-  const remove = (i: StudioItem) => { setRetiring(i.id); void (i.status === "retired" ? Promise.resolve() : studio("retire", { item: i.id, note: "Not used by anything" }).then(() => undefined)).then(() => studio("delete", { item: i.id })).then(() => load()).catch((er) => { setError(er instanceof Error ? er.message : "It could not be deleted."); void load(); }).finally(() => setRetiring("")); };
+  const remove = (i: StudioItem) => { setRetiring(i.id); void (i.checked_out_by ? studio("release", { item: i.id }).then(() => undefined) : Promise.resolve()).then(() => i.status === "retired" ? Promise.resolve() : studio("retire", { item: i.id, note: "Not used by anything" }).then(() => undefined)).then(() => studio("delete", { item: i.id })).then(() => load()).catch((er) => { setError(er instanceof Error ? er.message : "It could not be deleted."); void load(); }).finally(() => setRetiring("")); };
   const items = useMemo(() => data?.items ?? [], [data]);
   const versions = useMemo(() => data?.versions ?? [], [data]);
   const defaults = useMemo(() => data?.defaults ?? [], [data]);

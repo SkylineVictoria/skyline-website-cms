@@ -1,7 +1,7 @@
 // DOCUMENT-STUDIO stage 1: one component in a drawer over the Studio screen (?open=<id>): its content (check out, edit, check in),
 // approval, versions (compare, restore, copy), Where used and history.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
-import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormSignatureTab } from "./StudioFormTabs";
+import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormBodyTab } from "./StudioFormTabs";
 import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
@@ -64,7 +64,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   /** The exact version to show (an earlier one opened from a list, a link or the address); null is the one in use. */
   versionId?: string | null; onVersion?: (id: string | null) => void;
 }) {
-  const [tab, setTab] = useState<"content" | "questions" | "policies" | "signature" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
+  const [tab, setTab] = useState<"content" | "questions" | "policies" | "body" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
   const shared = useStudioShared();
   const [flow, setFlow] = useState<"update" | "restore" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,7 +171,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const questionsOnly = isForm && isQuestionForm((content as TemplateContent).form_kind);
   // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
   const fillIn = isForm && isFillInForm((content as TemplateContent).form_kind);
-  const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["signature", "Signature"], ["preview", "Preview"], ...(knownAudience(item.department) ? [] : [["connections", "Publish & Use"] as [typeof tab, string]])] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
+  const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["body", "Body"], ["preview", "Preview"], ...(knownAudience(item.department) ? [] : [["connections", "Publish & Use"] as [typeof tab, string]])] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const tabs: Array<[typeof tab, string]> = [...(isForm ? [["questions", "Form Builder"] as [typeof tab, string]] : []), ...(isForm ? [] : [["content", "Content"] as [typeof tab, string]]), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" && !isForm ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   // the number and everything else a publication changes, worked out by the server that then does it
@@ -182,7 +182,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
   // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
-  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={viewing ? <><Button variant="outline" icon="ri-arrow-left-line" onClick={() => onVersion?.(null)} data-testid="studio-view-back">Back to the one in use</Button><Button variant="outline" onClick={onClose}>Close</Button></> : mineOut && (view === "content" || view === "questions" || view === "policies" || view === "preview")
+  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={viewing ? <><Button variant="outline" icon="ri-arrow-left-line" onClick={() => onVersion?.(null)} data-testid="studio-view-back">Back to the one in use</Button><Button variant="outline" onClick={onClose}>Close</Button></> : mineOut && (view === "content" || view === "questions" || view === "policies" || view === "body" || view === "preview")
       ? <div className="flex w-full flex-wrap items-end gap-2" data-testid="studio-save-bar">
           <label className="min-w-[12rem] flex-1 text-left text-sm font-medium text-foreground-800">What changed
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a check-in says what changed (at least 3 characters, also checked by the server); no configurable value. */}
@@ -370,12 +370,12 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       </div> : null}
 
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-      {view === "questions" || view === "policies" || view === "signature" ? <div className="flex flex-wrap items-center gap-2 text-sm">{mineOut ? <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Press Save and publish when it is ready.</span>
+      {view === "questions" || view === "policies" || view === "body" ? <div className="flex flex-wrap items-center gap-2 text-sm">{mineOut ? <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Press Save and publish when it is ready.</span>
         // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
         : <Button size="sm" icon="ri-edit-line" disabled={busy || Boolean(holder) || item.status !== "active"} title={holder ? `${who(holder)} is editing it` : "Opens it for editing. The form in use stays as it is until you publish."} onClick={() => void checkout()} data-testid="studio-form-edit">Edit</Button>}</div> : null}
       {view === "questions" ? <FormQuestionsTab content={content as TemplateContent} base={current?.content as TemplateContent | undefined} editing={mineOut} versions={versions} onChange={setDraft} onError={setError} /> : null}
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-      {view === "signature" ? <FormSignatureTab content={content as TemplateContent} versions={versions} editing={mineOut} onChange={(c) => setDraft(c as unknown as StudioContent)} /> : null}
+      {view === "body" ? <FormBodyTab content={content as TemplateContent} editing={mineOut} onChange={(c) => setDraft(c as unknown as StudioContent)} /> : null}
       {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onChange={setDraft} /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
       {/* // rule-policy: technical publish-use 2026-12-29 owner (PUBLISH-USE): publishing a version and putting it to use are two steps shown together; the server still checks each; display only. */}

@@ -45,7 +45,14 @@ export const SAMPLE_STAFF: StaffDetails = { ...EMPTY_STAFF_DETAILS, is_australia
 
 /** UNIVERSAL-FORMS: a fill-in form as it prints: its questions with one person's answers (a question that does not apply is left out). */
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in, printed (fixed rules UNIVERSAL-FORMS); display only.
-export function answersHtml(title: string, added: readonly AddedField[], answers: Record<string, string>, who: string, label?: string | null): string {
-  const rows = added.filter((f) => conditionHolds(f.showIf, answers)).map((f) => { const a = answerText(f, answers[f.key] ?? ""); return `<tr><td style="width:45%">${cell(f.label)}</td><td>${a.trim() ? cell(a) : "&mdash;"}</td></tr>`; });
-  return `<h1>${cell(title)}</h1><p>${cell(who)}${label ? `, form version ${cell(label)}` : ""}</p><table>${rows.join("")}</table>`;
+// FORM-SIGNATURE (owner 2026-12-29: "with form it must add sections"): the included policies print after the answers, and a signature
+// question prints as its own section at the end: what is signed, the signature and the date, not as a table row.
+// rule-policy: technical form-signature 2026-12-29 owner (FORM-SIGNATURE): how a signed fill-in form prints; display only.
+export function answersHtml(title: string, added: readonly AddedField[], answers: Record<string, string>, who: string, label?: string | null, policies = "", signedOn = ""): string {
+  const shown = added.filter((f) => conditionHolds(f.showIf, answers));
+  const rows = shown.filter((f) => f.type !== "signature").map((f) => { const a = answerText(f, answers[f.key] ?? ""); return `<tr><td style="width:45%">${cell(f.label)}</td><td>${a.trim() ? cell(a) : "&mdash;"}</td></tr>`; });
+  const signs = shown.filter((f) => f.type === "signature").map((f) => { const v = answers[f.key] ?? "";
+    const mark = /^data:image\/(png|jpeg);base64,/.test(v) ? `<img src="${v}" alt="Signature" style="height:60px">` : `<div style="height:48px;border-bottom:1px solid #333;width:60%"></div>`;
+    return `<section style="margin-top:18px">${f.help ? `<p>${cell(f.help)}</p>` : ""}${mark}<p style="font-size:11px">${cell(f.label)}${signedOn ? ` &middot; Date: ${cell(signedOn)}` : " &middot; Date:"}</p></section>`; });
+  return `<h1>${cell(title)}</h1><p>${cell(who)}${label ? `, form version ${cell(label)}` : ""}</p><table>${rows.join("")}</table>${policies ? `<section style="margin-top:18px">${policies}</section>` : ""}${signs.join("")}`;
 }

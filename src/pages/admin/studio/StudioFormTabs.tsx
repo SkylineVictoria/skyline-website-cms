@@ -2,6 +2,7 @@
 // prints, and the preview of the online form and of the PDF. The question list, the online preview and the PDF are the live form's own.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
 import { suggestQuestions } from "@/lib/catalogueForm";
+import { aiWrite } from "@/lib/studioAi";
 import { audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
@@ -113,30 +114,31 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
 /* FORM-POLICIES (owner 2026-12-29: "allow me to include policies from here which we have"): the policies and clauses a form prints, picked
    here from the published ones. Each is linked, not copied; its details become variables of the form (from the record when SLIT has the field,
    otherwise typed in). Nothing changes until the form's next version is published. */
-// FORM-SIGNATURE (owner 2026-12-29: "allow to add signature also with sign"): a fill-in form can end with the person's signature under a
-// declaration; it is one signature question, last on the form, required, and the server keeps it with the answer (never anonymous).
-const DECLARATION = "I declare that the information I have given in this form is true and correct.";
-// rule-policy: technical form-signature 2026-12-29 owner (FORM-SIGNATURE): a fill-in form may end with one required signature under a declaration; the server checks it; display only.
-export function FormSignatureTab({ content, versions, editing, onChange }: { content: TemplateContent; versions: StudioVersion[]; editing: boolean; onChange: (c: TemplateContent) => void }) {
-  const form = content.form ?? EMPTY_FORM;
-  const spec = useMemo(() => specOfContent(content, versions), [content, versions]);
-  const sig = form.added.find((f) => f.type === "signature");
-  const set = (added: AddedField[]) => onChange({ ...content, form: { ...form, added } });
-  const add = () => { if (!spec) return; const made = questionByHand(form, spec);
-    // rule-policy: technical form-signature 2026-12-29 owner (FORM-SIGNATURE): a fill-in form may end with one required signature under a declaration; display only.
-    set([...form.added, { ...made, key: made.key.replace("x_new_question_", "x_signature_"), label: "Signature", type: "signature", help: DECLARATION, required: true, showIf: undefined }]); };
-  return <div className="space-y-3 text-sm" data-testid="studio-form-signature">
-    {sig ? <>
-      <p className="text-foreground-700">The person signs at the end of the form, in their workspace. The date is kept with their answer and printed beside the signature.</p>
-      <label className="block font-medium text-foreground-800">What they sign to
-        <textarea className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" rows={3} value={sig.help ?? ""} disabled={!editing} title={editing ? undefined : "Press Edit to change it"}
-          onChange={(e) => set(form.added.map((f) => (f.key === sig.key ? { ...f, help: e.target.value } : f)))} data-testid="form-signature-text" /></label>
-      <div className="rounded-md border border-dashed border-background-300 p-4 text-foreground-500" aria-hidden="true"><i className="ri-quill-pen-line mr-1" />Signature · Date</div>
-      {editing ? <Button size="sm" variant="outline" icon="ri-close-line" onClick={() => set(form.added.filter((f) => f.key !== sig.key))} data-testid="form-signature-remove">Remove the signature</Button> : null}
-    </> : <>
-      <p className="text-foreground-700">This form is not signed. Add a signature to have the person sign a declaration at the end.</p>
-      {editing ? <Button size="sm" icon="ri-quill-pen-line" onClick={add} data-testid="form-signature-add">Ask for a signature at the end</Button> : <p className="text-xs text-foreground-500">Press Edit to add one.</p>}
-    </>}
+// FORM-BODY (owner 2026-12-29: "allow to add Body after policy so form can be built"): the form's own wording (an introduction, instructions,
+// what happens next), kept as one text section after the policies it includes; written by hand or with the AI writer.
+const bodyText = (html: string) => html.replace(/<\/p>\s*/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+const bodyHtml = (text: string) => text.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => `<p>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`).join("");
+// rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): a form's own wording, printed after its policies; display only.
+export function FormBodyTab({ content, editing, onChange }: { content: TemplateContent; editing: boolean; onChange: (c: TemplateContent) => void }) {
+  const blocks = content.blocks ?? [];
+  const html = blocks.filter((b) => b.type === "text").map((b) => (b as { html: string }).html).join("");
+  const [text, setText] = useState(() => bodyText(html));
+  const [ask, setAsk] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const keep = (t: string) => { setText(t); const h = bodyHtml(t); onChange({ ...content, blocks: [...blocks.filter((b) => b.type !== "text"), ...(h ? [{ type: "text" as const, html: h }] : [])] }); };
+  const write = () => { setBusy(true); setError("");
+    void aiWrite("form_component", `The wording of the "${content.title ?? "form"}" form, printed after its questions and policies: ${ask || "a short introduction, what the person must do and what happens next"}. Plain paragraphs, no headings for the college, no questions, no signature block.`.slice(0, 1000), bodyHtml(text))
+      .then((o) => { if (o[0]?.html) keep(bodyText(o[0].html)); else setError("Nothing was written: try other words."); }, (e: Error) => setError(e.message)).finally(() => setBusy(false)); };
+  return <div className="space-y-3 text-sm" data-testid="studio-form-body">
+    <p className="text-foreground-600">The form's own wording, printed after the policies it includes: an introduction, instructions or what happens next.</p>
+    {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : null}
+    <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={10} value={text} disabled={!editing || busy} placeholder="Type the wording here. Each line is a paragraph."
+      title={editing ? undefined : "Press Edit to change it"} onChange={(e) => keep(e.target.value)} data-testid="form-body-text" />
+    {editing ? <div className="flex flex-wrap items-center gap-2">
+      <input className="min-w-64 flex-1 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask the AI, e.g. a short welcome and what to have ready" data-testid="form-body-ask" />
+      <Button size="sm" icon="ri-sparkling-line" disabled={busy} onClick={write} data-testid="form-body-write">{busy ? "Writing…" : text.trim() ? "Rewrite with AI" : "Write with AI"}</Button>
+    </div> : null}
   </div>;
 }
 
@@ -173,7 +175,7 @@ export function FormPoliciesTab({ item, content, items, versions, editing, onOpe
         }
         imports[t] = own.id;
       }
-      onChange({ ...c, variables: vars, blocks: [...blocks, { type: "part", part: ref, imports, label: items.find((i) => i.id === pick)?.name }] });
+      onChange({ ...c, variables: vars, blocks: [...blocks.filter((b) => b.type !== "text"), { type: "part", part: ref, imports, label: items.find((i) => i.id === pick)?.name }, ...blocks.filter((b) => b.type === "text")] }); // the body stays after the policies
       setPick("");
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be included."); } finally { setBusy(false); }
   };

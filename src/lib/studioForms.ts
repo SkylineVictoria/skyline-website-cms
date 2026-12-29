@@ -59,7 +59,9 @@ export async function formPdf(item: StudioItem, c: TemplateContent, versions: St
   // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
   if (isFillInForm(kind)) {
     const { answersHtml, staffFormPdf } = await import("@/lib/staffFormPdf");
-    return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers"), items ? { items, versions } : undefined, c.title || item.name);
+    // the policies, clauses and signature sections it includes, as printed on the letterhead
+    let policies = ""; try { policies = (c.blocks ?? []).some((b) => b.type === "part" || b.type === "text") ? applicationFormParts(c, versions, c.title || item.name, kind).body_html : ""; } catch { policies = ""; }
+    return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers", null, policies, new Date().toLocaleDateString("en-AU")), items ? { items, versions } : undefined, c.title || item.name);
   }
   if (isQuestionForm(kind)) {
     const live = await liveTemplate(kind);

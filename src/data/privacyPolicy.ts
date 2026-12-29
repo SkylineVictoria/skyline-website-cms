@@ -56,7 +56,7 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
       "Stripe (United States and other countries): card payments. We do not store your card number.",
       // Countries: section 11 of Xero's privacy notice, https://www.xero.com/au/legal/privacy/ (last updated 26 October 2026, read 28 December 2026).
       // rule-policy: technical privacy-policy 2026-12-28 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
-      "Xero (Australia, New Zealand, the United States and other countries): staff payroll. We send staff names, contact details, dates of birth, addresses, pay, hours, regular allowances and deductions, bank details, tax details and super fund details.",
+      "Xero (Australia, New Zealand, the United States and other countries): staff payroll. We send staff names, contact details, dates of birth, addresses, pay, hours, approved leave, regular allowances and deductions, bank details, tax details and super fund details.",
       "Microsoft, Google, Cloudflare and Vercel (Australia, the United States and other countries): email accounts and Teams, address search, security checks and website hosting.",
     ] },
     { title: "Decisions made with the help of computer programs", paragraphs: [

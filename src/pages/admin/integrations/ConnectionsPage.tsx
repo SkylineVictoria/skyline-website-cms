@@ -232,7 +232,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
         await integrationRequest('oauth_complete', { connectionId, state: returnedState, code, verifier });
         if (returnTo === '/admin/social?tab=accounts&found=1') { navigate(returnTo, { replace: true }); return; }
         await integrationRequest('test', { connectionId });
-        // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): a sign-in started on Xero export goes back there; no configurable value.
+        // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): a sign-in started on Payroll goes back there; no configurable value.
         if (returnTo === STAFF_XERO_PATH) { navigate(returnTo, { replace: true }); return; }
         const latest = await integrationRequest<Snapshot>('snapshot');
         const connectorId = latest.connections.find(item => item.id === connectionId)?.connector_id;

@@ -715,10 +715,10 @@ create function pg_temp.ufq() returns jsonb language sql as $f$ select jsonb_bui
   jsonb_build_object('key', 'x_zz_plate', 'label', 'ZZ plate', 'type', 'text', 'required', true, 'step', 'questions', 'by', 'student', 'showIf', jsonb_build_object('field', 'x_zz_car', 'equals', jsonb_build_array('Yes'))),
   jsonb_build_object('key', 'x_zz_note', 'label', 'ZZ note', 'type', 'long_text', 'required', false, 'step', 'questions', 'by', 'student')) $f$;
 create function pg_temp.sf(p_action text, p_more jsonb default '{}') returns jsonb language sql as $f$ select public.studio_forms(p_action, jsonb_build_object('item', (select id from zz where k = 'UF')) || p_more) $f$;
-create function pg_temp.send(p jsonb) returns jsonb language sql as $f$ select public.my_form_submit((select id from zz where k = 'UF'), p) $f$;
+create function pg_temp.send(p jsonb) returns jsonb language sql as $f$ select public.my_form_submit((select id from zz where k = 'UF'), p, '{}'::jsonb, (select version_id from public.studio_form_live where item_id = (select id from zz where k = 'UF'))) $f$;
 select pg_temp.be(1);
 select throws_like($$select pg_temp.pub('UFbad1', 'form_template', pg_temp.uf(pg_temp.ufq(), '{"removed":["first_name"]}'))$$, '%only its own questions%', 'UF: a new form has only its own questions');
-select throws_like($$select pg_temp.pub('UFbad2', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ufq() -> 0 || '{"type":"file"}')))$$, '%cannot be a file or a signature%', 'UF: no file or signature yet');
+select lives_ok($$select pg_temp.pub('UFfile', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ufq() -> 0 || '{"type":"file"}')), false)$$, 'UF: a file question is taken (UNIVERSAL-FORMS-MORE)');
 select throws_like($$select pg_temp.pub('UFbad3', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ufq() -> 0 || '{"showIf":{"field":"passport_number","equals":["A"]}}')))$$, '%not on the form%', 'UF: a condition looks at one of its own questions');
 select lives_ok($$select pg_temp.pub('UF', 'form_template', pg_temp.uf(pg_temp.ufq()), false)$$, 'UF: a new form is made in Studio with no workflow');
 select throws_ok($$select pg_temp.sf('publish', '{"audiences":["student"]}')$$, '23514', 'Publish the form first: people only get a published version.', 'UF: a draft reaches nobody');
@@ -759,7 +759,7 @@ select pg_temp.be(3); select is(public.my_forms(), '[]'::jsonb, 'CLOSE: a closed
 select pg_temp.be(1); select is(pg_temp.sf('responses') ->> 'total', '3', 'CLOSE: its answers stay');
 select pg_temp.be(2); select throws_ok($$select pg_temp.sf('responses')$$, '42501', 'Only an Admin can use Document Studio.', 'ACCESS: only an Admin reads the answers');
 reset role;
-select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 -- STUDIO-MARKUP (owner 2026-12-28): wording with scripts, frames, forms, event handlers or linked pictures is refused on every way in
 select pg_temp.be(1);
 select is((select string_agg(k, ',' order by k) from unnest(array['policy', 'clause', 'declaration', 'header', 'footer', 'body', 'signature_block', 'form_component', 'email_component']) k
@@ -776,6 +776,78 @@ select is(public.studio_markup_problem('{"email":{"html":"<p>a</p><style>p{}</st
 select is(public.studio_markup_problem('{"html":"<h2>Refunds</h2><table><tr><td style=\"color:#111111\">a &lt;script&gt; b</td></tr></table><p><a href=\"https://slit.edu.au\">site</a></p><img src=\"data:image/png;base64,AAAA\">"}'), null, 'MARKUP: ordinary wording, tables, links and uploaded pictures are fine');
 select throws_ok($$select public.induction_template_save((select max(version) from public.induction_templates), (select content from public.induction_templates order by version desc limit 1), '<p>x</p><iframe src="x"></iframe>', '')$$, '23514',
   'The header or footer contains content that is not allowed (scripts, frames, forms or embedded objects).', 'MARKUP: the header and footer of the induction form as well');
+
+-- UNIVERSAL-FORMS-MORE: files and signatures, changing an answer, anonymous answers, reminders, who has not answered
+select pg_temp.be(1);
+create function pg_temp.ug() returns jsonb language sql as $f$ select jsonb_build_array(
+  jsonb_build_object('key', 'x_zz_ok', 'label', 'ZZ ok?', 'type', 'yes_no', 'required', true, 'step', 'questions', 'by', 'student'),
+  jsonb_build_object('key', 'x_zz_doc', 'label', 'ZZ doc', 'type', 'file', 'required', false, 'step', 'questions', 'by', 'student'),
+  jsonb_build_object('key', 'x_zz_sign', 'label', 'ZZ sign', 'type', 'signature', 'required', false, 'step', 'questions', 'by', 'student')) $f$;
+create function pg_temp.sg(p_key text, p_action text, p_more jsonb default '{}') returns jsonb language sql as $f$ select public.studio_forms(p_action, jsonb_build_object('item', (select id from zz where k = p_key)) || p_more) $f$;
+select lives_ok($$select pg_temp.pub('UG', 'form_template', pg_temp.uf(pg_temp.ug()))$$, 'MORE: a fill-in form can ask for a file and a signature');
+select throws_ok($$select pg_temp.sg('UG', 'publish', '{"audiences":["student"],"anonymous":true}')$$, '23514', 'A form that asks for a file or a signature cannot be anonymous.', 'ANON: not with a file or a signature');
+select throws_ok($$select pg_temp.sg('UG', 'publish', '{"audiences":["student"],"anonymous":true,"allow_changes":true}')$$, '23514', 'An anonymous answer cannot be changed afterwards: pick one of the two.', 'ANON: nor with answers that can change');
+select pg_temp.sg('UG', 'publish', '{"audiences":["student","staff","agent"],"allow_changes":true}');
+-- the file: only into the person's own folder of an open form published to them, for a question that asks for a file
+create temp table zp as select 'mine' k, (select id from zz where k = 'UG') || '/5d000000-0000-0000-0000-000000000003/x_zz_doc/a.pdf' v
+  union all select 'other', (select id from zz where k = 'UG') || '/5d000000-0000-0000-0000-000000000004/x_zz_doc/a.pdf'
+  union all select 'notfile', (select id from zz where k = 'UG') || '/5d000000-0000-0000-0000-000000000003/x_zz_ok/a.pdf'
+  union all select 'outsider', (select id from zz where k = 'UG') || '/5d000000-0000-0000-0000-000000000006/x_zz_doc/a.pdf'
+  union all select 'closed', (select id from zz where k = 'UF') || '/5d000000-0000-0000-0000-000000000003/x_zz_doc/a.pdf';
+grant select on zp to public;
+select pg_temp.be(3); set local role authenticated;
+select lives_ok($$insert into storage.objects(bucket_id, name) select 'form-uploads', v from zp where k = 'mine'$$, 'FILE: a student adds a file to their own folder of the form');
+select throws_ok($$insert into storage.objects(bucket_id, name) select 'form-uploads', v from zp where k = 'other'$$, '42501', null, 'FILE: not to someone else''s folder');
+select throws_ok($$insert into storage.objects(bucket_id, name) select 'form-uploads', v from zp where k = 'notfile'$$, '42501', null, 'FILE: not for a question that asks no file');
+select throws_ok($$insert into storage.objects(bucket_id, name) select 'form-uploads', v from zp where k = 'closed'$$, '42501', null, 'FILE: not to a closed form');
+select is((select count(*) from storage.objects where bucket_id = 'form-uploads'), 1::bigint, 'FILE: the student reads their own file');
+select set_config('storage.allow_delete_query', 'true', true);
+with gone as (delete from storage.objects where bucket_id = 'form-uploads' returning 1) select is((select count(*) from gone), 0::bigint, 'FILE: and cannot delete it');
+with chg as (update storage.objects set name = name || 'x' where bucket_id = 'form-uploads' returning 1) select is((select count(*) from chg), 0::bigint, 'FILE: nor change it');
+reset role; select pg_temp.be(6); set local role authenticated;
+select throws_ok($$insert into storage.objects(bucket_id, name) select 'form-uploads', v from zp where k = 'outsider'$$, '42501', null, 'FILE: someone in no workspace adds nothing');
+reset role; select pg_temp.be(4); set local role authenticated;
+select is((select count(*) from storage.objects where bucket_id = 'form-uploads'), 0::bigint, 'FILE: another person does not see it');
+reset role; select pg_temp.be(1); set local role authenticated;
+select is((select count(*) from storage.objects where bucket_id = 'form-uploads'), 1::bigint, 'FILE: an Admin reads it');
+reset role; select pg_temp.be(3);
+create function pg_temp.sendg(p jsonb, f jsonb default '{}') returns jsonb language sql as $f$ select public.my_form_submit((select id from zz where k = 'UG'), p, f, (select version_id from public.studio_form_live where item_id = (select id from zz where k = 'UG'))) $f$;
+select throws_ok($$select pg_temp.sendg('{"x_zz_ok":"Yes","x_zz_doc":"a.pdf"}')$$, '23514', 'Upload the file for "ZZ doc".', 'FILE: a file answer needs its file');
+select throws_ok($$select pg_temp.sendg('{"x_zz_ok":"Yes","x_zz_doc":"a.pdf"}', jsonb_build_object('x_zz_doc', (select v from zp where k = 'other')))$$, '23514', 'Upload the file for "ZZ doc".', 'FILE: and not someone else''s');
+select throws_ok($$select pg_temp.sendg('{"x_zz_ok":"Yes","x_zz_sign":"not a picture"}')$$, '23514', null, 'SIGNATURE: a signature is checked');
+select is(pg_temp.sendg('{"x_zz_ok":"Yes","x_zz_doc":"a.pdf","x_zz_sign":"data:image/png;base64,AAAA"}', jsonb_build_object('x_zz_doc', (select v from zp where k = 'mine'))) ->> 'sent', 'true', 'MORE: sent with its file and signature');
+select ok((select files ->> 'x_zz_doc' = (select v from zp where k = 'mine') and answers ->> 'x_zz_sign' like 'data:image/png%' from public.studio_form_responses where item_id = (select id from zz where k = 'UG')), 'MORE: the answer keeps where its file is');
+-- changing an answer, where the Admin allowed it
+select ok(public.my_forms() #>> '{0,answers,x_zz_ok}' = 'Yes' and public.my_forms() #>> '{0,sent_at}' is not null, 'CHANGE: the person gets their own answer back to change');
+select is(pg_temp.sendg('{"x_zz_ok":"No"}') ->> 'changed', 'true', 'CHANGE: the answer is changed');
+select ok((select answers = '{"x_zz_ok":"No"}' and changes = 1 and history #>> '{0,answers,x_zz_ok}' = 'Yes' and history #>> '{0,files,x_zz_doc}' is not null and updated_at is not null from public.studio_form_responses where item_id = (select id from zz where k = 'UG')), 'CHANGE: the earlier answer is kept on file');
+select is((select count(*) from public.studio_form_responses where item_id = (select id from zz where k = 'UG')), 1::bigint, 'CHANGE: still one answer for the person');
+-- who has not answered, and the reminder
+select pg_temp.be(1);
+select ok((pg_temp.sg('UG', 'responses') #>> '{waiting,agent}')::int >= 1 and (pg_temp.sg('UG', 'responses') #>> '{waiting,staff}')::int >= 1 and coalesce((pg_temp.sg('UG', 'responses') #>> '{waiting,student}')::int, 0) = (select count(*) from skyline_private.form_people(array['student']) p where p.user_id <> '5d000000-0000-0000-0000-000000000003'), 'WAITING: who has not answered yet, by workspace');
+select is((pg_temp.sg('UG', 'remind') ->> 'reminded')::int, (select count(*)::int from skyline_private.form_people(array['student', 'staff', 'agent']) p where p.user_id <> '5d000000-0000-0000-0000-000000000003'), 'REMIND: everyone who has not answered');
+select is((select count(*) from public.portal_notifications where event = 'form_reminder' and recipient = '5d000000-0000-0000-0000-000000000005'), 1::bigint, 'REMIND: the agent gets a notice in the portal');
+select is((select count(*) from public.portal_notifications where event = 'form_reminder' and recipient in ('5d000000-0000-0000-0000-000000000003', '5d000000-0000-0000-0000-000000000004')), 0::bigint, 'REMIND: none for the one who answered; staff see it in their workspace');
+select throws_ok($$select pg_temp.sg('UG', 'remind')$$, '23514', 'A reminder was sent less than a day ago.', 'REMIND: once a day at most');
+select pg_temp.be(4); select is(public.my_forms() #>> '{0,reminded}', 'true', 'REMIND: the workspace shows the reminder to one who has not answered');
+select pg_temp.be(3); select is(public.my_forms() #>> '{0,reminded}', 'false', 'REMIND: and not to one who has');
+-- anonymous answers
+select pg_temp.be(1);
+select pg_temp.pub('UH', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ug() -> 0)));
+select pg_temp.sg('UH', 'publish', '{"audiences":["staff"],"anonymous":true}');
+select pg_temp.be(4);
+select is((select f ->> 'anonymous' from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UH')), 'true', 'ANON: the person is told it is anonymous');
+create function pg_temp.sendh(p jsonb) returns jsonb language sql as $f$ select public.my_form_submit((select id from zz where k = 'UH'), p, '{}'::jsonb, (select version_id from public.studio_form_live where item_id = (select id from zz where k = 'UH'))) $f$;
+select throws_ok($$select public.my_form_submit((select id from zz where k = 'UH'), '{"x_zz_ok":"Yes"}')$$, '40001', 'This form has changed since you opened it. Open it again to see the questions as they are now.', 'VERSION: an answer without the version that was opened is refused');
+select throws_ok($$select public.my_form_submit((select id from zz where k = 'UH'), '{"x_zz_ok":"Yes"}', '{}'::jsonb, (select version_id from public.studio_form_live where item_id = (select id from zz where k = 'UG')))$$, '40001', null, 'VERSION: nor one given for another version than the one published');
+select is((select f ->> 'version' from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UH')), (select version_id::text from public.studio_form_live where item_id = (select id from zz where k = 'UH')), 'VERSION: the person is given the exact version they open');
+select is(pg_temp.sendh('{"x_zz_ok":"Yes"}') ->> 'sent', 'true', 'ANON: an anonymous answer is sent');
+select throws_ok($$select pg_temp.sendh('{"x_zz_ok":"No"}')$$, '23505', 'You have already sent this form.', 'ANON: still once each');
+reset role; select pg_temp.be(1);
+select ok((select user_id is null and person = '' and audience = 'staff' from public.studio_form_responses where item_id = (select id from zz where k = 'UH')), 'ANON: the answer names nobody');
+select ok((select r #>> '{rows,0,person}' = '' and r ->> 'total' = '1' and not (r::text like '%5d000000-0000-0000-0000-000000000004%') from (select pg_temp.sg('UH', 'responses') r) x), 'ANON: nor does what the Admin reads');
+select throws_ok($$select pg_temp.sg('UH', 'publish', '{"audiences":["staff"]}')$$, '23514', 'Answers are already in: whether they are anonymous cannot change now.', 'ANON: the choice does not change once answers are in');
+select ok(not has_table_privilege(r, 'public.studio_form_answered', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid)', 'execute') and (r = 'authenticated') = has_function_privilege(r, 'public.studio_form_upload_ok(text)', 'execute'), 'ACCESS: who answered is closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 
 select * from finish();
 rollback;

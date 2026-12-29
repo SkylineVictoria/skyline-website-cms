@@ -921,5 +921,40 @@ reset role;
 select ok(not has_table_privilege(r, 'public.studio_form_drafts', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_requests()', 'execute') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_draft_save(uuid, uuid, jsonb, jsonb)', 'execute')
   and not has_function_privilege(r, 'skyline_private.form_action_run(text, jsonb)', 'execute'), 'ACCESS: drafts and the request runner are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 
+-- POLICY-LINK: a register entry points to its Studio policy; two approved wordings are a conflict a person settles; nothing is merged
+select pg_temp.be(1);
+create temp table cp as select public.compliance_policy_save('{"title":"ZZ Refund register","reviewMonths":12,"ownerName":"ZZ Owner","standards":[]}') a, public.compliance_policy_save('{"title":"ZZ Privacy register","reviewMonths":24,"standards":[]}') b;
+grant select on cp to public;
+create function pg_temp.cps(p_action text, p jsonb default '{}') returns jsonb language sql as $f$ select public.compliance_policy_studio(p_action, p) $f$;
+create function pg_temp.fpv() returns bigint language sql as $f$ select count(*) from public.studio_versions where item_id = (select id from zz where k = 'FP') $f$;
+create temp table fp0 as select pg_temp.fpv() n, (select md5(to_jsonb(i)::text) from public.studio_items i where id = (select id from zz where k = 'FP')) h;
+select ok(pg_temp.cps('state') -> 'free' @> jsonb_build_array(jsonb_build_object('item', (select id from zz where k = 'FP'))), 'LINK: a Studio policy not linked yet is offered');
+select throws_ok($$select pg_temp.cps('link', jsonb_build_object('policy', (select a from cp), 'item', (select id from zz where k = 'L')))$$, '23514', 'Pick an active policy from Document Studio.', 'LINK: only a Studio policy is linked');
+select is(pg_temp.cps('link', jsonb_build_object('policy', (select a from cp), 'item', (select id from zz where k = 'FP'))) - 'linked', '{"conflict":false,"authority":"studio"}'::jsonb, 'LINK: linked; Studio alone has an approved wording, so it is the wording');
+select is(pg_temp.cps('link', jsonb_build_object('policy', (select a from cp), 'item', (select id from zz where k = 'FP'))) ->> 'same', 'true', 'LINK: again changes nothing');
+select throws_like($$select pg_temp.cps('link', jsonb_build_object('policy', (select b from cp), 'item', (select id from zz where k = 'FP')))$$, '%is already the wording of "ZZ Refund register".', 'LINK: one Studio policy is the wording of one register entry');
+select ok((select pg_temp.fpv() = n and (select md5(to_jsonb(i)::text) from public.studio_items i where id = (select id from zz where k = 'FP')) = h from fp0), 'LINK: the Studio policy and its versions are untouched');
+select ok((select s #>> array['by_policy', (select a::text from cp), 'number'] = pg_temp.num('FP') and s #>> array['by_item', (select id::text from zz where k = 'FP'), 'owner'] = 'ZZ Owner'
+  and (s #>> array['by_item', (select id::text from zz where k = 'FP'), 'next_review'])::date > current_date + 300 and s -> 'free' @> jsonb_build_array(jsonb_build_object('item', (select id from zz where k = 'FP'))) = false from (select pg_temp.cps('state') s) x),
+  'STATE: the register shows the Studio version; Studio shows the owner and the next review, counted from the version in use');
+-- two approved wordings
+reset role;
+insert into public.compliance_policy_versions (policy_id, version_no, state, file_path, file_name, approved_on, approved_at, approver_name) values ((select b from cp), 99, 'current', 'zz/zz.pdf', 'zz.pdf', current_date - 10, now(), 'ZZ Approver');
+select pg_temp.be(1);
+select pg_temp.pub('PX', 'policy', jsonb_build_object('html', '<h2>ZZ privacy</h2>', 'parts', jsonb_build_array(pg_temp.ref('L') || '{"role":"letterhead"}')));
+select is(pg_temp.cps('link', jsonb_build_object('policy', (select b from cp), 'item', (select id from zz where k = 'PX'))) - 'linked', '{"conflict":true,"authority":null}'::jsonb, 'CONFLICT: an approved file and a published Studio version: nobody is chosen for');
+select is(pg_temp.cps('state') #>> array['by_policy', (select b::text from cp), 'conflict'], 'true', 'CONFLICT: it is shown');
+select throws_ok($$select pg_temp.cps('authority', jsonb_build_object('policy', (select b from cp), 'authority', 'studio'))$$, '23514', 'Say why: it is kept with the decision.', 'CONFLICT: the decision needs its reason');
+select is(pg_temp.cps('authority', jsonb_build_object('policy', (select b from cp), 'authority', 'file', 'note', 'ZZ the signed file stands')) ->> 'authority', 'file', 'CONFLICT: a person records which is the approved wording');
+select ok((select s #>> array['by_policy', (select b::text from cp), 'conflict'] = 'false' and (s #>> array['by_item', (select id::text from zz where k = 'PX'), 'next_review'])::date = (current_date - 10 + interval '24 months')::date from (select pg_temp.cps('state') s) x), 'CONFLICT: settled; the review counts from the approved file');
+select ok((select count(*) = 1 and bool_and(file_path = 'zz/zz.pdf' and approver_name = 'ZZ Approver') from public.compliance_policy_versions where policy_id = (select b from cp) and state = 'current') and public.studio_current_version((select id from zz where k = 'PX')) is not null, 'CONFLICT: neither wording was changed or removed');
+select is((select string_agg(action, ',' order by id) from public.compliance_policy_events where policy_id = (select b from cp) and action like 'studio%'), 'studio_linked,studio_authority', 'AUDIT: the link and the decision are on the policy''s history');
+select throws_ok($$select pg_temp.cps('unlink', jsonb_build_object('policy', (select a from cp)))$$, '23514', 'Say why it is unlinked.', 'UNLINK: needs its reason');
+select is(pg_temp.cps('unlink', jsonb_build_object('policy', (select a from cp), 'note', 'ZZ wrong one')) ->> 'unlinked', 'true', 'UNLINK: the link ends');
+select ok(pg_temp.cps('state') -> 'free' @> jsonb_build_array(jsonb_build_object('item', (select id from zz where k = 'FP'))) and pg_temp.fpv() = (select n from fp0), 'UNLINK: the Studio policy is free again, unchanged');
+select pg_temp.be(2);
+select throws_ok($$select pg_temp.cps('link', jsonb_build_object('policy', (select a from cp), 'item', (select id from zz where k = 'FP')))$$, '42501', 'Only an Admin or RTO Manager can change policies.', 'ACCESS: only an Admin or RTO Manager links policies');
+reset role;
+
 select * from finish();
 rollback;

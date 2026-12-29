@@ -4,6 +4,25 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 STUDIO-SIMPLE: Forms, Policies, Publishing and Workflow connections simplified (frontend only)
+Owner spec "Complete and Simplify Forms, Policies, Publishing and Workflow Connections", plus the owner's screen notes of 29 Dec.
+- Wording: Manage existing form in Studio, Use Studio form in workflow, Activate selected form, Automatically use approved updates, Keep using a selected version, Create policy, Using existing configuration.
+- Workflow connections: one searchable table with live counts (workflows, managed in Studio, using existing configuration, with errors or warnings, updates available); a row opens its connection in a drawer.
+- Form drawer: Form Builder (first), Policies, Preview, Publish & Use, Versions, History. Forms have no Design tab: they print on the default letterhead (Preview offers "Use the default letterhead"; a form imported from a workflow takes it).
+- Publish & Use: "Connect this form to the front end?" with one button and a preview of how the wizard will look. Nothing is activated or published automatically.
+- Form Builder: Required / Optional can be switched like Google Forms wherever the server accepts it (a question SLIT's records need stays required, with the reason shown); choices are edited as a list; "Show this question only when ..." on new questions.
+- Form Policies tab: include any published policy, clause or declaration (its variables come with it), or remove it.
+- Forms catalogue: checked against SLIT (in Studio / already handled by a SLIT screen / not found), follows the audience filter (Student / Agent / Staff), every form listed, no bulk creation. "Create/Edit" opens a form already in Studio, or makes one draft with AI-suggested questions and opens its Form Builder; nothing is published. Delete only when nothing uses it.
+- STUDIO-CATALOGUE-EMPTY: the 16 enrolment "pick the field it comes from" warnings came from an empty list of data fields read too early and kept; it is now read again and never kept empty.
+- Not done (needs the owner): radio-button display for choice questions and conditions on SLIT's own questions need a database change (hr.document_form_clean), to be probed then applied with approval. Browser e2e NOT RUN here (no Docker / browser).
+rules-register: FORMS-CATALOGUE
+rules-register: PUBLISH-USE
+rules-register: WORKFLOW-TABLE
+rules-register: FORM-NO-DESIGN
+rules-register: FORM-POLICIES
+rules-register: FORM-LETTERHEAD
+rules-register: STUDIO-FORMS
+
 ## 2026-12-29 SQL-SUITES-GREEN-3: the known-failing list cleared at its causes, and the staff browser tests on the current screens (migration 20261229060000, usi-service 20)
 Owner task of 29 Dec. No case deleted, skipped or loosened; refusals now compare the error code as well as the words.
 - Real bugs (5), each kept by a test:

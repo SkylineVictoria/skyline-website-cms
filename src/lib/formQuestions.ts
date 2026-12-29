@@ -6,6 +6,15 @@ import { CAN_REQUIRE, currentFields, newField, type AddedField, type CurrentFiel
 /** Whether a question of Skyline's own form can be switched between required and optional. */
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
 export const canSwitchField = (f: CurrentField, skyline: CurrentField[], why: string) => (f.name.startsWith("x_") || !why) && (f.name.startsWith("x_") || f.name in CAN_REQUIRE || Boolean(skyline.find((s) => s.name === f.name)?.required));
+/** STUDIO-SIMPLE (owner 2026-12-29: "optional to mandatory like Google Forms"): which way a question of Skyline's own form can be switched.
+ *  An optional question can be made required wherever the form can ask for it; one SLIT's records need stays required; one made required here can go back. */
+// rule-policy: technical studio-forms 2026-12-29 owner (STUDIO-FORMS): the switch follows what the server accepts (fixed rules STUDIO-FORMS); no configurable value.
+export const requiredSwitch = (f: CurrentField, skyline: CurrentField[], why: string): { on: boolean; off: boolean } => {
+  if (f.name.startsWith("x_")) return { on: true, off: true };
+  const own = skyline.find((s) => s.name === f.name);
+  // rule-policy: technical studio-forms 2026-12-29 owner (STUDIO-FORMS): the Required switch follows what the server accepts (fixed rules STUDIO-FORMS); no configurable value.
+  return { on: Boolean(own) || f.name in CAN_REQUIRE, off: !why || own?.required === false };
+};
 /** A question read from a document or typed by hand; a letter's question is always answered. */
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
 export const createdField = (read: ReadField, form: FormDelta, spec: FormSpec, current: CurrentField[]): AddedField => { const made = newField(read, form, { steps: spec.steps, who: spec.who, current }); return spec.letter ? { ...made, required: true, showIf: undefined } : made; };

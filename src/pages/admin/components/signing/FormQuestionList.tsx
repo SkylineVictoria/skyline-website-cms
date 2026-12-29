@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { Badge, Button } from "@/pages/admin/components/ui";
 import DocumentFieldEditor from "./DocumentFieldEditor";
 import type { FormSpec } from "@/lib/documentForms";
-import { canSwitchField } from "@/lib/formQuestions";
+import { requiredSwitch } from "@/lib/formQuestions";
 import { FIELD_TYPE_LABEL, changeField, currentFields, keepField, removeField, type AddedField, type CurrentField, type FormDelta } from "../../../../../supabase/functions/_shared/document-form";
 
 const typeText = (f: { type: CurrentField["type"] }) => FIELD_TYPE_LABEL[f.type];
@@ -17,7 +17,12 @@ export default function FormQuestionList({ spec, form, base, onChange, reasonOf,
   const setForm = onChange, setOpen = onOpen, letter = spec.letter;
   const skyline = useMemo(() => currentFields(spec.sections, null, spec.steps), [spec]);
   const nowFields = useMemo(() => currentFields(spec.sections, form, spec.steps), [spec, form]);
-  const canSwitch = (f: CurrentField) => canSwitchField(f, skyline, reasonOf(f.name));
+  const switchOf = (f: CurrentField) => requiredSwitch(f, skyline, reasonOf(f.name));
+  const canSwitch = (f: CurrentField) => { const w = switchOf(f); return f.required ? w.off : w.on; };
+  // back to Skyline's own setting drops the change instead of keeping a note of it
+  // rule-policy: technical studio-forms 2026-12-29 owner (STUDIO-FORMS): the Required switch follows what the server accepts (fixed rules STUDIO-FORMS); no configurable value.
+  const setRequired = (f: CurrentField, required: boolean) => { const own = skyline.find((s) => s.name === f.name); if (!own || own.required !== required || f.name.startsWith("x_")) return setForm(changeField(form, f.name, { required }));
+    const { required: _drop, ...rest } = form.changed[f.name] ?? {}; void _drop; const changed = { ...form.changed }; if (Object.keys(rest).length) changed[f.name] = rest; else delete changed[f.name]; setForm({ ...form, changed }); };
   const edit = (f: AddedField) => setForm({ ...form, added: form.added.map((a) => (a.key === f.key ? f : a)) });
   // the order of the added questions of one place
   const swapWith = (key: string, by: -1 | 1) => { const me = form.added.find((a) => a.key === key), near = form.added.filter((a) => a.step === me?.step); return near[near.findIndex((a) => a.key === key) + by]; };
@@ -45,7 +50,7 @@ export default function FormQuestionList({ spec, form, base, onChange, reasonOf,
                 {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
                 <label className="text-xs text-foreground-600">Help text<input className="mt-1 w-full rounded-md border border-background-300 px-3 py-2 text-sm text-foreground-950" value={f.help ?? ""} maxLength={500} onChange={(e) => setForm(changeField(form, f.name, { help: e.target.value }))} /></label>
                 {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-{canSwitch(f) ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.required} onChange={(e) => setForm(changeField(form, f.name, { required: e.target.checked }))} data-testid="question-required" /> Required</label>
+{canSwitch(f) ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.required} onChange={(e) => setRequired(f, e.target.checked)} data-testid="question-required" /> Required</label>
                   : <p className="flex items-center gap-1.5 text-sm text-foreground-600" data-testid="question-required-locked"><i className="ri-lock-line" aria-hidden="true" />{f.required ? "Required" : "Optional"}: {why ? `stays so, ${why}` : "set by SLIT's form"}.</p>}
                 <p className="text-xs text-foreground-500 sm:col-span-2">To ask something only after a Yes/No or a choice, add a new question and set when it shows.</p>
               </div>) : null}

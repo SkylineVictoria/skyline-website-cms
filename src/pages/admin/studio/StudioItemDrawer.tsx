@@ -6,6 +6,7 @@ import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
 import { knownAudience, publishToWorkspaces } from "@/lib/fillInPublish";
+import { departmentName } from "@/lib/departments";
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -402,7 +403,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
       {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a policy's Relies on is its own step once it has a published version; display only. */}
       {view === "relies" ? <ReliesOn itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} items={items} versions={versions} readOnly={!mineOut} /> : null}
-      {view === "publish" ? <FormPublishStep content={content as TemplateContent} audience={knownAudience(item.department)} number={published ? nextNumber : "1.0.0.0"} nothingNew={nothingNew} editing={mineOut} onStep={(t) => setTab(t as typeof tab)} /> : null}
+      {view === "publish" ? <FormPublishStep content={content as TemplateContent} audience={knownAudience(item.department)} department={departmentName(item.department)} onDepartment={(d) => void run(() => studioRel("set_scope", { item: item.id, department: d }), `It now belongs to ${d}.`)} number={published ? nextNumber : "1.0.0.0"} nothingNew={nothingNew} editing={mineOut} onStep={(t) => setTab(t as typeof tab)} /> : null}
       {view === "body" ? <FormBodyTab item={item} items={items} versions={versions} content={content as TemplateContent} editing={mineOut} onChange={(c) => setDraft(c as unknown as StudioContent)} onOpenTab={(t) => setTab(t as typeof tab)} /> : null}
       {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onChange={setDraft} /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}

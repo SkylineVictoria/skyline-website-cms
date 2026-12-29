@@ -5,6 +5,7 @@ import { fullFormQuestions, suggestQuestions } from "@/lib/catalogueForm";
 import { aiWrite } from "@/lib/studioAi";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import { FORMS_NEEDED, audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
+import { DEPARTMENTS } from "@/lib/departments";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
@@ -389,7 +390,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
 
 /** The last step of a fill-in form: what it is made of, where it goes and the number it gets; Save and publish is below. */
 // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a fill-in form is made step by step, published from its last step; display only.
-export function FormPublishStep({ content, audience, number, nothingNew, editing, onStep }: { content: TemplateContent; audience: string; number: string; nothingNew: string; editing: boolean; onStep: (tab: string) => void }) {
+export function FormPublishStep({ content, audience, department, onDepartment, number, nothingNew, editing, onStep }: { content: TemplateContent; audience: string; department: string; onDepartment: (d: string) => void; number: string; nothingNew: string; editing: boolean; onStep: (tab: string) => void }) {
   const added = content.form?.added ?? [], sig = added.some((q) => q.type === "signature"), questions = added.filter((q) => q.type !== "signature").length;
   const policies = (content.blocks ?? []).filter((b) => b.type === "part").length, wording = (content.blocks ?? []).some((b) => b.type === "text" && b.html.trim());
   const rows: Array<[boolean, string, string, string]> = [
@@ -405,7 +406,10 @@ export function FormPublishStep({ content, audience, number, nothingNew, editing
       <span className="w-24 font-medium text-foreground-900">{label}</span><span className="flex-1 text-foreground-700">{says}</span>
       <button type="button" className="text-xs text-primary-700 underline" onClick={() => onStep(step)}>Change</button></li>)}</ul>
     <div className="rounded-md border border-background-200 bg-background-50 px-4 py-3 text-foreground-800">
-      <p>Goes to: <strong>{audience ? `the ${audience} workspace` : "who you choose after publishing"}</strong></p>
+      {/* // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a form goes to the workspace of its department's people; the department can be changed here; display only. */}
+      <p>Goes to: <strong>{audience ? `the ${audience} workspace` : "who you choose after publishing"}</strong>
+        <label className="ml-2 text-xs text-foreground-600">Department <select className="ml-1 rounded border border-background-300 px-1 py-0.5 text-xs" value={DEPARTMENTS.includes(department) ? department : ""} onChange={(e) => e.target.value && onDepartment(e.target.value)} data-testid="form-publish-department">
+          {DEPARTMENTS.includes(department) ? null : <option value="">Pick one</option>}{DEPARTMENTS.map((d) => <option key={d} value={d}>{d} ({audienceOfDepartment(d) === "management" ? "staff" : audienceOfDepartment(d)})</option>)}</select></label></p>
       <p>Version: <strong className="font-mono">{number || "worked out when you publish"}</strong></p></div>
     {nothingNew ? <p className="text-foreground-600">{nothingNew}.</p>
       : !editing ? <p className="text-foreground-600">Press Edit to change it and publish it.</p>

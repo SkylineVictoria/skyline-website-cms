@@ -5645,6 +5645,86 @@ test("FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and 
   sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
 });
 
+test("FORM-WORDING-SHOWN: a person sees the form's wording, signs under its declaration last, and the Admin opens the answers from the Forms table", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const admin = await createAdmin("studio-fws");
+  const client = await signedInClient(admin.email);
+  const tag = person("wf-fws").local.slice(-6), name = `ZZ Wording form ${tag}`;
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: earlier runs
+  const agency = wfAgency("form wording shown");
+  const studentId = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Zz Fws Student ${tag}', 'zz.fws.student.${tag}@example.test') returning id`).split("\n")[0];
+  const student = await wfPortalUser("fws-student", agency, "student", studentId);
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "form_template", name, content: { title: name, form_kind: "custom_form", variables: [],
+    blocks: [{ type: "text", html: "<h3>ZZ before you start</h3><p>This form takes two minutes.</p>" }],
+    form: { removed: [], changed: {}, added: [{ key: "x_zz_sign", label: "Your signature", type: "signature", required: true, step: "questions", by: "student", help: "Declaration\n- I declare the answers are true\n- I understand SLIT keeps them" },
+      { key: "x_zz_ok", label: "Are you ready?", type: "yes_no", required: true, step: "questions", by: "student" }] } } } });
+  expect(made.error?.message ?? "").toBe(""); const item = (made.data as { item: string }).item;
+  for (const action of ["submit", "approve"]) expect((await client.rpc("studio", { p_action: action, p_args: { item } })).error?.message ?? "").toBe("");
+  expect((await client.rpc("studio_forms", { p_action: "publish", p_args: { item, audiences: ["student"] } })).error?.message ?? "").toBe("");
+  const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), mine = await context.newPage();
+  await signInThroughTheForm(mine, student.email);
+  await mine.getByTestId("privacy-notice").getByRole("button").click({ timeout: 60_000 });
+  await mine.getByTestId("my-forms-open").click();
+  const form = mine.getByTestId("my-form");
+  await expect(form.getByTestId("my-form-intro")).toContainText("ZZ before you start", { timeout: 30_000 });
+  await expect(form.getByTestId("my-form-intro")).toContainText("This form takes two minutes.");
+  // the signature comes last, under the statements of its declaration, although it is the form's first question
+  const declaration = form.getByTestId("my-form-declaration");
+  await expect(declaration.locator("li")).toHaveText(["I declare the answers are true", "I understand SLIT keeps them"]);
+  expect(await form.evaluate((el) => { const q = el.querySelector("[data-field=x_zz_ok]"), d = el.querySelector("[data-testid=my-form-declaration]"); return Boolean(q && d && (q.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING)); }), "the question is above the declaration").toBe(true);
+  await form.getByRole("radio", { name: "Yes" }).check();
+  await form.getByTestId("my-form-send").click();
+  await expect(form.getByTestId("my-form-error")).toBeVisible();  // the signature is required
+  await declaration.getByTestId("added-x_zz_sign-pad-typed").first().click();
+  await declaration.getByTestId("added-x_zz_sign-pad-name").fill("Zz Fws Student");
+  await mine.waitForTimeout(800);  // the typed name becomes the signature picture a moment after typing
+  await shot(mine, "form-wording-shown");
+  await form.getByTestId("my-form-send").click();
+  await expect(mine.getByTestId("my-forms-bar")).toContainText("was sent", { timeout: 30_000 });
+  await context.close();
+  // the Admin opens the answers from the Forms table
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=forms");
+  const row = page.getByTestId("studio-row").filter({ hasText: name });
+  await expect(row.getByTestId("studio-row-answers")).toHaveText("1 answer", { timeout: 40_000 });
+  await row.getByTestId("studio-row-answers").click();
+  const answers = page.getByTestId("studio-answers");
+  await expect(answers.getByTestId("fill-in-total")).toHaveText("1", { timeout: 30_000 });
+  await expect(answers.getByTestId("fill-in-row")).toContainText("E2E fws-student");
+  await expect(answers.getByTestId("fill-in-row-signature")).toBeVisible();
+  await expect(page).toHaveURL(/s=forms/);  // still on the Forms table
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
+});
+
+test("POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI", async ({ page }) => {
+  test.setTimeout(120_000);
+  const admin = await createAdmin("policy-ready");
+  const name = "Workshop Safety Policy";
+  sql(`update public.studio_items set name = 'ZZ earlier run ' || left(id::text, 8) where kind = 'policy' and (name = '${name}' or name like 'Workshop Safety Policy (earlier run%')`);  // lab only: earlier runs (the catalogue finds a policy by a word of its name)
+  let asked = 0;
+  await page.route("**/functions/v1/document-signing**", async (route) => {
+    const raw = route.request().postData() ?? "";
+    if (raw.startsWith("{") && (JSON.parse(raw) as { action?: string }).action === "studio_write") { asked += 1; return route.abort(); }
+    return route.continue();
+  });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=needed");
+  const row = page.getByTestId("policy-needed-row").filter({ hasText: name });
+  await expect(row).toBeVisible({ timeout: 40_000 });
+  const started = Date.now();
+  await row.getByTestId("policy-make").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 20_000 });
+  expect(Date.now() - started, "made at once").toBeLessThan(20_000);
+  expect(asked, "the AI was not asked").toBe(0);
+  const made = sql(`select coalesce(i.department, '') || '|' || (select count(*) from public.studio_versions v where v.item_id = i.id and v.state = 'published') || '|' || left(coalesce(i.working_content ->> 'html', (select v.content ->> 'html' from public.studio_versions v where v.item_id = i.id order by v.created_at desc limit 1)), 52)
+    from public.studio_items i where i.kind = 'policy' and i.name = '${name}'`);
+  expect(made).toBe("Health and Safety|0|<h2>Workshop Safety Policy</h2>\n\n<h3>1. Purpose</h3>");  // a draft in its department, nothing published
+  const html = sql(`select coalesce(i.working_content ->> 'html', (select v.content ->> 'html' from public.studio_versions v where v.item_id = i.id order by v.created_at desc limit 1)) from public.studio_items i where i.kind = 'policy' and i.name = '${name}'`);
+  for (const h of ["4. Policy", "5. Procedure", "9. Records Kept", "10. Review", "{{organisation_name}}", "Version {{document.version}}"]) expect(html).toContain(h);
+});
+
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
   const admin = await createAdmin("studio-wizard");
   const tag = Date.now().toString(36);

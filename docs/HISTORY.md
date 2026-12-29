@@ -4,6 +4,25 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 POLICY-READY: every catalogue policy has its wording prepared, so Create policy is instant (frontend only)
+Owner: "finish all policy so when user create it's already there and don't take long time to get created".
+- All 85 policies of the catalogue (departments A to I) have prepared wording in the app (src/data/policyDrafts, loaded only when a policy is created): purpose, scope, definitions, numbered rules, procedure with who and by when, responsibilities, laws and standards, related policies and forms, records. About 40,000 words.
+- Create policy now makes the draft from that wording at once, in the catalogue department, and opens it; the AI is no longer waited for. A policy that is not in the catalogue is still written by the AI. Nothing is created in bulk and nothing is published: each is a draft a person reads, changes and publishes.
+- The wording is a starting draft written for this app, not legal advice and not verified against the regulations. It names laws and standards by name, National Code 2018 standards by number only where certain, and no clause numbers of the Standards for RTOs 2025. Timeframes the law sets are stated; every other timeframe is written as the college's own working rule and should be set by the college. Points the writers were unsure of are listed in chat for the compliance reviewer.
+- It prints no {{next_review_date}} (it showed blank unless the policy was linked in the Compliance register); the review cycle stays in the register.
+- Checks: type-check, lint, build; test:staff-registration 252/252 with a new case (all 85 present, sizes, related names exist, only {{organisation_name}} as a variable, no markup, no clause numbers, no claim of compliance, the HTML passes the cleaner unchanged); browser POLICY-READY (Create makes the draft with no AI call).
+- rules-register: POLICY-READY (1 fixed rule added, topic Documents)
+
+## 2026-12-29 FORM-WORDING-SHOWN: the workspace shows a form as Studio previews it, and a form's answers open from the Forms table (migration 20261229140000, no Edge Function)
+Owner "Re-audit main and finish all remaining". The re-audit of main against the specification of 29 Dec is reported in chat; this entry is the part that could be built without changing the Studio form screens another session is redesigning.
+- Workspace (students, staff, agents): a form now opens with its own wording (it was only in Studio's Workspace preview; people got the questions alone), then the questions, the policies with their tick, then "Declaration and signature" with the declaration's statements above the signature.
+- The wording is the published version's, with the organisation's details filled in; a detail with no value when the form is opened is left out.
+- Forms table: the number of answers opens them in a drawer (each answer, its status, the policies read, the spreadsheet). Since STUDIO-SIMPLE a form has no Responses tab, so the answers could not be opened anywhere.
+- Found by the re-audit and NOT changed (owner decisions of STUDIO-SIMPLE): no screen sets what a new form sends, so forms made from the catalogue keep their answers and do not open a leave, refund, complaint or other request; only forms made before keep it. The server still supports the eight requests.
+- Released: rolled-back trial on hosted as a real student and Admin, 6 checks passed, nothing left behind; migration applied with its history row (20261229140000: the payroll session took 20261229120000 and then 20261229130000 while this was being checked); one push.
+- Checks: type-check, lint, build, 19 offline tests, deno check on 64 functions, AVETMISS gate, business rules: pass. Fresh lab (1389 versions), 34 SQL suites: 33 pass in full (studio_relations 448/448, 5 new cases), phase2_authorization_red has its one known case. Browser: FORM-WORDING-SHOWN, FORM-POLICIES-READ and POLICY-LINK pass; the 11 tests outdated since STUDIO-SIMPLE are unchanged and not repaired here.
+- rules-register: FORM-WORDING-SHOWN (1 fixed rule added, topic Documents)
+
 ## 2026-12-29 PAYROLL-LIVE-TEST 2: the period with leave, details saved by mistake, and Unlock (live: migration 20261229130000)
 Owner task "LEAVE TEST for ZZ Test Two", "MIHIR (ST0014)", "OTHER FIXES", under the PAYROLL-LIVE-TEST approval. rules-register: PAYROLL-LIVE-TEST
 - A period with one day of annual leave, Christmas Day and eight worked days went to the Demo Company (AU): the hours in one timesheet, the leave once as leave and not on the timesheet. Skyline and Xero show the same hours, gross, tax, super and net. Xero added no leave loading. The pay run stays a draft.

@@ -1,6 +1,8 @@
 // STUDIO-ONE-ENGINE (owner 2026-12-28): the compact tables of the Policies, Forms, Documents, Emails and Certificates tabs: the version in
 // use, its letterhead, what it uses, what uses it, where it stands and what can be done. Uses and Used by open the linked items.
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): Document Studio tables, exact versions and letterheads (fixed rules STUDIO-ONE-ENGINE); display and steps the server enforces, no configurable value.
+import Drawer from "@/components/ui/Drawer";
+import { FillInResponses } from "./StudioFillIn";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
@@ -31,6 +33,8 @@ export default function RecordsTable({ rows, items, versions, connections, revie
   onOpen: (id: string, version?: string) => void; onEdit: (id: string) => void; onDelete: (i: StudioItem) => void; busy: string; /** FORMS-AUDIENCE: the audience picked, for the catalogue below */ onAudience?: (a: string) => void;
 }) {
   const [links, setLinks] = useState<{ title: string; rows: LinkRow[]; empty: string } | null>(null);
+  // FORM-WORDING-SHOWN (owner 2026-12-29): a form has no Responses tab (STUDIO-SIMPLE); its answers open from its row, over the table
+  const [answersOf, setAnswersOf] = useState<StudioItem | null>(null);
   const [audience, setAudience] = useState("");
   const [department, setDepartment] = useState("");
   const [grouped, setGrouped] = useState(false);
@@ -124,7 +128,8 @@ export default function RecordsTable({ rows, items, versions, connections, revie
         {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
         {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value. */}
         {form ? <><td className="px-3 py-1.5" data-testid="studio-row-connected">{fillIn ? (fill ? <span>{fill.open ? "Workspace: " : "Closed: "}{AUDIENCE.filter(([id]) => fill.audiences.includes(id)).map(([, label]) => label).join(", ")}
-            <span className="block text-xs text-foreground-500">{fill.answers} answer{fill.answers === 1 ? "" : "s"}{fill.sends ? ` · sends a ${fill.sends.toLowerCase()}` : ""}{fill.repeatable ? " · can be sent again" : ""}</span></span> : <span className="text-foreground-400">Not published to a workspace</span>) : live.length ? live.map((c) => <span key={c.id} className="block">{WORKFLOWS.find((w) => w.id === c.workflow)?.label ?? c.workflow} <span className={`text-xs ${c.last_error ? "text-red-700" : "text-foreground-500"}`}>{c.last_error ? "not updated: open Connections" : c.applied_version ? `uses ${versions.find((v) => v.id === c.applied_version) ? numberOf(versions.find((v) => v.id === c.applied_version)!) : "?"}` : "not in use yet"}</span></span>) : <span className="text-foreground-400">Not connected</span>}</td>
+            <span className="block text-xs text-foreground-500"><button type="button" className={LINK} disabled={!fill.answers} title={fill.answers ? "Opens the answers: each one, its status, the policies read, and a spreadsheet" : "No answers yet"}
+              onClick={(e) => { e.stopPropagation(); setAnswersOf(i); }} data-testid="studio-row-answers">{fill.answers} answer{fill.answers === 1 ? "" : "s"}</button>{fill.sends ? ` · sends a ${fill.sends.toLowerCase()}` : ""}{fill.repeatable ? " · can be sent again" : ""}</span></span> : <span className="text-foreground-400">Not published to a workspace</span>) : live.length ? live.map((c) => <span key={c.id} className="block">{WORKFLOWS.find((w) => w.id === c.workflow)?.label ?? c.workflow} <span className={`text-xs ${c.last_error ? "text-red-700" : "text-foreground-500"}`}>{c.last_error ? "not updated: open Connections" : c.applied_version ? `uses ${versions.find((v) => v.id === c.applied_version) ? numberOf(versions.find((v) => v.id === c.applied_version)!) : "?"}` : "not in use yet"}</span></span>) : <span className="text-foreground-400">Not connected</span>}</td>
 </> : null}
         {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
         <td className="px-3 py-1.5" data-testid="studio-row-used">{policy || form ? show(`${i.name}: used by`, users, "Nothing uses it") : null}{works.length && !form ? <span className={policy || form ? "ml-1.5 text-xs text-foreground-600" : ""}>{works.join(", ")}</span> : policy || form ? null : <span className="text-foreground-400">None</span>}</td>
@@ -134,5 +139,6 @@ export default function RecordsTable({ rows, items, versions, connections, revie
           {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
           <button type="button" className={`${BUTTON} ml-1.5 border-red-300 text-red-700 hover:bg-red-50`} disabled={Boolean(keep) || Boolean(busy)} title={keep || "Nothing uses it: deletes it (its history is kept for the audit)"} onClick={(e) => { e.stopPropagation(); onDelete(i); }} data-testid={i.status === "retired" ? "studio-row-delete" : "studio-row-delete-active"}>{busy === i.id ? "Deleting…" : "Delete"}</button></td>
       </tr></Fragment>; })}</tbody></table></div>
+    {answersOf ? <Drawer title={`${answersOf.name}: answers`} onClose={() => setAnswersOf(null)} testId="studio-answers"><FillInResponses item={answersOf} /></Drawer> : null}
     {links ? <LinksDrawer title={links.title} rows={links.rows} empty={links.empty} onClose={() => setLinks(null)} onOpen={(id, v) => { setLinks(null); onOpen(id, v); }} /> : null}</>;
 }

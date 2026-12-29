@@ -1,6 +1,7 @@
 // STUDIO-FORMS (owner 2026-12-28): the parts of a form in Document Studio: its questions (in the draft being edited), the policies and clauses it
 // prints, and the preview of the online form and of the PDF. The question list, the online preview and the PDF are the live form's own.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+import { declarationText } from "@/lib/formDeclaration";
 import { fullFormQuestions, suggestQuestions } from "@/lib/catalogueForm";
 import { aiWrite } from "@/lib/studioAi";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
@@ -137,7 +138,6 @@ const bodyHtml = (text: string) => { const esc = (l: string) => l.replace(/&/g, 
 const OPTIONAL = /optional|if applicable|if any|if known|preferred name|middle name|other names|second|additional/i;
 const withRequired = (added: AddedField[]): AddedField[] => added.map((q) => ({ ...q, required: q.type === "signature" || !OPTIONAL.test(q.label) }));
 /** A declaration as one plain statement per line: no heading of its own (the signature section is the heading). */
-const declarationText = (t: string) => t.split(/\n+|\s+-\s+/).map((l) => l.replace(/^(##\s*|-\s*)/, "").trim()).filter((l) => l && !/^declaration$/i.test(l)).join("\n");
 /** How the wording reads: headings, paragraphs and lists. */
 const WORDING = "space-y-2 text-foreground-800 [&_h3]:mt-4 [&_h3]:font-semibold [&_h3]:text-foreground-900 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5";
 // what the wording of a form must follow, by who fills it in (the AI is told; it never invents facts)

@@ -25,7 +25,7 @@ import NewMenu from "./NewMenu";
 import PoliciesNeeded from "./PoliciesNeeded";
 import FormsNeeded from "./FormsNeeded";
 import { createCatalogueForm } from "@/lib/catalogueForm";
-import { createPolicyWithAi } from "@/lib/policyCreate";
+import { createPolicy } from "@/lib/policyCreate";
 import ImportFileWizard from "./ImportFileWizard";
 import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
@@ -370,7 +370,7 @@ export default function StudioPage() {
     if (section.id === "register") return <DocumentsRegister onStudio={() => set("s", "issued")} />;
     // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step.
     if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded audience={formAudience} versions={versions} onOpen={(id) => set("open", id)} items={items} table={list(["policy"])} query={query} onQuery={setQuery} making={makingPolicy} onMake={(n) => { setMakingPolicy(n); setFlowNotice("");
-        void createPolicyWithAi(n).then(async (id) => { await load(); setEditFirst(id); openAt(id); setFlowNotice(`“${n}” is written by the AI as a draft: read it, change anything, then press Save and publish so forms can include it.`); },
+        void createPolicy(n).then(async ({ item: id, prepared }) => { await load(); setEditFirst(id); openAt(id); setFlowNotice(prepared ? `“${n}” is made as a draft from its prepared wording: read it, change anything to fit the college, then press Save and publish so forms can include it.` : `“${n}” is written by the AI as a draft: read it, change anything, then press Save and publish so forms can include it.`); },
           // rule-policy: technical policy-ai-create 2026-12-29 owner (POLICY-AI-CREATE): the AI writes a new policy as a draft; a person publishes it; display and steps only.
           (e: unknown) => setFlowNotice(e instanceof Error ? e.message : "The policy could not be written.")).finally(() => setMakingPolicy("")); }} /></Card>;
     if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;

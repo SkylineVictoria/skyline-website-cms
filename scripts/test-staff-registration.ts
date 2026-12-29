@@ -7820,3 +7820,35 @@ await test("STUDIO-FORMS-REST: the staff form's added questions: the function pa
   const { takesQuestions } = await import("../supabase/functions/_shared/letter-questions");
   assert.equal(takesQuestions({ kind: "text", category: "other", system_key: "staff_registration_form" } as never), false, "it is not a letter");
 });
+
+// POLICY-READY (owner 2026-12-29): every catalogue policy has its prepared wording, so Create makes the draft at once
+test("POLICY-READY: every policy of the catalogue has prepared wording, well formed, naming no clause numbers and making no claim of compliance", async () => {
+  const cat = (await load.import<{ POLICIES_NEEDED: Array<{ list: Array<{ name: string; forms: string[] }> }> }>(path.resolve("src/lib/policiesNeeded.ts"))).POLICIES_NEEDED.flatMap((g) => g.list);
+  const m = await load.import<{ preparedDrafts: () => Promise<Map<string, Record<string, unknown>>>; preparedPolicy: (n: string) => Promise<string | null> }>(path.resolve("src/lib/policyPrepared.ts"));
+  const drafts = await m.preparedDrafts();
+  const names = cat.map((n) => n.name);
+  assert.deepEqual(names.filter((n) => !drafts.has(n.toLowerCase())), [], "no catalogue policy lacks its wording");
+  assert.equal(drafts.size, names.length, "and there is no wording for a policy that is not in the catalogue");
+  const within = (v: unknown, a: number, b: number) => Array.isArray(v) && v.length >= a && v.length <= b;
+  const problems: string[] = [];
+  for (const need of cat) {
+    const d = drafts.get(need.name.toLowerCase()) as { purpose: string; scope: string; definitions: unknown[]; statements: string[]; procedure: string[]; responsibilities: unknown[]; legislation: string[]; related: string[]; records: string[] };
+    const flat = JSON.stringify(d), k = need.name;
+    if (!d.purpose.trim() || !d.scope.trim() || !within(d.definitions, 2, 4) || !within(d.statements, 5, 8) || !within(d.procedure, 4, 7) || !within(d.responsibilities, 3, 5) || !within(d.legislation, 2, 5) || !within(d.related, 1, 4) || !within(d.records, 2, 4)) problems.push(`sizes: ${k}`);
+    for (const r of d.related) if (!names.includes(r) || r === k) problems.push(`related: ${k} -> ${r}`);
+    for (const v of flat.matchAll(/\{\{([^}]*)\}\}/g)) if (v[1] !== "organisation_name") problems.push(`other variable: ${k} ${v[0]}`);
+    if (/[<>`]|\\n/.test(flat)) problems.push(`markup or line break: ${k}`);
+    if (/\b(clause|section)\s+\d/i.test(flat)) problems.push(`clause or section number: ${k}`);
+    if (/skyline|\bslit\b/i.test(flat)) problems.push(`the college is named, not {{organisation_name}}: ${k}`);
+    if (/\b(is|are|fully) compliant\b|guarantees? compliance|this policy (is|has been) (approved|verified)|verified as compliant/i.test(flat)) problems.push(`claims compliance or approval: ${k}`);
+  }
+  assert.deepEqual(problems, []);
+  const html = (await m.preparedPolicy("complaints and appeals policy"))!;
+  assert.match(html, /^<h2>Complaints and Appeals Policy<\/h2>\n\n<h3>1\. Purpose<\/h3>/);
+  for (const h of ["2. Scope", "3. Definitions", "4. Policy", "5. Procedure", "6. Responsibilities", "7. Legislation and Standards", "8. Related Policies and Forms", "9. Records Kept", "10. Review"]) assert.ok(html.includes(`<h3>${h}</h3>`), h);
+  assert.ok(html.includes("<strong>{{organisation_name}}</strong>") && html.endsWith("<p><em>Version {{document.version}}</em></p>"));
+  assert.ok(!/\{\{(?!organisation_name\}\}|document\.version\}\})/.test(html), "only the college's name and the version are variables");
+  const { sanitizeRichHtml } = await import("../supabase/functions/_shared/rich-html");
+  assert.equal(sanitizeRichHtml(html).replace(/\s+/g, " "), html.replace(/\s+/g, " "), "the wording is plain: cleaning it changes nothing");
+  assert.equal(await m.preparedPolicy("Some Other Policy"), null, "a policy outside the catalogue has none: the AI writes it");
+});

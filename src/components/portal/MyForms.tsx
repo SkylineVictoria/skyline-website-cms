@@ -9,12 +9,15 @@ import { Button } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
 import { PolicyList } from "@/pages/agency/components/FormPolicies";
+import { declarationText } from "@/lib/formDeclaration";
+import { sanitizeRichHtml } from "../../../supabase/functions/_shared/rich-html";
 import { answerProblem, conditionHolds, type AddedField } from "../../../supabase/functions/_shared/document-form";
 
 interface MyForm { item: string; /** the exact version this person opened: the answer is sent for it, and refused if the form changed meanwhile */ version: string; title: string; description: string | null; number: string; questions: AddedField[]; sent_at: string | null;
   /** the answer can be changed while the form is open */ allow_changes: boolean; /** staff do not see who answered */ anonymous: boolean; /** an Admin sent a reminder */ reminded: boolean;
   /** it can be sent again */ repeatable: boolean; closes_at: string | null; /** the request sending it makes, in plain words */ sends: string | null;
   draft: { answers: Record<string, string>; files: Record<string, string>; saved_at: string; earlier_version: boolean } | null;
+  /** the form's own wording, shown above the questions */ intro: string | null;
   /** the policies of this version, to read before sending */ policies: Array<{ name: string; number: string; html: string }> | null;
   answers: Record<string, string> | null; files: Record<string, string> | null }
 interface MyRequest { reference: string | null; item: string; title: string; submitted_at: string; sends: string | null; state: { status: string; label: string; outcome: string | null } }
@@ -99,6 +102,7 @@ export function MyFormsGate() {
     // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
     setSent(`${open.sent_at && open.allow_changes ? `Your answer to “${open.title}” was changed.` : `“${open.title}” was sent. Thank you.`}${reference ? ` Your reference is ${reference}.` : ""}`); setOpen(null); void load();
   };
+  const change = (name: string, value: string) => { if (!open) return; setAnswers((a) => { const next = { ...a, [name]: value }; saveDraft(open, next); return next; }); setErrors((x) => ({ ...x, [name]: "" })); setError(""); };
   const reminded = waiting.some((f) => f.reminded) && !sent;
   return <>
     {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
@@ -143,12 +147,17 @@ export function MyFormsGate() {
         {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
         {draftNote ? <p role="status" className="text-xs text-foreground-600" data-testid="my-form-draft">{draftNote}</p> : null}
         {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700" data-testid="my-form-error">{error}</p> : null}
-        <AddedFields idPrefix="my-form-" fields={open.questions} answers={answers} errors={errors} onUpload={upload}
-          onChange={(name, value) => { setAnswers((a) => { const next = { ...a, [name]: value }; saveDraft(open, next); return next; }); setErrors((x) => ({ ...x, [name]: "" })); setError(""); }} />
+        {/* // rule-policy: technical form-wording-shown 2026-12-29 owner (FORM-WORDING-SHOWN): the workspace shows a form as Document Studio previews it: wording, questions, policies, then the declaration and signature (fixed rule FORM-WORDING-SHOWN); display only. */}
+        {open.intro ? <div className="space-y-2 text-foreground-800 [&_h3]:mt-4 [&_h3]:font-semibold [&_h3]:text-foreground-900 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5" data-testid="my-form-intro" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(open.intro) }} /> : null}
+        <AddedFields idPrefix="my-form-" fields={open.questions.filter((q) => q.type !== "signature")} answers={answers} errors={errors} onUpload={upload} onChange={change} />
         {/* // rule-policy: technical form-policies-read 2026-12-29 owner (FORM-POLICIES-READ): the policies of a form are read before it is sent, and the answer keeps which versions (fixed rules FORM-POLICIES-READ); display and steps the server enforces, no configurable value. */}
         {open.policies?.length ? <div className="space-y-2 border-t border-background-200 pt-4" data-testid="my-form-policies"><PolicyList policies={open.policies} />
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={read} onChange={(e) => { setRead(e.target.checked); setError(""); }} data-testid="my-form-read" />
             <span>I have read {open.policies.length === 1 ? `the ${open.policies[0].name}` : `these ${open.policies.length} policies`}. <span className="text-foreground-500">The version you read is kept with your answer.</span></span></label></div> : null}
+        {/* // rule-policy: technical form-wording-shown 2026-12-29 owner (FORM-WORDING-SHOWN): the workspace shows a form as Document Studio previews it: wording, questions, policies, then the declaration and signature (fixed rule FORM-WORDING-SHOWN); display only. */}
+        {asked.some((q) => q.type === "signature") ? <div className="space-y-2 border-t border-background-200 pt-4" data-testid="my-form-declaration"><h4 className="font-semibold text-foreground-900">Declaration and signature</h4>
+          {asked.filter((q) => q.type === "signature").map((f) => <div key={f.key}>{f.help ? <ul className="mb-2 list-disc space-y-1 pl-5 text-foreground-800">{declarationText(f.help).split("\n").map((l) => <li key={l}>{l}</li>)}</ul> : null}
+            <AddedFields idPrefix="my-form-" fields={[{ ...f, help: undefined }]} answers={answers} errors={errors} onUpload={upload} onChange={change} /></div>)}</div> : null}
       </div>
     </Drawer> : null}
   </>;

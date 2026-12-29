@@ -64,7 +64,7 @@ export default function PoliciesNeeded({ items, versions, table, onMake, onOpen,
           <i className="ri-error-warning-line text-amber-600" aria-hidden="true" />
           <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">{n.why}</span>{n.forms.length ? <span className="block text-xs text-foreground-400" data-testid="policy-needed-forms">Forms: {n.forms.join(", ")}</span> : null}</span>
           {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
-          <Button size="sm" icon="ri-add-line" disabled={!!making} title="The AI writes the whole policy; you check it, then Save and publish" onClick={() => onMake(n.name)} data-testid="policy-make">{making === n.name ? "Writing the policy…" : "Create policy"}</Button>
+          <Button size="sm" icon="ri-add-line" disabled={!!making} title="Makes the draft at once from its prepared wording; you check it, then Save and publish" onClick={() => onMake(n.name)} data-testid="policy-make">{making === n.name ? "Making the policy…" : "Create policy"}</Button>
         {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
         </li>)}</ul></section>)}</div> : <p className="text-sm text-green-800">{published === all.length ? "Every policy the college needs is published." : "Every policy the college needs has been started: finish the ones above."}</p>}
     {/* // rule-policy: technical policy-catalogue 2026-12-29 owner (POLICY-CATALOGUE): conditional policies are listed apart and never counted as missing; display only. */}
@@ -75,6 +75,6 @@ export default function PoliciesNeeded({ items, versions, table, onMake, onOpen,
         <i className="ri-question-line text-foreground-400" aria-hidden="true" />
         <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">Needed when {n.only}.</span></span>
         {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): Document Studio screens for forms, workflows and publishing; display only. */}
-        <Button size="sm" variant="outline" icon="ri-add-line" disabled={!!making} onClick={() => onMake(n.name)}>{making === n.name ? "Writing the policy…" : "Create policy"}</Button></li>)}</ul></div> : null}
+        <Button size="sm" variant="outline" icon="ri-add-line" disabled={!!making} onClick={() => onMake(n.name)}>{making === n.name ? "Making the policy…" : "Create policy"}</Button></li>)}</ul></div> : null}
   </div>;
 }

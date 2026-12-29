@@ -1,7 +1,7 @@
 // DOCUMENT-STUDIO stage 1: one component in a drawer over the Studio screen (?open=<id>): its content (check out, edit, check in),
 // approval, versions (compare, restore, copy), Where used and history.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
-import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormBodyTab } from "./StudioFormTabs";
+import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormBodyTab, FormPublishStep } from "./StudioFormTabs";
 import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
@@ -65,7 +65,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   /** The exact version to show (an earlier one opened from a list, a link or the address); null is the one in use. */
   versionId?: string | null; onVersion?: (id: string | null) => void;
 }) {
-  const [tab, setTab] = useState<"content" | "questions" | "policies" | "body" | "relies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
+  const [tab, setTab] = useState<"content" | "questions" | "policies" | "body" | "publish" | "relies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
   const shared = useStudioShared();
   const [flow, setFlow] = useState<"update" | "restore" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -180,6 +180,12 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["preview", "Preview"], ...(knownAudience(item.department) ? [] : [["connections", "Publish & Use"] as [typeof tab, string]])] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const tabs: Array<[typeof tab, string]> = [...(fillIn ? [["body", "Full Form"] as [typeof tab, string]] : []), ...(isForm ? [["questions", "Form Builder"] as [typeof tab, string]] : []), ...(isForm ? [] : [["content", item.kind === "policy" ? "Policy" : "Content"] as [typeof tab, string]]), ...(item.kind === "policy" && published ? [["relies", "Relies on"] as [typeof tab, string]] : []), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" && !isForm ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
+  // FORM-STEPS (owner 2026-12-29: "make wizard publish doc alike this"): a fill-in form is made in steps, Full Form > Form Builder > Policies > Preview > Publish,
+  // with Next between them; versions, relationships and history sit aside as small links.
+  // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a fill-in form is made step by step, published from its last step; display only.
+  const steps: Array<[typeof tab, string]> = fillIn ? [["body", "Full Form"], ["questions", "Form Builder"], ["policies", "Policies"], ["preview", "Preview"], ["publish", "Publish"]] : [];
+  const stepAt = steps.findIndex(([id]) => id === tab);
+  const nextStep = stepAt >= 0 && stepAt < steps.length - 1 ? steps[stepAt + 1] : null;
   // the number and everything else a publication changes, worked out by the server that then does it
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   const { preview, error: previewError } = usePublishPreview(item.id, mineOut ? draft : (waiting ?? latest)?.content, item.status === "active" && !viewing && (mineOut || Boolean(waiting) || latest?.state === "draft"), versions.length);
@@ -188,8 +194,9 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
   // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
-  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={viewing ? <><Button variant="outline" icon="ri-arrow-left-line" onClick={() => onVersion?.(null)} data-testid="studio-view-back">Back to the one in use</Button><Button variant="outline" onClick={onClose}>Close</Button></> : mineOut && (view === "content" || view === "questions" || view === "policies" || view === "body" || view === "preview")
+  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={viewing ? <><Button variant="outline" icon="ri-arrow-left-line" onClick={() => onVersion?.(null)} data-testid="studio-view-back">Back to the one in use</Button><Button variant="outline" onClick={onClose}>Close</Button></> : mineOut && (view === "content" || view === "questions" || view === "policies" || view === "body" || view === "preview" || view === "publish")
       ? <div className="flex w-full flex-wrap items-end gap-2" data-testid="studio-save-bar">
+          {stepAt > 0 ? <Button size="sm" variant="outline" icon="ri-arrow-left-line" onClick={() => setTab(steps[stepAt - 1][0])} data-testid="form-step-back">Back</Button> : null}
           {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a first version needs no "what changed": it is recorded as the first version; display only. */}
           {!published ? <p className="flex-1 self-center text-sm text-foreground-700" data-testid="studio-first-version">First version: it becomes <strong className="font-mono">1.0.0.0</strong> when you publish it.</p> : <label className="min-w-[12rem] flex-1 text-left text-sm font-medium text-foreground-800">What changed
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a check-in says what changed (at least 3 characters, also checked by the server); no configurable value. */}
@@ -198,7 +205,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           {/* // rule-policy: technical version-pick 2026-12-28 owner (LOGO-WIZARD): the next version number is picked from the free ones; the server makes the number. */}
           {published && nextNumber ? <p className="self-center text-sm text-foreground-700" data-testid="studio-version-next">New version: <strong className="font-mono">{nextNumber}</strong></p> : null}
           {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish in one step; plain words for the editing steps (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
-          <Button size="sm" icon="ri-check-double-line" disabled={busy || note.trim().length < 3 || Boolean(nothingNew)} title={nothingNew || (note.trim().length < 3 ? "Say what changed first" : "Saves it and makes it the version in use, and updates what inherits it")} onClick={() => void publishNow(true)} data-testid="studio-publish-now">Save and publish</Button>
+          {nextStep ? <Button size="sm" icon="ri-arrow-right-line" onClick={() => setTab(nextStep[0])} data-testid="form-step-next">Next: {nextStep[1]}</Button>
+          : <Button size="sm" icon="ri-check-double-line" disabled={busy || note.trim().length < 3 || Boolean(nothingNew)} title={nothingNew || (note.trim().length < 3 ? "Say what changed first" : "Saves it and makes it the version in use, and updates what inherits it")} onClick={() => void publishNow(true)} data-testid="studio-publish-now">Save and publish</Button>}
           <Button size="sm" variant="outline" icon="ri-save-line" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say what changed first" : "Keeps it as a draft: publish it later, or send it to someone else to approve"}
             onClick={() => void run(() => studio("checkin", { item: item.id, note, content: draft }), "Saved as a draft. It is not published yet.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-checkin">Save as a draft</Button>
         </div>
@@ -262,7 +270,14 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         <h3 className="text-sm font-semibold text-foreground-900">Made of</h3>
         <LinksTable rows={madeOf(viewing.content, items, versions, item.id)} onOpen={onOpen} empty="This version links no other part." />
       </div> : null}
-      <div className={`-mx-1 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-background-200 px-1 [scrollbar-width:none] ${retired || waiting || viewing ? "hidden" : ""}`}>{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
+      {/* // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a fill-in form is made step by step, published from its last step; display only. */}
+      {steps.length && !(retired || waiting || viewing) ? <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 pb-2" data-testid="form-steps">
+        <ol className="flex flex-wrap items-center gap-1">{steps.map(([id, label], i) => <li key={id} className="flex items-center gap-1">
+          {i ? <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" /> : null}
+          <button type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`} className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-sm ${view === id ? "bg-primary-600 font-semibold text-white" : i < stepAt ? "bg-primary-50 text-primary-800" : "text-foreground-600 hover:bg-background-100"}`}>
+            <span className={`grid h-5 w-5 place-items-center rounded-full text-xs ${view === id ? "bg-white text-primary-700" : "bg-background-200 text-foreground-700"}`}>{i < stepAt ? <i className="ri-check-line" aria-hidden="true" /> : i + 1}</span>{label}</button></li>)}</ol>
+        <div className="flex gap-3 text-xs">{tabs.filter(([id]) => !steps.some(([s]) => s === id)).map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`} className={view === id ? "font-semibold text-primary-700" : "text-foreground-500 hover:text-foreground-900"}>{label}</button>)}</div></div> : null}
+      <div className={`-mx-1 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-background-200 px-1 [scrollbar-width:none] ${retired || waiting || viewing || steps.length ? "hidden" : ""}`}>{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
         className={`-mb-px border-b-2 px-3 py-2 text-sm ${view === id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}</div>
 
       {view === "content" ? <div className="space-y-3">
@@ -380,13 +395,14 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       </div> : null}
 
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-      {view === "questions" || view === "policies" || view === "body" ? <div className="flex flex-wrap items-center gap-2 text-sm">{mineOut ? <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Press Save and publish when it is ready.</span>
+      {(view === "questions" || view === "policies" || view === "body" || view === "publish") && !(fillIn && mineOut) ? <div className="flex flex-wrap items-center gap-2 text-sm">{mineOut ? <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Press Save and publish when it is ready.</span>
         // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
         : <Button size="sm" icon="ri-edit-line" disabled={busy || Boolean(holder) || item.status !== "active"} title={holder ? `${who(holder)} is editing it` : "Opens it for editing. The form in use stays as it is until you publish."} onClick={() => void checkout()} data-testid="studio-form-edit">Edit</Button>}</div> : null}
       {view === "questions" ? <FormQuestionsTab content={content as TemplateContent} base={current?.content as TemplateContent | undefined} editing={mineOut} versions={versions} onChange={setDraft} onError={setError} /> : null}
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
       {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a policy's Relies on is its own step once it has a published version; display only. */}
       {view === "relies" ? <ReliesOn itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} items={items} versions={versions} readOnly={!mineOut} /> : null}
+      {view === "publish" ? <FormPublishStep content={content as TemplateContent} audience={knownAudience(item.department)} number={published ? nextNumber : "1.0.0.0"} nothingNew={nothingNew} editing={mineOut} onStep={(t) => setTab(t as typeof tab)} /> : null}
       {view === "body" ? <FormBodyTab item={item} items={items} versions={versions} content={content as TemplateContent} editing={mineOut} onChange={(c) => setDraft(c as unknown as StudioContent)} onOpenTab={(t) => setTab(t as typeof tab)} /> : null}
       {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onChange={setDraft} /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}

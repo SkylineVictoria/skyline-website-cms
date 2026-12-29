@@ -117,8 +117,20 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
    otherwise typed in). Nothing changes until the form's next version is published. */
 // FORM-BODY (owner 2026-12-29: "allow to add Body after policy so form can be built"): the form's own wording (an introduction, instructions,
 // what happens next), kept as one text section after the policies it includes; written by hand or with the AI writer.
-const bodyText = (html: string) => html.replace(/<\/p>\s*/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
-const bodyHtml = (text: string) => text.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => `<p>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`).join("");
+// FORM-STEPS: the wording keeps its headings ("## ") and lists ("- ") when it is changed as text
+const bodyText = (html: string) => html.replace(/<h[1-6][^>]*>/gi, "\n## ").replace(/<\/h[1-6]>\s*/gi, "\n").replace(/<li[^>]*>/gi, "\n- ").replace(/<\/li>\s*/gi, "\n").replace(/<\/p>\s*/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+const bodyHtml = (text: string) => { const esc = (l: string) => l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  // wording saved before headings were kept: a short Title Case line is a heading; short lines without a full stop right after a heading are its list
+  const titled = (l: string) => { const w = l.split(/\s+/); const big = w.filter((x) => x.length > 3); return w.length <= 8 && !/[.:;,?!]$/.test(l) && big.length > 0 && big.every((x) => /^[A-Z{]/.test(x)); };
+  let inList = false;
+  const marked = lines.map((l, i) => { if (/^(## |- )/.test(l)) return l;
+    if (i > 0 && titled(l) && i < lines.length - 1) { inList = true; return `## ${l}`; }
+    if (inList && !/[.!?]$/.test(l) && l.length < 140) return `- ${l}`;
+    inList = false; return l; });
+  return marked.map((l) => (l.startsWith("## ") ? `<h3>${esc(l.slice(3))}</h3>` : l.startsWith("- ") ? `<li>${esc(l.slice(2))}</li>` : `<p>${esc(l)}</p>`)).join("").replace(/(<li>.*?<\/li>)+/g, (m) => `<ul>${m}</ul>`); };
+/** How the wording reads: headings, paragraphs and lists. */
+const WORDING = "space-y-2 text-foreground-800 [&_h3]:mt-4 [&_h3]:font-semibold [&_h3]:text-foreground-900 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5";
 // what the wording of a form must follow, by who fills it in (the AI is told; it never invents facts)
 // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the rules the AI wording follows for each audience; display only.
 const RULES_FOR: Record<string, string> = {
@@ -154,7 +166,6 @@ const MORE: Record<string, string[]> = {
   management: [],
 };
 // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): the whole form, generated at once and checked by a person before Save and publish; display only.
-const sectionsHtml = (added: readonly AddedField[]) => added.filter((f) => f.type !== "signature").map((f, i) => `<p><strong>${i + 1}. ${f.label.replace(/</g, "&lt;")}</strong>${f.required ? " *" : ""}<br><span style="color:#777">${({ yes_no: "Yes / No", choice: (f.choices ?? []).join(" / "), date: "Date", file: "Upload", long_text: "Answer in a few lines", number: "Number" } as Record<string, string>)[f.type] ?? "Answer"}</span></p>`).join("");
 // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): the whole form, generated at once and checked by a person before Save and publish; display only.
 export function FormBodyTab({ item, content, items, versions, editing, onChange, onOpenTab }: { item: StudioItem; content: TemplateContent; items: StudioItem[]; versions: StudioVersion[]; editing: boolean; onChange: (c: TemplateContent) => void; onOpenTab?: (tab: string) => void }) {
   const blocks = content.blocks ?? [];
@@ -225,10 +236,10 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       : !form.added.length && !text.trim() ? <p className="rounded-md border border-dashed border-background-300 p-6 text-center text-foreground-600">{editing ? "Press Write the full form with AI to get the whole form, then adjust it in Form Builder." : "Press Edit, then Write the full form with AI."}</p>
       : <article className="space-y-3 rounded-md border border-background-200 bg-white p-5" data-testid="full-form">
         <h2 className="font-heading text-lg font-semibold">{content.title ?? item.name}</h2>
-        {wording && editing ? <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={8} value={text} onChange={(e) => keep(e.target.value)} data-testid="form-body-text" />
-          : text.trim() ? <div className="space-y-2 text-foreground-800">{text.split(/\n+/).map((l, i) => <p key={i}>{l}</p>)}</div> : null}
+        {wording && editing ? <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={14} value={text} title="Start a line with ## for a heading, - for a list item" onChange={(e) => keep(e.target.value)} data-testid="form-body-text" />
+          : text.trim() ? <div className={WORDING} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(bodyHtml(text)) }} /> : null}
         {editing ? <button type="button" className="text-xs text-primary-700 underline" onClick={() => setWording((w) => !w)} data-testid="form-body-edit">{wording ? "Done" : "Change the wording"}</button> : null}
-        {form.added.length ? <div className="border-t border-background-200 pt-3"><div dangerouslySetInnerHTML={{ __html: sectionsHtml(form.added) }} />
+        {form.added.length ? <div className="border-t border-background-200 pt-3"><FieldsLook fields={form.added} />
           {onOpenTab ? <button type="button" className="text-xs text-primary-700 underline" onClick={() => onOpenTab("questions")}>Change the questions in Form Builder</button> : null}</div> : null}
         {policies(content).length ? <p className="border-t border-background-200 pt-3 text-foreground-700">Includes: {policies(content).join(", ")} (printed in full in Preview).</p> : null}
         {sig ? <div className="border-t border-background-200 pt-3"><p>{sig.help}</p><p className="mt-6 border-b border-foreground-400 pb-1 text-xs text-foreground-500">Signature · Date</p></div> : null}
@@ -345,4 +356,49 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
         {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : pdf ? <div data-testid="studio-form-pdf"><PdfPages source={pdf} maxWidth={620} /></div> : <p className="text-foreground-600">Making the PDF…</p>}</section>
     </div>
   </div>;
+}
+
+/** The last step of a fill-in form: what it is made of, where it goes and the number it gets; Save and publish is below. */
+// rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a fill-in form is made step by step, published from its last step; display only.
+export function FormPublishStep({ content, audience, number, nothingNew, editing, onStep }: { content: TemplateContent; audience: string; number: string; nothingNew: string; editing: boolean; onStep: (tab: string) => void }) {
+  const added = content.form?.added ?? [], sig = added.some((q) => q.type === "signature"), questions = added.filter((q) => q.type !== "signature").length;
+  const policies = (content.blocks ?? []).filter((b) => b.type === "part").length, wording = (content.blocks ?? []).some((b) => b.type === "text" && b.html.trim());
+  const rows: Array<[boolean, string, string, string]> = [
+    [wording, "Wording", wording ? "Written" : "Not written yet", "body"],
+    [questions > 0, "Questions", questions ? `${questions} question${questions === 1 ? "" : "s"}` : "No questions yet", "questions"],
+    [sig, "Signature", sig ? "Signed at the end" : "No signature yet", "questions"],
+    [true, "Policies", policies ? `${policies} included` : "None (optional)", "policies"],
+  ];
+  const ready = wording && questions > 0 && sig;
+  return <div className="mx-auto max-w-xl space-y-3 text-sm" data-testid="form-publish-step">
+    <ul className="divide-y divide-background-200 rounded-md border border-background-200 bg-white">{rows.map(([ok, label, says, step]) => <li key={label} className="flex items-center gap-3 px-4 py-2.5">
+      <i className={ok ? "ri-checkbox-circle-fill text-green-600" : "ri-error-warning-fill text-amber-600"} aria-hidden="true" />
+      <span className="w-24 font-medium text-foreground-900">{label}</span><span className="flex-1 text-foreground-700">{says}</span>
+      <button type="button" className="text-xs text-primary-700 underline" onClick={() => onStep(step)}>Change</button></li>)}</ul>
+    <div className="rounded-md border border-background-200 bg-background-50 px-4 py-3 text-foreground-800">
+      <p>Goes to: <strong>{audience ? `the ${audience} workspace` : "who you choose after publishing"}</strong></p>
+      <p>Version: <strong className="font-mono">{number || "worked out when you publish"}</strong></p></div>
+    {nothingNew ? <p className="text-foreground-600">{nothingNew}.</p>
+      : !editing ? <p className="text-foreground-600">Press Edit to change it and publish it.</p>
+      : ready ? <p className="font-medium text-green-800">Ready: press Save and publish below.</p>
+      : <p className="text-amber-800">Finish the steps marked above first; you can still save it as a draft.</p>}
+  </div>;
+}
+
+/** The questions as they look to the person filling the form in: a label and its box, two to a row. */
+// rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): the full form shows its questions as fields; display only.
+function FieldsLook({ fields }: { fields: readonly AddedField[] }) {
+  const box = "mt-1 rounded border border-background-300 bg-background-50";
+  return <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2" data-testid="full-form-fields">{fields.filter((f) => f.type !== "signature").map((f, i) => {
+    // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): the full form shows its questions as fields; display only.
+    const wide = f.type === "long_text" || f.type === "file" || f.type === "choice" || f.label.length > 45;
+    return <div key={`${i}-${f.label}`} className={wide ? "sm:col-span-2" : ""}>
+      {/* // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): the full form shows its questions as fields; display only. */}
+      <p className="text-xs font-medium text-foreground-800">{f.label}{f.required ? <span className="text-red-600"> *</span> : null}</p>
+      {f.type === "yes_no" ? <div className="mt-1 flex gap-4 text-xs text-foreground-700"><span><i className="ri-checkbox-blank-circle-line" aria-hidden="true" /> Yes</span><span><i className="ri-checkbox-blank-circle-line" aria-hidden="true" /> No</span></div>
+        : f.type === "choice" ? <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-700">{(f.choices ?? []).map((c) => <span key={c}><i className="ri-checkbox-blank-circle-line" aria-hidden="true" /> {c}</span>)}</div>
+        : f.type === "file" ? <div className={`${box} flex h-9 items-center gap-1 px-2 text-xs text-foreground-500`}><i className="ri-upload-2-line" aria-hidden="true" />Upload a file</div>
+        : f.type === "date" ? <div className={`${box} flex h-8 items-center justify-end px-2 text-foreground-400`}><i className="ri-calendar-line" aria-hidden="true" /></div>
+        : <div className={`${box} ${f.type === "long_text" ? "h-16" : "h-8"}`} />}
+    </div>; })}</div>;
 }

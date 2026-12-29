@@ -5,6 +5,7 @@ import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab } from "./StudioFormT
 import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
+import { knownAudience, publishToWorkspaces } from "@/lib/fillInPublish";
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -143,8 +144,10 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
     } catch (e) { throw new Error(`${e instanceof Error ? e.message : "It could not be published."} Your change is kept as a draft.`); }
     const said = TEMPLATE_KINDS.includes(item.kind) ? await followConnections(item.id) : "";
     const moved = await updateAll(item.id, why);
+    // a fill-in form of a department goes straight to its people's workspaces
+    const placed = fillIn ? await publishToWorkspaces(item).catch((e: Error) => `Published, but it could not be put in the workspaces: ${e.message}`) : "";
     setNote("");
-    if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" "));
+    if (said || moved || placed) setFollowNote([placed, moved, said].filter(Boolean).join(" "));
   }, "Published. It is now the version in use.");
   // ROW-EDIT (owner 2026-12-28: "Edit should go with each item"): the row's Edit opens the drawer already editing
   // rule-policy: technical row-edit 2026-12-28 owner (ROW-EDIT): Edit on each row starts the same edit the drawer's Edit button starts; the server still checks it.
@@ -168,7 +171,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const questionsOnly = isForm && isQuestionForm((content as TemplateContent).form_kind);
   // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
   const fillIn = isForm && isFillInForm((content as TemplateContent).form_kind);
-  const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["preview", "Preview"], ["connections", "Publish & Use"]] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
+  const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["preview", "Preview"], ...(knownAudience(item.department) ? [] : [["connections", "Publish & Use"] as [typeof tab, string]])] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const tabs: Array<[typeof tab, string]> = [...(isForm ? [["questions", "Form Builder"] as [typeof tab, string]] : []), ...(isForm ? [] : [["content", "Content"] as [typeof tab, string]]), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" && !isForm ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   // the number and everything else a publication changes, worked out by the server that then does it

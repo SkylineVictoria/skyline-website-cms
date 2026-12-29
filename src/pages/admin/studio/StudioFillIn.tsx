@@ -1,7 +1,7 @@
 // UNIVERSAL-FORMS (owner 2026-12-28): a form made in Document Studio for people to fill in. Publish: which workspaces get the version in use
 // (the server gives people only a published version, and keeps each answer with the version it was given). Responses: the answers, counted.
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
-import { audienceOfDepartment } from "@/lib/formsNeeded";
+import { knownAudience } from "@/lib/fillInPublish";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -46,7 +46,7 @@ export function FillInPublish({ item, versions }: { item: StudioItem; versions: 
   const live = data?.live ?? null;
   // STUDIO-SIMPLE (owner 2026-12-29: "we already know who is it for"): a form of a department is for that department's people, not asked again
   // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): who fills a form in follows its department; the server checks it; display only.
-  const known = (({ management: "staff" } as Record<string, string>)[audienceOfDepartment(item.department)] ?? audienceOfDepartment(item.department)) as string;
+  const known = knownAudience(item.department);
   const audiences = picked ?? (live?.audiences?.length ? live.audiences : known ? [known] : []);
   // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
   const allowChanges = choice.allow_changes ?? live?.allow_changes ?? false, anonymous = choice.anonymous ?? live?.anonymous ?? false, repeatable = choice.repeatable ?? live?.repeatable ?? false;

@@ -16,6 +16,7 @@ Owner spec "Complete and Simplify Forms, Policies, Publishing and Workflow Conne
 - A fill-in form with no questions offers "Suggest the questions" in its Form Builder. Forms have no "Make default" (a form is used where it is published). Edit from a row no longer starts the edit twice ("Already checked out by …").
 - A form's Policies tab offers only the policies, clauses and signature sections for the same people as the form (its department: Human Resources = staff; a policy's own department, else where the policy catalogue lists it). Forms have no Responses or Compliance tab.
 - A fill-in form's Publish & Use: who fills it in comes from its department (Human Resources: Staff) and is not asked again; the answer settings sit under "More options"; no step strip or explanation paragraph.
+- A fill-in form of a department has no Publish & Use tab: Save and publish also puts it in that department's workspaces (keeping any answer settings it has); a form with no department keeps the tab. Preview has no "made-up answers" banner. rules-register: PUBLISH-USE (changed in place).
 - STUDIO-CATALOGUE-EMPTY: the 16 enrolment "pick the field it comes from" warnings came from an empty list of data fields read too early and kept; it is now read again and never kept empty.
 - Not done (needs the owner): radio-button display for choice questions and conditions on SLIT's own questions need a database change (hr.document_form_clean), to be probed then applied with approval. Browser e2e NOT RUN here (no Docker / browser).
 rules-register: FORMS-CATALOGUE

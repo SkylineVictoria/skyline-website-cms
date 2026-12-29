@@ -193,7 +193,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const parts = madeOf(content, items, versions, item.id).filter((r) => (r.item === lh?.item && r.depth === 1) || r.kind === "policy");
   return <div className="space-y-4 text-sm" data-testid="studio-form-preview">
-    <p className="rounded-md border border-sky-300 bg-sky-50 p-2 text-sky-950">Made-up answers; nothing is saved or sent.{parts.length ? <> Uses {parts.map((r) => `${r.name} ${r.number}`).join(", ")}.</> : null}</p>
+    {parts.length ? <p className="text-xs text-foreground-600">Uses {parts.map((r) => `${r.name} ${r.number}`).join(", ")}.</p> : null}
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="space-y-2"><div className="flex items-center justify-between"><h3 className="font-heading font-semibold">The online form</h3>
         <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>

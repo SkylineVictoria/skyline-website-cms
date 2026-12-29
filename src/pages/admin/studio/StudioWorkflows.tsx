@@ -45,11 +45,6 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
   return <Card className="space-y-4 p-5" data-testid="studio-workflows">
     <div><h2 className="font-heading text-base font-bold">Workflow connections</h2>
       <p className="text-sm text-foreground-600">Which template each workflow uses: the latest published version (each publication goes live in the workflow) or one pinned version. Documents already made keep the version they were made from.</p></div>
-    <HowTo testId="studio-workflows-help" items={[{ name: "Connect a template", does: "Picks which published template a workflow (for example the offer letter) uses." },
-      // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-      { name: "Latest or pinned", does: "Latest: each newly approved version is used at once. Pinned: one exact version stays in use until you change it." },
-      { name: "Change", does: "Switch the template or between latest and pinned." },
-      { name: "End the connection", does: "The workflow stops using the template; documents already made keep their copy." }]} />
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
     {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
@@ -64,9 +59,16 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
       const state = !con ? "Not connected" : !target ? "No published version" : problems.length ? "Missing mappings" : target.id !== con.applied_version ? "Update available" : "Up to date";
       const elsewhere = con ? (cons ?? []).filter((x) => x.active && x.item_id === con.item_id && x.workflow !== w.id).map((x) => WORKFLOWS.find((y) => y.id === x.workflow)?.label ?? x.workflow) : [];
       const history = (cons ?? []).filter((c) => c.workflow === w.id && !c.active);
-      return <div key={w.id} className="rounded-md border border-background-200 p-4" data-testid={`studio-workflow-${w.id}`}>
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="flex-1"><p className="font-semibold text-foreground-900">{w.label}</p><p className="text-xs text-foreground-600">{w.detail}</p></div>
+      return <div key={w.id} className="rounded-md border border-background-200 px-4 py-3" data-testid={`studio-workflow-${w.id}`}>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1"><p className="font-semibold text-foreground-900">{w.label}</p><p className="text-xs text-foreground-600">{w.detail}</p></div>
+          {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): a workflow not connected yet shows that, with its two actions on one line; display only. */}
+          {!con ? <span className="whitespace-nowrap rounded-full bg-background-100 px-2 py-0.5 text-xs text-foreground-600" data-testid="studio-workflow-status">Not connected</span> : null}
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); display and steps only. */}
+          {con ? null : <Button size="sm" variant="outline" disabled={busy} title={`Not connected: the ${w.label} ${isQuestionForm(w.id) ? "asks the questions it has now" : "is printed from Documents & Signatures as before"}. This copies it into Document Studio as a draft; nothing in the workflow changes until you approve and connect it.`}
+            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); if (r.existing) return `The ${w.label} is already in Document Studio: nothing was made again.`; if (isQuestionForm(w.id)) return `The questions of the current ${w.label} are in Document Studio as a draft. Nothing else in the form changes. Publish it, then connect it here.`; return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
+            data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>Bring in current</Button>}
           {!con ? <Button size="sm" disabled={busy || !templates.length} title={!templates.length ? "Make a document template first (or bring in the current one)" : undefined} onClick={() => setConnecting(w.id)} data-testid="studio-connect">Connect a template</Button>
             : <Button size="sm" variant="outline" disabled={busy} title={only && con.item_id !== only.id ? "Puts this form in the place of the one connected now" : undefined} onClick={() => setConnecting(w.id)}>Change</Button>}
         </div>
@@ -88,14 +90,7 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
               : <span className="text-xs text-green-800"><i className="ri-check-line" aria-hidden="true" /> Up to date</span>}
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEnding(con); setNote(""); }}>End the connection</Button>
           </div>
-        </div> : <div className="mt-3 space-y-2 text-sm">
-          <p className="text-foreground-600">Not connected: the {w.label} {isQuestionForm(w.id) ? "asks the questions it has now." : "is printed from Documents & Signatures as before."}</p>
-          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-          {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); display and steps only. */}
-          <Button size="sm" variant="outline" disabled={busy} title="Copies the document this workflow uses today into Document Studio as a draft. Nothing in the workflow changes until you approve and connect it."
-            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); if (r.existing) return `The ${w.label} is already in Document Studio: nothing was made again.`; if (isQuestionForm(w.id)) return `The questions of the current ${w.label} are in Document Studio as a draft. Nothing else in the form changes. Publish it, then connect it here.`; return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
-            data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>Bring in the current {w.label}</Button>
-        </div>}
+        </div> : null}
         {history.length ? <details className="mt-3 text-xs text-foreground-600"><summary className="cursor-pointer">Earlier connections ({history.length})</summary>
           <ul className="mt-1 space-y-1">{history.map((h) => <li key={h.id}>{items.find((i) => i.id === h.item_id)?.name} · {when(h.created_at)} to {when(h.ended_at)}{h.ended_note ? ` · ${h.ended_note}` : ""}</li>)}</ul></details> : null}
       </div>;

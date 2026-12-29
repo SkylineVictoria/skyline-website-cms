@@ -1,0 +1,36 @@
+// FORMS-CATALOGUE (owner 2026-12-29: "implement all allforms"; spec "SLIT, Complete Forms and Policies Management" sections 3 and 17):
+// every form the policy catalogue names, by department, with a name no other form shares. Display data only; making one creates a draft.
+// rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the catalogue of forms the college needs; display only, a form made from it is a draft.
+import { POLICIES_NEEDED } from "@/lib/policiesNeeded";
+
+export type FormNeed = { name: string; dept: string; code: string; policy: string; sends?: string };
+
+/** The existing request a form of this name can send (picked in its Form Builder). */
+const SENDS: Array<[RegExp, string]> = [
+  [/^refund application/i, "Refund request"], [/^complaint/i, "Complaint"], [/^appeal/i, "Appeal"],
+  [/^transfer request/i, "Transfer to another provider"], [/^incident report \(critical/i, "Critical incident report"],
+  [/^leave application \(attendance/i, "Leave of absence request"], [/^deferral request/i, "Deferral request"],
+  [/^(document request|enrolment letter|transcript request)/i, "Letter request"],
+];
+
+const topic = (policy: string) => policy.replace(/ Policy$/, "");
+
+function build(): FormNeed[] {
+  const raw = POLICIES_NEEDED.flatMap((g) => g.list.flatMap((p) => p.forms.map((f) => ({ f, dept: g.group, code: g.code, policy: p.name }))));
+  const count = new Map<string, number>();
+  for (const r of raw) count.set(r.f.toLowerCase(), (count.get(r.f.toLowerCase()) ?? 0) + 1);
+  const seen = new Set<string>();
+  const out: FormNeed[] = [];
+  for (const r of raw) {
+    // a name used by two policies, or one word on its own, says which policy it belongs to
+    // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs, made as drafts; display only.
+    const name = (count.get(r.f.toLowerCase())! > 1 || !r.f.includes(" ")) ? `${r.f} (${topic(r.policy)})` : r.f;
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs, made as drafts; display only.
+    out.push({ name, dept: r.dept, code: r.code, policy: r.policy, sends: SENDS.find(([re]) => re.test(name))?.[1] });
+  }
+  return out;
+}
+
+export const FORMS_NEEDED: FormNeed[] = build();

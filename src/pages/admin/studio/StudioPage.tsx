@@ -23,6 +23,8 @@ import StudioLibrary from "./StudioLibrary";
 import UploadNew from "./UploadNew";
 import NewMenu from "./NewMenu";
 import PoliciesNeeded from "./PoliciesNeeded";
+import FormsNeeded from "./FormsNeeded";
+import type { FormNeed } from "@/lib/formsNeeded";
 import ImportFileWizard from "./ImportFileWizard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
@@ -283,6 +285,13 @@ export default function StudioPage() {
       : <p className="text-sm text-foreground-500">{q ? "Nothing matches the search." : `No ${section.label.toLowerCase()} yet: use ${section.id === "forms" ? "Create form" : "New"} to make the first one.`}</p>;
   };
 
+  // FORMS-CATALOGUE: a needed form is made like Create form › blank (a draft fill-in form), with its department set.
+  const makeNeededForm = async (f: FormNeed) => {
+    // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs, made as drafts; display only.
+    const r = await studio<{ item: string }>("create", { kind: "form_template", name: f.name, description: `A form for the ${f.policy}.`, content: { title: f.name, form: { removed: [], changed: {}, added: [] }, form_kind: "custom_form", blocks: [], variables: [] } });
+    await studioRel("set_scope", { item: r.item, department: f.dept });
+  };
+
   const body = () => {
     if (!data) return error ? null : <LoadingState variant="table" columns={4} label="Loading Document Studio" />;
     if (section.kinds) return <Card className="p-5"><div className="mb-3 flex flex-wrap items-center gap-3">
@@ -308,7 +317,9 @@ export default function StudioPage() {
         { name: "Default", does: "The one Document Studio fills in by itself for its kind (one-click letterhead, new templates, Logi). Open a published one and press Make default. The website logo and documents already made stay as they are." },
         { name: "Tap a row", does: "Opens it: press Edit, change it, then Save and publish; the Versions tab lists every version." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-        { name: section.id === "forms" ? "Create form" : "New", does: section.id === "forms" ? "Create an interactive form or import questions from a PDF or Word file. Open an existing form to edit its next version." : "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>}{list(section.kinds, section.only)}</Card>;
+        { name: section.id === "forms" ? "Create form" : "New", does: section.id === "forms" ? "Create an interactive form or import questions from a PDF or Word file. Open an existing form to edit its next version." : "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>}{list(section.kinds, section.only)}
+      {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs, under the Forms table; each is made as a draft. */}
+      {section.id === "forms" ? <FormsNeeded items={items} query={query} make={makeNeededForm} onDone={load} /> : null}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (section.id === "approvals") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Pending approvals</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

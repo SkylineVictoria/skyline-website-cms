@@ -2,6 +2,7 @@
 // prints, and the preview of the online form and of the PDF. The question list, the online preview and the PDF are the live form's own.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
 import { suggestQuestions } from "@/lib/catalogueForm";
+import { audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
@@ -119,7 +120,10 @@ export function FormPoliciesTab({ item, content, items, versions, editing, onOpe
   const blocks = c.blocks ?? [];
   const linked = new Set(blocks.flatMap((b) => (b.type === "part" ? [b.part.item] : [])));
   // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): only a policy or clause with a published version can be included; display only.
-  const choices = items.filter((i) => ["policy", "clause", "declaration"].includes(i.kind) && i.status === "active" && !linked.has(i.id) && versionInUse(versions, i.id)).sort((x, y) => x.kind.localeCompare(y.kind) || x.name.localeCompare(y.name));
+  // only what is for the same people as the form (a Human Resources form: staff policies); a form with no department sees all
+  const audience = audienceOfDepartment(item.department);
+  // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): a form offers only the policies of its own audience; display only.
+  const choices = items.filter((i) => ["policy", "clause", "declaration"].includes(i.kind) && i.status === "active" && !linked.has(i.id) && versionInUse(versions, i.id) && (!audience || audienceOfPolicy(i) === audience)).sort((x, y) => x.kind.localeCompare(y.kind) || x.name.localeCompare(y.name));
   const [pick, setPick] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -160,7 +164,7 @@ export function FormPoliciesTab({ item, content, items, versions, editing, onOpe
         {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
         <select className="min-w-64 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={pick} onChange={(e) => setPick(e.target.value)} data-testid="form-policy-pick">
           {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
-          <option value="">{choices.length ? "Pick a policy, clause or signature section to include…" : "No other published policy, clause or signature section"}</option>
+          <option value="">{choices.length ? "Pick a policy, clause or signature section to include…" : audience ? `No published ${audience} policy, clause or signature section yet` : "No other published policy, clause or signature section"}</option>
           {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
           {([["policy", "Policies"], ["clause", "Clauses"], ["declaration", "Signature and declaration sections"]] as const).map(([k, label]) => choices.some((i) => i.kind === k) ? <optgroup key={k} label={label}>{choices.filter((i) => i.kind === k).map((i) => <option key={i.id} value={i.id}>{i.name} ({numberOf(versionInUse(versions, i.id)!)})</option>)}</optgroup> : null)}</select>
         {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}

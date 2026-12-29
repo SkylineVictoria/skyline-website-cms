@@ -60,3 +60,9 @@ export const FORMS_NEEDED: FormNeed[] = build();
 export const AUDIENCE_OF: Record<string, string> = { A: "student", B: "student", C: "student", D: "student", E: "agent", F: "staff", G: "management", H: "staff" };
 /** The audience of a form not yet published anywhere, from its department ("" when the department is not in the catalogue). */
 export const audienceOfDepartment = (dept: string | null | undefined) => { const f = FORMS_NEEDED.find((n) => n.dept === dept); return f ? AUDIENCE_OF[f.code] ?? "" : ""; };
+/** FORM-POLICIES (owner 2026-12-29: "show only staff related policies"): who a policy, clause or signature section is for: its own department, else where the policy catalogue lists it ("" = not known). */
+export const audienceOfPolicy = (i: { name: string; department?: string | null }) => {
+  const own = audienceOfDepartment(i.department); if (own) return own;
+  const n = i.name.trim().toLowerCase(), g = POLICIES_NEEDED.find((x) => x.list.some((p) => p.name.trim().toLowerCase() === n));
+  return g ? AUDIENCE_OF[g.code] ?? "" : "";
+};

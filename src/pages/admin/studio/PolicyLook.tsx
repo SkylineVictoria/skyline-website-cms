@@ -8,7 +8,13 @@ import { numberOf, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 import { LetterheadPreview } from "./StudioContent";
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-2 py-1 text-sm";
-export default function PolicyLook({ item, version, items, versions, onNotice, onError }: { item: StudioItem; version: StudioVersion; items: StudioItem[]; versions: StudioVersion[]; onNotice: (m: string) => void; onError: (m: string) => void }) {
+export default function PolicyLook({ item, version, items, versions, onNotice, onError }: { item: StudioItem; version: StudioVersion; items: StudioItem[]; versions: StudioVersion[]; onNotice: (m: string) => void; onError: (m: string) => void}) {
+  // POLICY-DOWNLOAD (owner 2026-12-29: "allow to download simple and save date and version and history"): the version's own record fills
+  // its details: the date it took effect and the annual review a year later (no author or approver on the policy).
+  // rule-policy: technical policy-download 2026-12-29 owner (POLICY-DOWNLOAD): a policy's version details come from its version record; display only.
+  const own = useMemo(() => { const v = version as StudioVersion & { created_by?: string | null; reviewed_by?: string | null; reviewed_at?: string | null; effective_from?: string | null; created_at?: string };
+    const from = (v.effective_from ?? v.reviewed_at ?? v.created_at ?? "").slice(0, 10); const review = from ? `${Number(from.slice(0, 4)) + 1}${from.slice(4)}` : "";
+    return { from, review }; }, [version]);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [print, setPrint] = useState<Awaited<ReturnType<typeof policyPrint>> | null>(null);
   const [failed, setFailed] = useState("");
@@ -17,6 +23,12 @@ export default function PolicyLook({ item, version, items, versions, onNotice, o
   // a double click keeps one copy; other details, another version or a new copy is a new request
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new id when any of these change
   const request = useMemo(() => crypto.randomUUID(), [version.id, typed, made]);
+  // the details this version's record gives are filled in by themselves (a person still types any other)
+  useEffect(() => { if (!print) return; const fill: Record<string, string> = {};
+    for (const v of print.ask) { const k = v.key.toLowerCase(); if (typed[v.key]) continue;
+      const val = /review/.test(k) ? own.review : /date|effective/.test(k) ? own.from : "";
+      if (val) fill[v.key] = val; }
+    if (Object.keys(fill).length) setTyped((t) => ({ ...t, ...fill })); }, [print, own]); // eslint-disable-line react-hooks/exhaustive-deps -- once the version is known
   useEffect(() => { let live = true; setFailed("");
     // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     void policyPrint(item, version, versions, typed).then((p) => { if (live) setPrint(p); }).catch((e) => { if (live) { setPrint(null); setFailed(e instanceof Error ? e.message : "This version could not be shown."); } });
@@ -46,8 +58,8 @@ export default function PolicyLook({ item, version, items, versions, onNotice, o
         onClick={() => void run(async () => { await issueDocument({ item, version, items, versions, given: typed, subject: { kind: "manual", label: "Policy copy" }, requestId: request }); setMade((n) => n + 1); onNotice(`An official copy of ${item.name} ${numberOf(version)} is kept under Other, Made in Studio.`); })}>Keep an official copy</Button>
     </div>
     {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
-    {print.ask.length ? <div className="grid gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs sm:grid-cols-3" data-testid="policy-look-ask"><p className="text-amber-900 sm:col-span-3">Not in the records: type them in to print it.</p>
-      {print.ask.map((v) => <label key={v.id}>{v.label}<input className={FIELD} type={v.type === "date" ? "date" : "text"} value={typed[v.key] ?? ""} onChange={(e) => setTyped({ ...typed, [v.key]: e.target.value })} /></label>)}</div> : null}
+    {print.ask.some((v) => !typed[v.key]) ? <div className="grid gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs sm:grid-cols-3" data-testid="policy-look-ask"><p className="text-amber-900 sm:col-span-3">Not in the records: type them in to print it.</p>
+      {print.ask.filter((v) => !typed[v.key] || document.activeElement?.getAttribute("name") === v.key).map((v) => <label key={v.id}>{v.label}<input name={v.key} className={FIELD} type={v.type === "date" ? "date" : "text"} value={typed[v.key] ?? ""} onChange={(e) => setTyped({ ...typed, [v.key]: e.target.value })} /></label>)}</div> : null}
     <LetterheadPreview content={lh?.content ?? { page: undefined }} versions={versions} body={body} />
   </div>;
 }

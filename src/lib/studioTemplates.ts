@@ -57,10 +57,29 @@ export async function renderPdf(c: TemplateContent, versions: StudioVersion[], v
 /** One exact policy version as it prints: the details it still needs, and its document. */
 export async function policyPrint(item: StudioItem, version: StudioVersion, versions: StudioVersion[], typed: Record<string, string> = {}) {
   const [cat, org] = await Promise.all([loadCatalogue(), organisationValues()]);
-  const doc = policyDocument(version, item.name, versions, cat);
+  const doc = withoutPeople(policyDocument(version, item.name, versions, cat));
   const given = { ...doc.given, ...Object.fromEntries((doc.content.variables ?? []).flatMap((v) => (v.source.field && org[v.source.field] ? [[v.key, org[v.source.field]]] : []))), ...Object.fromEntries(Object.entries(typed).filter(([, x]) => x !== "")) };
   const { values, missing } = resolveValues(doc.content, given, { versionNumber: numberOf(version) });
   return { ...doc, values, missing, ask: (doc.content.variables ?? []).filter((v) => !(v.key in given) || v.key in typed) };
+}
+// POLICY-DOWNLOAD (owner 2026-12-29: "dont put author and approval here"): a policy's version table shows the version and its date only;
+// an Author / Approval column (and its details) is left out when the policy is shown or printed. Who wrote and approved it stays in its history.
+// rule-policy: technical policy-download 2026-12-29 owner (POLICY-DOWNLOAD): the printed policy leaves out author and approver; display only.
+const PEOPLE = /author|approv|prepared|signed/i;
+function withoutPeople<T extends { content: { blocks?: unknown[]; variables?: Array<{ key: string; label: string }> } }>(doc: T): T {
+  const strip = (html: string) => {
+    if (!PEOPLE.test(html) || typeof DOMParser === "undefined") return html;
+    const d = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+    for (const t of Array.from(d.querySelectorAll("table"))) {
+      const rows = Array.from(t.querySelectorAll("tr")); const head = rows[0] ? Array.from(rows[0].children) : [];
+      const drop = head.flatMap((c, i) => (PEOPLE.test(c.textContent ?? "") ? [i] : [])).reverse();
+      if (drop.length && drop.length < head.length) for (const r of rows) for (const i of drop) r.children[i]?.remove();
+    }
+    return d.body.firstElementChild?.innerHTML ?? html;
+  };
+  const blocks = (doc.content.blocks ?? []).map((b) => (b && typeof b === "object" && "html" in b && typeof (b as { html: unknown }).html === "string" ? { ...(b as object), html: strip((b as { html: string }).html) } : b));
+  const variables = (doc.content.variables ?? []).filter((v) => !PEOPLE.test(`${v.key} ${v.label}`));
+  return { ...doc, content: { ...doc.content, blocks, variables } };
 }
 /** The PDF of one exact policy version, current or earlier, on the letterhead linked in that version. */
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.

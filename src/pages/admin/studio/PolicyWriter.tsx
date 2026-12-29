@@ -93,3 +93,27 @@ export default function PolicyWriter({ name, uses = [], html, onPick: pick, edit
     {editor}
   </div>;
 }
+
+/** POLICY-STEPS (owner 2026-12-29: "fix ui clutter … use wizard properly"): in an open policy, one box to ask the AI for a change; it keeps
+ *  everything else and every {{variable}}. Replaces the general design boxes on a policy. */
+// rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): the AI changes the policy text as asked; nothing is published until Save and publish; display only.
+export function PolicyAsk({ name, html, onHtml }: { name: string; html: string; onHtml: (html: string) => void }) {
+  const [say, setSay] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const go = () => { const ask = say.trim(); if (ask.length < 3 || busy) return; setBusy(true); setError("");
+  // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
+    aiWrite("policy", `Change this "${name.trim()}" as asked, keep everything else and every {{variable}}, and keep it compliant with the Standards for RTOs 2025, the ESOS Act and the National Code. Asked: ${ask}`.slice(0, 1000), html)
+      .then((o) => { if (o[0]) { onHtml(dynamicVersion(o[0].html)); setSay(""); } else setError("The AI gave no change this time."); }, (e: Error) => setError(e.message || "The AI could not change it just now."))
+      .finally(() => setBusy(false)); };
+  // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
+  return <div className="space-y-1" data-testid="policy-ask">
+    <div className="flex flex-wrap items-center gap-2"><input className="min-w-64 flex-1 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={say} disabled={busy} onChange={(e) => setSay(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(); }}
+      // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
+      placeholder="Ask the AI to change it, e.g. add a section on probation" data-testid="policy-ask-text" />
+{/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
+      <button type="button" className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50" disabled={busy || say.trim().length < 3} onClick={go} data-testid="policy-ask-go">
+        <i className={busy ? "ri-loader-4-line animate-spin" : "ri-sparkling-line"} aria-hidden="true" />{busy ? "Changing…" : "Change it"}</button></div>
+    {error ? <p role="alert" className="text-xs text-amber-800">{error}</p> : null}
+  </div>;
+}

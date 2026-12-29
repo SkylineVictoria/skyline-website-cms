@@ -180,6 +180,9 @@ export function ReliesOn({ itemId, kind, value, onChange, items, versions, readO
   </div>;
 }
 
+/** Wording printed on the letterhead in use: it takes the letterhead's look, so no design options are offered. */
+  // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
+const ON_LETTERHEAD: StudioKind[] = ["policy", "clause", "declaration", "signature_block"];
 export default function StudioContentEditor(props: {
   /** The item being edited (the AI Design Assistant records which item a design was used in). */
   itemId?: string;
@@ -197,7 +200,7 @@ export default function StudioContentEditor(props: {
   // LOGO-WIZARD (owner 2026-12-28 "fix clutter in content"): in the logo wizard the picture was set in the Image step, so only the logos to pick show here
   if (logoAsk) return <div className="space-y-3"><StudioAiHelp {...rest} logoAsk={logoAsk} /></div>;
   if (bare) return <KindEditor {...rest} bare />;
-  return <div className="space-y-3"><KindEditor {...rest} />{/* EMAIL-SIMPLE: an email shows only its subject and text, no design help */}{noAiHelp || rest.kind === "email_template" ? null : <StudioAiHelp {...rest} logoAsk={logoAsk} />}</div>;
+  return <div className="space-y-3"><KindEditor {...rest} />{/* EMAIL-SIMPLE: an email shows only its subject and text, no design help */}{noAiHelp || rest.kind === "email_template" || ON_LETTERHEAD.includes(rest.kind) ? null : <StudioAiHelp {...rest} logoAsk={logoAsk} />}</div>;
 }
 
 function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, onError, bare }: {
@@ -205,7 +208,9 @@ function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, 
 }) {
   const [uploading, setUploading] = useState(false);
   // LOGI-DESIGN-MORE: Logi changes the layout of this part's text (headers, footers, wording, clauses…), keeping every detail and variable.
-  const logiOn = useLogiPlace("studio_content") && !readOnly && HTML_KINDS.includes(kind);
+  // LETTERHEAD-ONLY (owner 2026-12-29: "we use same letterhead so can't give design option"): wording printed on the letterhead has no design help
+  // rule-policy: technical letterhead-only 2026-12-29 owner (LETTERHEAD-ONLY): policies, clauses and declarations take the letterhead's look; no design options; display only.
+  const logiOn = useLogiPlace("studio_content") && !readOnly && HTML_KINDS.includes(kind) && !ON_LETTERHEAD.includes(kind);
   const logi = useLogiTextDesign({
     on: logiOn, label: KIND_LABEL[kind].one, html: value.html ?? "", apply: (html) => onChange({ ...value, html }),
     redesign: (r) => signingAction<{ html: string; prompt?: string }>({ action: "template_design", html: r.html, style: "formal", variant: 0, ask: r.ask, picture: r.picture }),

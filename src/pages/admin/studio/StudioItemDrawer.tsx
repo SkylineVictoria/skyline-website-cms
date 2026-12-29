@@ -9,7 +9,8 @@ import { knownAudience, publishToWorkspaces } from "@/lib/fillInPublish";
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
-import StudioContentEditor, { HeaderLook, LetterheadPreview, Picture } from "./StudioContent";
+import StudioContentEditor, { HeaderLook, LetterheadPreview, Picture, ReliesOn } from "./StudioContent";
+import { PolicyAsk } from "./PolicyWriter";
 import { forPreview } from "@/lib/studioDesign";
 import VersionLegend from "./VersionLegend";
 import DefaultPreview from "./DefaultPreview";
@@ -64,7 +65,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   /** The exact version to show (an earlier one opened from a list, a link or the address); null is the one in use. */
   versionId?: string | null; onVersion?: (id: string | null) => void;
 }) {
-  const [tab, setTab] = useState<"content" | "questions" | "policies" | "body" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
+  const [tab, setTab] = useState<"content" | "questions" | "policies" | "body" | "relies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
   const shared = useStudioShared();
   const [flow, setFlow] = useState<"update" | "restore" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,6 +113,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const mineOut = Boolean(holder && holder === me);
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const published = mine.some((v) => v.state === "published");
+  // a first version is saved as the first version: nothing to type
+  useEffect(() => { if (!published && !note) setNote("First version"); }, [published, note]);
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const openRelease = published && mine.some((v) => (v.state === "draft" || v.state === "rejected") && current && (v.major > current.major || (v.major === current.major && (v.minor > current.minor || (v.minor === current.minor && v.patch > current.patch)))));
   const who = (id: string | null) => (id ? people[id] ?? "Someone" : "");
@@ -176,7 +179,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   useEffect(() => { if (!firstTab.current && fillIn) { firstTab.current = true; if (tab === "questions") setTab("body"); } }, [fillIn]); // eslint-disable-line react-hooks/exhaustive-deps
   const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["preview", "Preview"], ...(knownAudience(item.department) ? [] : [["connections", "Publish & Use"] as [typeof tab, string]])] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
-  const tabs: Array<[typeof tab, string]> = [...(fillIn ? [["body", "Full Form"] as [typeof tab, string]] : []), ...(isForm ? [["questions", "Form Builder"] as [typeof tab, string]] : []), ...(isForm ? [] : [["content", "Content"] as [typeof tab, string]]), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" && !isForm ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
+  const tabs: Array<[typeof tab, string]> = [...(fillIn ? [["body", "Full Form"] as [typeof tab, string]] : []), ...(isForm ? [["questions", "Form Builder"] as [typeof tab, string]] : []), ...(isForm ? [] : [["content", item.kind === "policy" ? "Policy" : "Content"] as [typeof tab, string]]), ...(item.kind === "policy" && published ? [["relies", "Relies on"] as [typeof tab, string]] : []), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" && !isForm ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   // the number and everything else a publication changes, worked out by the server that then does it
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   const { preview, error: previewError } = usePublishPreview(item.id, mineOut ? draft : (waiting ?? latest)?.content, item.status === "active" && !viewing && (mineOut || Boolean(waiting) || latest?.state === "draft"), versions.length);
@@ -187,9 +190,10 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
   return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={viewing ? <><Button variant="outline" icon="ri-arrow-left-line" onClick={() => onVersion?.(null)} data-testid="studio-view-back">Back to the one in use</Button><Button variant="outline" onClick={onClose}>Close</Button></> : mineOut && (view === "content" || view === "questions" || view === "policies" || view === "body" || view === "preview")
       ? <div className="flex w-full flex-wrap items-end gap-2" data-testid="studio-save-bar">
-          <label className="min-w-[12rem] flex-1 text-left text-sm font-medium text-foreground-800">What changed
+          {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a first version needs no "what changed": it is recorded as the first version; display only. */}
+          {!published ? <p className="flex-1 self-center text-sm text-foreground-700" data-testid="studio-first-version">First version: it becomes <strong className="font-mono">1.0.0.0</strong> when you publish it.</p> : <label className="min-w-[12rem] flex-1 text-left text-sm font-medium text-foreground-800">What changed
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a check-in says what changed (at least 3 characters, also checked by the server); no configurable value. */}
-            <input className={FIELD} value={note} maxLength={2000} placeholder="e.g. Updated the refund period" onChange={(e) => setNote(e.target.value)} data-testid="studio-checkin-note" /></label>
+            <input className={FIELD} value={note} maxLength={2000} placeholder="e.g. Updated the refund period" onChange={(e) => setNote(e.target.value)} data-testid="studio-checkin-note" /></label>}
           {/* VERSION-PICK (owner 2026-12-28): the admin picks which digit moves; only the numbers this item can still take are offered (a first version is always 1.0.0.0) */}
           {/* // rule-policy: technical version-pick 2026-12-28 owner (LOGO-WIZARD): the next version number is picked from the free ones; the server makes the number. */}
           {published && nextNumber ? <p className="self-center text-sm text-foreground-700" data-testid="studio-version-next">New version: <strong className="font-mono">{nextNumber}</strong></p> : null}
@@ -263,17 +267,18 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
 
       {view === "content" ? <div className="space-y-3">
         {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
-        {PRINTED.includes(item.kind) && (latest || mineOut) ? <LetterheadLine item={item} content={content} items={items} versions={versions} fallback={defaultOf(shared.defaults, "letterhead", item.department ?? "", item.doc_type ?? "")} onOpen={onOpen}
+        {/* // rule-policy: technical letterhead-only 2026-12-29 owner (LETTERHEAD-ONLY): a policy shows only its text: the letterhead is always the one in use; display only. */}
+        {PRINTED.includes(item.kind) && item.kind !== "policy" && (latest || mineOut) ? <LetterheadLine item={item} content={content} items={items} versions={versions} fallback={defaultOf(shared.defaults, "letterhead", item.department ?? "", item.doc_type ?? "")} onOpen={onOpen}
           /* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */
           repair={mineOut || holder || waiting || !current || latest?.state === "draft" ? null : () => void run(async () => { await connectLetterhead(item, current.content, shared.defaults, versions); const moved = await updateAll(item.id, "Put on the letterhead in use"); if (moved) setFollowNote(moved); }, "It is on the letterhead in use now, as a new version.")} busy={busy} /> : null}
         {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
-        {preview && item.kind !== "email_template" && (mineOut || waiting || latest?.state === "draft") ? <details className="rounded-md border border-background-200 p-2" open={Boolean(waiting) || undefined} data-testid="studio-publish-impact">
+        {preview && item.kind !== "email_template" && !(item.kind === "policy" && !preview.plan.items.length) && (mineOut || waiting || latest?.state === "draft") ? <details className="rounded-md border border-background-200 p-2" open={Boolean(waiting) || undefined} data-testid="studio-publish-impact">
           <summary className="cursor-pointer text-sm font-medium text-foreground-800">What publishing this changes{preview.plan.items.length ? ` (${preview.plan.items.length + 1} components)` : ""}</summary><div className="pt-2"><ImpactTable plan={preview.plan} own={{ name: item.name, kind: item.kind, preview }} /></div></details> : null}
         {previewError ? <p className="text-xs text-amber-900">{previewError}</p> : null}
 
         {/* the step that is possible now; the others are greyed with the step that unlocks them */}
         {/* // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default logo takes over every item using another logo, shown before and after; display and steps the server enforces. */}
-        <div className={`flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-3 text-sm ${((waiting || ONE_IN_USE.includes(item.kind) || (item.kind === "policy" && latest?.state !== "draft")) && !mineOut && !holder) || (item.kind === "email_template" && mineOut) ? "hidden" : ""}`} data-testid="studio-steps">
+        <div className={`${item.kind === "policy" && mineOut ? "hidden " : ""}flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-3 text-sm ${((waiting || ONE_IN_USE.includes(item.kind) || (item.kind === "policy" && latest?.state !== "draft")) && !mineOut && !holder) || (item.kind === "email_template" && mineOut) ? "hidden" : ""}`} data-testid="studio-steps">
           {mineOut ? <>
             <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Change it below, then press Save and publish.</span>
             <Button size="sm" variant="outline" disabled={busy || !draft} onClick={() => void run(() => studio("save", { item: item.id, content: draft }), "Saved for later. Nothing is published yet.")} title="Keeps your unfinished changes so you can come back to them. Nothing is published." data-testid="studio-save">Save for later</Button>
@@ -347,7 +352,9 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             : content.file?.path ? <Picture path={content.file.path} alt={item.name} className="mx-auto max-h-48 w-auto object-contain" />
             : <div className="studio-html text-sm" dangerouslySetInnerHTML={{ __html: forPreview(content.html ?? "") }} />}</div>
         // rule-policy: technical one-in-use 2026-12-28 owner (LOGO-WIZARD): one logo, header, footer and letterhead in use, never edited; uploads and picked designs; the server checks every step.
-        : <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>}
+        : <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}>{item.kind === "policy" ? <div className="space-y-3">{mineOut ? <PolicyAsk name={item.name} html={content.html ?? ""} onHtml={(html) => setDraft({ ...content, html })} /> : null}
+          <StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} bare={mineOut} /></div>
+          : <StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} />}</StudioSharedContext.Provider>}
         {/* // rule-policy: technical version-history 2026-12-28 owner (LOGO-WIZARD): each version shows in a few words what changed; display only. */}
         {lookOnly && !mineOut ? <div className="rounded-md border border-background-200" data-testid="studio-short-history">
           <p className="border-b border-background-200 bg-background-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-500">Version history</p>
@@ -378,6 +385,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         : <Button size="sm" icon="ri-edit-line" disabled={busy || Boolean(holder) || item.status !== "active"} title={holder ? `${who(holder)} is editing it` : "Opens it for editing. The form in use stays as it is until you publish."} onClick={() => void checkout()} data-testid="studio-form-edit">Edit</Button>}</div> : null}
       {view === "questions" ? <FormQuestionsTab content={content as TemplateContent} base={current?.content as TemplateContent | undefined} editing={mineOut} versions={versions} onChange={setDraft} onError={setError} /> : null}
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
+      {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a policy's Relies on is its own step once it has a published version; display only. */}
+      {view === "relies" ? <ReliesOn itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} items={items} versions={versions} readOnly={!mineOut} /> : null}
       {view === "body" ? <FormBodyTab item={item} items={items} versions={versions} content={content as TemplateContent} editing={mineOut} onChange={(c) => setDraft(c as unknown as StudioContent)} onOpenTab={(t) => setTab(t as typeof tab)} /> : null}
       {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onChange={setDraft} /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}

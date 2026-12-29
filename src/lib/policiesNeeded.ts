@@ -181,7 +181,7 @@ export function policyAsk(name: string, uses: string[] = []): string {
     need?.forms.length ? `Name these forms where the procedure uses them: ${need.forms.join(", ")}.` : "",
     "It must meet the Standards for RTOs 2025 (ASQA), the ESOS Act 2000, the National Code 2018 and any other Australian law that applies; name the exact standard or section each rule meets.",
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
-    "Sections: 1 Purpose; 2 Scope; 3 Definitions; 4 Policy (numbered statements); 5 Procedure (steps with timeframes in days); 6 Responsibilities; 7 Legislation and standards; 8 Related policies and forms; 9 Records kept; 10 Review (yearly) and version control; write the version only as {{document.version}}.",
+    "Sections: 1 Purpose; 2 Scope; 3 Definitions; 4 Policy (numbered statements); 5 Procedure (steps with timeframes in days); 6 Responsibilities; 7 Legislation and standards; 8 Related policies and forms; 9 Records kept; 10 Review (yearly) and version control: a table of Version and Date only (no author or approver), the version only as {{document.version}}.",
     uses.length ? `It relies on these policies of the college: refer to them by name, do not repeat them: ${uses.join(", ")}.` : "",
     "Details that change per document are variables in double braces, e.g. {{organisation_name}}.",
   ].filter(Boolean).join(" ").slice(0, 1000);

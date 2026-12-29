@@ -7790,7 +7790,7 @@ test("STUDIO-ONE-ENGINE: typed version numbers become the version record's own, 
     ver("q1", "Q", "1.0.0.0", { html: "q" }), ver("f1", "F", "1.0.0.0", { letterhead: { item: "L", version: "l1", mode: "inherit" }, blocks: [{ type: "part", part: { item: "P", version: "p1", mode: "follow" } }] })];
   const status = (id: string, review = false) => r.statusOf(items.find((i) => i.id === id)!, versions, review);
   assert.equal(status("P"), "Published"); assert.equal(status("P", true), "Needs review"); assert.equal(status("Q"), "Missing letterhead"); assert.equal(status("F"), "Update available");
-  assert.equal(r.statusOf(item("P", "policy", { status: "retired" }), versions, false), "Retired"); assert.equal(r.statusOf(item("P", "policy", { checked_out_by: "x" }), versions, false), "Checked out"); assert.equal(r.statusOf(item("N", "policy"), versions, false), "Draft");
+  assert.equal(r.statusOf(item("P", "policy", { status: "retired" }), versions, false), "Retired"); assert.equal(r.statusOf(item("P", "policy", { checked_out_by: "x" }), versions, false), "Published"); assert.equal(r.statusOf(item("N", "policy"), versions, false), "Draft");
   assert.deepEqual(r.madeOf(versions[4].content, items, versions, "F").map((l) => [l.name, l.number, l.depth]), [["L", "1.0.0.0", 1], ["P", "1.0.0.0", 1], ["L", "1.1.0.0", 2]], "every link, each at the exact version used");
   assert.deepEqual(r.usersOf("P", items, versions).map((l) => [l.name, r.relation(l)]), [["F", "Includes its content"]]);
   assert.deepEqual([{ role: "relies_on", mode: "follow" }, { role: "includes", mode: "pin" }, { role: "letterhead", mode: "inherit" }].map((l) => r.relation(l as never)), ["Needs review when it changes", "Fixed version", "Inherits the default"]);

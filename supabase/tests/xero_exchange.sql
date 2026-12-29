@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(340);
+select plan(375);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -348,9 +348,11 @@ insert into t select 'xt3', (public.hr_xero_timesheets_claim(pg_temp.v('zp'), nu
 select is((select jsonb_agg(s->>'profileId') from t, jsonb_array_elements(v::jsonb) s where k = 'xt3'), jsonb_build_array(pg_temp.zp(2)), 'only the failed one is sent again');
 select is((select v::jsonb->0->>'attempt' from t where k = 'xt3'), '1', '...as a new request, so Xero looks at it again');
 select lives_ok($$select public.hr_xero_timesheets_done(pg_temp.v('zp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(2), 'status', 'approved', 'timesheetId', 'TS2')), 'b0000000-0000-0000-0000-000000000001')$$, 'the retry works');
-select is((select array[p.status, x.via, x.tenant_name] from hr.pay_periods p join hr.xero_exports x on x.period_id = p.id where p.id = pg_temp.v('zp')), array['exported', 'xero', 'ZORG-A Pty Ltd'], 'with everybody in Xero the period is final, and the CSV can still be downloaded');
+select is((select status from hr.pay_periods where id = pg_temp.v('zp')), 'locked', 'with everybody in Xero the period waits, locked, for its pay run');
+select lives_ok($$select public.hr_xero_pay_run_seen(pg_temp.v('zp'), 'ZORG-A', 'ZPR', 'POSTED', current_date, now(), 'b0000000-0000-0000-0000-000000000001')$$, 'payroll made and posted the pay run in Xero');
+select is((select array[p.status, x.via, x.tenant_name] from hr.pay_periods p join hr.xero_exports x on x.period_id = p.id where p.id = pg_temp.v('zp')), array['exported', 'xero', 'ZORG-A Pty Ltd'], 'a posted pay run finishes the period, and the CSV can still be downloaded');
 -- what Xero already has is never sent again, and a demo company leaves the period open for the real one
-delete from hr.xero_exports where period_id = pg_temp.v('zp'); delete from hr.xero_timesheets where period_id = pg_temp.v('zp'); update hr.pay_periods set status = 'locked', exported_at = null where id = pg_temp.v('zp');
+delete from hr.xero_pay_runs where period_id = pg_temp.v('zp'); delete from hr.xero_exports where period_id = pg_temp.v('zp'); delete from hr.xero_timesheets where period_id = pg_temp.v('zp'); update hr.pay_periods set status = 'locked', exported_at = null where id = pg_temp.v('zp');
 select lives_ok($$select public.hr_xero_timesheets_seen(pg_temp.v('zp'), 'ZORG-A', '[{"xeroEmployeeId":"ZE1","timesheetId":"HAND","status":"DRAFT","hours":11},{"xeroEmployeeId":"ZE2","timesheetId":"HAND2","status":"DRAFT","hours":3}]')$$, 'timesheets typed in Xero are seen');
 select is((select array_agg(s->>'state' order by s->>'name') from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('zp'))->'staff') s where s->>'payBasis' = 'hourly' and s->>'state' <> 'outside'), array['ready', 'check'], 'a draft with the same hours is only approved, other hours need a look');
 select is((select jsonb_agg(x->>'timesheetId') from jsonb_array_elements((public.hr_xero_timesheets_claim(pg_temp.v('zp'), null, 'ZORG-A', null))->'take') x), '["HAND"]', 'the draft that is there is approved, and nothing is made a second time');
@@ -358,7 +360,11 @@ update hr.xero_timesheets set updated_at = now() - interval '5 minutes' where pe
 select lives_ok($$select public.hr_xero_timesheets_seen(pg_temp.v('zp'), 'ZORG-A', '[]')$$, 'they were deleted in Xero');
 select is(jsonb_array_length((public.hr_xero_timesheets_claim(pg_temp.v('zp'), null, 'ZORG-A', null))->'take'), 2, '...so they can be sent');
 update hr.xero_link set is_demo = true where id; update hr.xero_timesheets set is_demo = true where period_id = pg_temp.v('zp');
-select is((public.hr_xero_timesheets_done(pg_temp.v('zp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(1), 'status', 'approved', 'timesheetId', 'D1'), jsonb_build_object('profileId', pg_temp.zp(2), 'status', 'approved', 'timesheetId', 'D2')), 'b0000000-0000-0000-0000-000000000001'))->>'final', 'false', 'a demo company never makes the period final');
+select is((public.hr_xero_timesheets_done(pg_temp.v('zp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(1), 'status', 'approved', 'timesheetId', 'D1'), jsonb_build_object('profileId', pg_temp.zp(2), 'status', 'approved', 'timesheetId', 'D2')), 'b0000000-0000-0000-0000-000000000001'))->'hours'->>'left', '0', 'a demo company takes them too');
+select lives_ok($$select public.hr_xero_pay_run_seen(pg_temp.v('zp'), 'ZORG-A', 'ZPD', 'POSTED', current_date, now(), 'b0000000-0000-0000-0000-000000000001')$$, 'a pay run posted in the demo company');
+select is((select status from hr.pay_periods where id = pg_temp.v('zp')), 'locked', '...never finishes the period: it can still go to the real organisation');
+select is(hr.xero_hours_json(pg_temp.v('zp'))->'block'->>0, 'The pay run of this period is posted in Xero.', '...but nothing more goes to the demo company');
+delete from hr.xero_pay_runs where period_id = pg_temp.v('zp');
 
 -- hours seen or sent under a match that was removed since
 delete from hr.xero_timesheets where period_id = pg_temp.v('zp'); update hr.xero_link set is_demo = false where id;
@@ -495,11 +501,59 @@ select is((select decided_by from hr.timesheet_approvals where period_id = pg_te
 select is((select (pg_temp.qh(1, 'b0000000-0000-0000-0000-000000000003'))->>'approvedByYou'), 'true', 'who approved and sends is told, not stopped');
 insert into t select 'q3', (public.hr_xero_timesheets_claim(pg_temp.v('qp'), array[pg_temp.q(1)], 'ZORG-A', 'b0000000-0000-0000-0000-000000000003'))->>'take';
 select is((select v::jsonb->0->'days'->5 from t where k = 'q3'), jsonb_build_object('date', pg_temp.d('q0') + 7, 'ordinary', 0, 'overtime', 0, 'holiday', 8.00), 'the public holiday goes on the timesheet');
-select is((public.hr_xero_timesheets_done(pg_temp.v('qp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.q(1), 'status', 'approved', 'timesheetId', 'Q-T1')), 'b0000000-0000-0000-0000-000000000003'))->>'final', 'true', 'with everybody in Xero the period is finished');
-select is((hr.xero_hours_json(pg_temp.v('qp')))->'block'->>0, 'Everything of this period is in Xero.', '...and says so');
+-- stage 3: the pay run
+create function pg_temp.pr() returns jsonb language sql stable as $$ select hr.xero_hours_json(pg_temp.v('qp'), 'b0000000-0000-0000-0000-000000000003')->'payRun' $$;
+create function pg_temp.seen(p_run text, p_status text) returns void language sql as $$ select public.hr_xero_pay_run_seen(pg_temp.v('qp'), 'ZORG-A', p_run, p_status, pg_temp.d('q0') + 16, '2026-12-28 03:00+00', 'b0000000-0000-0000-0000-000000000003') $$;
+create function pg_temp.claim(p_tenant text default 'ZORG-A') returns jsonb language sql as $$ select public.hr_xero_pay_run_claim(pg_temp.v('qp'), p_tenant, 'b0000000-0000-0000-0000-000000000003') $$;
+select is(pg_temp.claim()->>'error', 'Everybody must be in Xero first (step 2).', 'no pay run while somebody is left');
+select is((public.hr_xero_timesheets_done(pg_temp.v('qp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.q(1), 'status', 'approved', 'timesheetId', 'Q-T1')), 'b0000000-0000-0000-0000-000000000003'))->'hours'->>'left', '0', 'everybody is in Xero');
+select is((select array[status, (hr.xero_hours_json(id)->'payRun')::text, (hr.xero_hours_json(id)->'block')::text] from hr.pay_periods where id = pg_temp.v('qp')), array['locked', 'null', '[]'], '...and the period waits, locked, for its pay run');
+select is(pg_temp.claim('ZORG-X')->>'error', 'The Xero organisation has changed. Open Payroll setup first.', 'not for another organisation');
+insert into t select 'pr1', pg_temp.claim()::text;
+select is((select array[v::jsonb->>'outcome', v::jsonb->>'from', v::jsonb->>'to', v::jsonb->>'attempt'] from t where k = 'pr1'), array['send', pg_temp.d('q0')::text, (pg_temp.d('q0') + 13)::text, '0'], 'one Admin asks for the draft');
+select is(pg_temp.claim()->>'error', 'The pay run is being prepared. Look again in two minutes.', 'a second click makes nothing');
+select lives_ok($$select public.hr_xero_pay_run_failed(pg_temp.v('qp'), 'ZORG-A', 'Xero says no')$$, 'Xero did not make it');
+select is(array[pg_temp.pr()->>'status', pg_temp.pr()->>'error'], array['failed', 'Xero says no'], '...and says why');
+select is(pg_temp.claim()->>'attempt', '1', 'asked again, as a new request');
+select lives_ok($$select pg_temp.seen('PR-1', 'DRAFT')$$, 'the draft is there');
+select is(array[pg_temp.pr()->>'status', pg_temp.pr()->>'payDate', (pg_temp.pr()->'changed')::text], array['draft', (pg_temp.d('q0') + 16)::text, '[]'], '...with its pay date, and nothing changed since');
+select is(pg_temp.claim()->>'outcome', 'exists', 'a draft that is there is never made again');
+-- hours and details that changed after it
+update hr.xero_pay_runs set hours = jsonb_set(hours, array[pg_temp.q(2)::text], '"72/0/0"') where period_id = pg_temp.v('qp');
+insert into hr.staff_audit(profile_id, action, detail, actor_id, actor_kind, created_at) values (pg_temp.q(5), 'xero_employee_updated', '{}', 'b0000000-0000-0000-0000-000000000001', 'admin', now() + interval '1 second');
+select is((select jsonb_agg((c->>'name') || ':' || (c->>'what')) from jsonb_array_elements(pg_temp.pr()->'changed') c), '["Zhana Hourly:hours", "Zlou Away:details"]', 'who changed after the draft was made is named');
+select lives_ok($$select pg_temp.seen('', '')$$, 'the draft was deleted in Xero');
+select is(pg_temp.pr(), 'null'::jsonb, '...so it can be prepared again');
+select is(pg_temp.claim()->>'outcome', 'send', '...and is');
+select lives_ok($$select pg_temp.seen('PR-2', 'DRAFT')$$, 'the new draft');
+-- posted
+select lives_ok($$select pg_temp.seen('PR-2', 'POSTED')$$, 'payroll posted it in Xero');
+select is((select array[p.status, x.via] from hr.pay_periods p join hr.xero_exports x on x.period_id = p.id where p.id = pg_temp.v('qp')), array['exported', 'xero'], 'the period is finished');
+select is(array[pg_temp.pr()->>'status', (pg_temp.pr()->>'postedAt')::timestamptz::text, hr.xero_hours_json(pg_temp.v('qp'))->'block'->>0], array['posted', '2026-12-28 03:00+00'::timestamptz::text, 'The pay run of this period is posted in Xero.'], '...and says when it was posted');
+select lives_ok($$select pg_temp.seen('', '')$$, 'an answer without it');
+select is(pg_temp.pr()->>'status', 'posted', '...does not undo that');
+select is((public.hr_xero_timesheets_claim(pg_temp.v('qp'), null, 'ZORG-A', null))->>'error' is not null, true, 'nothing can be sent again');
+update hr.pay_periods set status = 'locked', exported_at = null where id = pg_temp.v('qp');
+select pg_temp.as('b0000000-0000-0000-0000-000000000003');
+select throws_ok($$select public.hr_admin_period_set_status(pg_temp.v('qp'), 'open')$$, 'The pay run of this period is posted in Xero. The period cannot be unlocked.', 'a posted period cannot be unlocked');
+select throws_ok($$select public.hr_payroll_start(pg_temp.v('qp'))$$, 'This period is finished.', '...or sent again');
+select throws_ok($$select public.hr_xero_pay_run_claim(pg_temp.v('qp'), 'ZORG-A', null)$$, '42501', null, 'the pay run is asked for by the server only');
+select throws_ok($$select public.hr_xero_pay_run_seen(pg_temp.v('qp'), 'ZORG-A', 'X', 'POSTED', null, null, null)$$, '42501', null, '...and nobody can say it is posted');
+select throws_ok($$select 1 from hr.xero_pay_runs$$, '42501', null, '...or read the table');
+select pg_temp.su();
+update hr.pay_periods set status = 'exported', exported_at = now() where id = pg_temp.v('qp');
+select is((select string_agg(column_name, ',' order by column_name) from information_schema.columns where table_schema = 'hr' and table_name = 'xero_pay_runs' and (data_type = 'numeric' or column_name ~ 'gross|tax|super|net|amount|wage')), null, 'no pay amount is kept');
+-- somebody who left
+update hr.staff_profiles set status = 'inactive' where id = pg_temp.q(5);
+select is(hr.xero_leavers(), jsonb_build_array(jsonb_build_object('profileId', pg_temp.q(5), 'name', 'Zlou Away')), 'inactive here and active in Xero: payroll is told');
+update hr.xero_employees set status = 'TERMINATED' where xero_employee_id = 'QE5';
+select is(hr.xero_leavers(), '[]'::jsonb, '...until Xero ended it too');
+update hr.staff_profiles set status = 'active' where id = pg_temp.q(5); update hr.xero_employees set status = 'ACTIVE' where xero_employee_id = 'QE5';
+select is(public.rule_num('hrms.pay_change_warning_percent', 0), 25::numeric, 'SLIT can change when a different pay is marked');
+update hr.xero_pay_runs set status = 'draft' where period_id = pg_temp.v('qp');
 update hr.xero_exports set via = 'csv' where period_id = pg_temp.v('qp');
 select is((select array[pg_temp.qh(2)->>'state', pg_temp.qh(2)->>'reason', pg_temp.qh(4)->>'state', hr.xero_hours_json(pg_temp.v('qp'))->>'wait']), array['none', 'This period was exported as a CSV', 'outside', null], 'a period that went out as a CSV asks for nothing more');
-update hr.xero_exports set via = 'xero' where period_id = pg_temp.v('qp');
+update hr.xero_exports set via = 'xero' where period_id = pg_temp.v('qp'); delete from hr.xero_pay_runs where period_id = pg_temp.v('qp');
 -- the demo tick, and who may call what
 select is((hr.xero_person_json(pg_temp.q(2)))->>'demoOk', 'false', 'the demo tick is asked');
 select lives_ok($$select public.hr_xero_demo_ok(array[pg_temp.q(2)], 'b0000000-0000-0000-0000-000000000001')$$, 'ticked');

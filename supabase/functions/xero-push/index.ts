@@ -15,6 +15,8 @@
 //   'push'    the same check, then approves the hours and locks the period as the signed-in Admin (hr_payroll_start: never the Admin's own hours), and per person: one timesheet is created as a draft and set to
 //             approved, and every approved leave is sent once as a leave application. A draft that is there with the same lines is approved, never made twice. The timesheets are read back at the end: only what
 //             Xero shows as approved is called approved. One person failing never stops the others.
+//   'payrun'  reads the pay run of a period and answers pay, tax, super and net pay per person for the screen; with `prepare` it makes the draft first, once. A pay run is never posted from here.
+//   'payslips' reads the hours of up to twenty payslips. Amounts of money are never stored or logged (both need payroll.payruns).
 // 'sync', 'details' and 'preview' with `quiet` read Xero at most every five minutes.
 // Field names, formats and limits follow Xero's published Payroll AU specification (XeroAPI/Xero-OpenAPI, read 2026-12-29).
 // Xero's answers never reach logs; only Xero's validation messages and the listed details are kept (the ordinary pay for HR admins only, never in an error or a log).
@@ -369,7 +371,7 @@ async function handle(req: Request, job: Job): Promise<Response> {
       return json({ error: (typeof typed === "string" && tfnProblem(typed)) || "Invalid request.", code: "tfn" }, 400);
     }
     const tfn = typeof typed === "string" ? tfnDigits(typed) : "";
-    if (!["sync", "details", "add", "update", "funds", "calendar", "preview", "push"].includes(action)) return json({ error: "Unknown action." }, 400);
+    if (!["sync", "details", "add", "update", "funds", "calendar", "preview", "push", "payrun", "payslips"].includes(action)) return json({ error: "Unknown action." }, 400);
     const ids = Array.isArray(body.profileIds) ? [...new Set(body.profileIds.map(String))] : [];
     if (ids.some((x) => !UUID.test(x)) || (body.profileId !== undefined && !UUID.test(String(body.profileId))) || (body.periodId !== undefined && !UUID.test(String(body.periodId))) || (body.scheduleId !== undefined && !UUID.test(String(body.scheduleId)))) return json({ error: "Invalid request." }, 400);
 
@@ -479,6 +481,13 @@ async function handle(req: Request, job: Job): Promise<Response> {
     // preview / push
     const period = String(body.periodId ?? "");
     if (!period) return json({ error: "Choose the pay period." }, 400);
+    if (action === "payrun" || action === "payslips") {
+      if (["payroll.payruns", "payroll.payslip.read"].some((x) => allowed(token, x) === false)) return json({ error: RECONNECT, code: "reconnect" }, 409);
+      if (action === "payrun") return json({ ok: true, ...(await payRun(xero, org, period, body.prepare === true, by, db)) });
+      const slips = Array.isArray(body.payslipIds) ? [...new Set(body.payslipIds.map(String))] : [];
+      if (!slips.length || slips.length > 20 || slips.some((x) => !UUID.test(x))) return json({ error: "Invalid request." }, 400);
+      return json({ ok: true, fresh: true, ...(await payslipHours(xero, org.tenantId, slips, await db("hr_xero_hours", { p_period: period, p_by: by }, "The hours could not be read.") as Hours)) });
+    }
     const { hours, sheets } = await checked(xero, org, ordinary, period, by, db);
     if (action === "preview") return json({ ok: true, hours });
     if (hours.block?.length || hours.wait) return json({ error: hours.block?.length ? hours.block.join(" ") : hours.wait, hours }, 409);
@@ -503,7 +512,8 @@ async function handle(req: Request, job: Job): Promise<Response> {
 
 type Db = (fn: string, args: Row, failed: string) => Promise<Row>;
 type Org = { tenantId: string; tenantName: string };
-type Hours = Row & { staff?: { profileId: string; state: string; approved: boolean; demoOk: boolean; xeroEmployeeId: string | null; setup?: string | null }[]; period: { startDate: string; endDate: string; status: string }; block?: string[]; wait?: string | null; isDemo?: boolean;
+type Hours = Row & { staff?: { profileId: string; name?: string; state: string; approved: boolean; demoOk: boolean; xeroEmployeeId: string | null; setup?: string | null; payBasis?: string; ordinary?: number; overtime?: number; holiday?: number; leave?: { state?: string; hours?: number }[] }[];
+  calendar?: { id?: string } | null; payRun?: { id?: string | null; status?: string } | null; payChangePercent?: number; period: { startDate: string; endDate: string; status: string }; block?: string[]; wait?: string | null; isDemo?: boolean;
   earningsRateId: string; overtimeRateId: string | null; holidayRateId?: string | null };
 
 /** Whether the organisation is Xero's demo company; by its name when Xero does not say. */
@@ -711,7 +721,7 @@ async function update(xero: Client, tenant: string, ordinary: readonly string[],
   if (r.status >= 500) return json({ error: "Xero did not say whether it worked. Retry reads Xero first, so nothing is changed twice." }, 502);
   if (!r.ok) {
     const said = messages(r.data, secrets);
-    if (said.some((m) => /pay\s*-?\s*run/i.test(m))) return json({ error: "They are in a draft pay run in Xero. Post or delete it, or take them out of it, then retry.", code: "pay_run" }, 409);
+    if (said.some((m) => /pay\s*-?\s*run/i.test(m))) return json({ error: "They are in a draft pay run, and Xero locks these details until it is gone. Delete the draft in Xero, press Retry, then prepare the pay run again.", code: "pay_run" }, 409);
     return json({ error: "Xero did not accept the change.", details: said }, 502);
   }
   // read back: what Xero has now is what is shown
@@ -879,9 +889,89 @@ async function leaveTypeOn(xero: Client, tenant: string, id: string, known: Row 
   // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): Skyline keeps the leave balances, so Xero counts nothing; the rule is in fixedRules.ts; no configurable value.
   const body = { ...employeeBody(detailsOf(e), ["firstName", "lastName", "dateOfBirth"]), EmployeeID: id, PayTemplate: { ...templateOf(e), LeaveLines: [...listOf(e, "LeaveLines"), { LeaveTypeID: l.leaveTypeId, CalculationType: "NOCALCULATIONREQUIRED", IsQualifyingEarnings: l.isPaid }] } };
   try { await post(path, [body], await idempotencyKey("leave-type", [tenant, String(e.UpdatedDateUTC ?? ""), String(l.attempt ?? 0), JSON.stringify(body)]), "Xero did not add the leave type to the person."); }
-  catch (x) { if (x instanceof Stop && /pay\s*-?\s*run/i.test(x.message)) throw new Stop(409, "They are in a draft pay run in Xero. Delete the draft pay run, then retry."); throw x; }
+  catch (x) { if (x instanceof Stop && /pay\s*-?\s*run/i.test(x.message)) throw new Stop(409, "They are in a draft pay run in Xero. Delete the draft there, press Retry, then prepare the pay run again."); throw x; }
   const after = await get(); if (!has(after)) throw new Stop(409, "Xero answered, but does not show the leave type on the person.");
   return after;
+}
+
+// ---------------------------------------------------------------- the pay run
+interface PayRun { id: string; calendarId: string; from: string; to: string; payDate: string | null; status: string; changedAt: string | null; row: Row }
+const payRunOf = (x: Row): PayRun => ({ id: text(x.PayRunID), calendarId: text(x.PayrollCalendarID), from: xeroDate(x.PayRunPeriodStartDate) ?? "", to: xeroDate(x.PayRunPeriodEndDate) ?? "", payDate: xeroDate(x.PaymentDate), status: text(x.PayRunStatus), changedAt: xeroTime(x.UpdatedDateUTC), row: x });
+/** Xero's "/Date(1573610970000+0000)/" as a point in time. */
+function xeroTime(v: unknown): string | null { const ms = /^\/Date\((-?\d+)/.exec(text(v))?.[1], d = ms ? new Date(Number(ms)) : null; return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null; }
+const cents = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100 || 0;
+const amounts = (x: Row) => ({ gross: cents(x.Wages), tax: cents(x.Tax), super: cents(x.Super), net: cents(x.NetPay) });
+const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** The pay run of this period in Xero, made as a draft first when it is asked for and there is none. It is read back after that, so nothing is guessed. */
+async function payRun(xero: Client, org: Org, period: string, prepare: boolean, by: string, db: Db): Promise<Row> {
+  const tenant = org.tenantId, hoursNow = async () => await db("hr_xero_hours", { p_period: period, p_by: by }, "The hours could not be read.") as Hours;
+  const before = await hoursNow(), { startDate, endDate } = before.period, calendarId = before.calendar?.id ?? "";
+  if (!calendarId) throw new Stop(409, "Choose the payroll calendar of this pay schedule in Payroll setup.");
+  const runs = async () => {
+    try { return (await xero.pages(tenant, `${PAYROLL}/PayRuns`, "PayRuns", "pay runs", { "If-Modified-Since": new Date(Date.parse(`${startDate}T00:00:00Z`) - 400 * 864e5).toISOString() })).map(payRunOf).filter((x) => x.id && x.calendarId === calendarId); }
+    catch (e) { if (e instanceof Stop && e.extra.code === "sign_in" && e.status === 502) throw new Stop(409, RECONNECT, { code: "reconnect" }); throw e; }
+  };
+  // payroll may add an unscheduled pay run for the same dates: the one that is known here stays the one
+  const mine = (list: PayRun[]) => { const m = list.filter((x) => x.from === startDate && x.to === endDate); return m.find((x) => x.id === before.payRun?.id) ?? m.find((x) => x.status === "DRAFT") ?? m[0]; };
+  let list = await runs(), run = mine(list);
+  if (prepare && !run) {
+    const other = list.find((x) => x.status === "DRAFT");
+    if (other) throw new Stop(409, `Xero already has a draft pay run on this payroll calendar, for ${day(other.from)} to ${day(other.to)}. Post it or delete it in Xero first.`);
+    const claim = await db("hr_xero_pay_run_claim", { p_period: period, p_tenant: tenant, p_by: by }, "The pay run could not be prepared.");
+    if (claim.error) throw new Stop(409, String(claim.error));
+    if (claim.outcome === "send") {
+      const failed = (why: string) => db("hr_xero_pay_run_failed", { p_period: period, p_tenant: tenant, p_reason: why }, "The result could not be saved. Open this page again in two minutes.");
+      const wanted = { PayrollCalendarID: calendarId, PayRunPeriodStartDate: toXeroDate(startDate), PayRunPeriodEndDate: toXeroDate(endDate) }; let why = "";
+      try {
+        const a = await xero.call(tenant, `${PAYROLL}/PayRuns`, { method: "POST", body: JSON.stringify([wanted]), headers: { "Idempotency-Key": await idempotencyKey("payrun", [tenant, period, String(claim.attempt ?? 0)]) } });
+        if (a.status === 401 || a.status === 403) { await failed(RECONNECT); throw new Stop(409, RECONNECT, { code: "reconnect" }); }
+        const made = (a.data?.PayRuns as Row[] | undefined)?.[0], got = made ? payRunOf(made) : null;
+        if (a.status < 500 && (!a.ok || !got?.id)) why = messages(a.data).join(" ") || "Xero did not make the pay run.";
+        else if (got && (got.from !== startDate || got.to !== endDate)) why = `Xero made the draft for ${day(got.from)} to ${day(got.to)}, not for this period. Delete it in Xero, and look at the dates of the payroll calendar there.`;
+      } catch (e) { if (e instanceof Stop) throw e; if (e instanceof Wait) { await failed(waitText(e)); throw e; } /* no answer: it is looked for below */ }
+      list = await runs(); run = mine(list);
+      if (!run) { why ||= "Xero did not say whether it made the pay run. Open this page again in two minutes."; await failed(why); throw new Stop(502, why); }
+    } else { list = await runs(); run = mine(list); }
+  }
+  let full: Row | null = null;
+  if (run) { full = ((await xero.read(tenant, `${PAYROLL}/PayRuns/${encodeURIComponent(run.id)}`, "pay run"))?.PayRuns as Row[] | undefined)?.[0] ?? null; if (full) run = { ...payRunOf(full), from: run.from, to: run.to, calendarId, id: run.id }; }
+  await db("hr_xero_pay_run_seen", { p_period: period, p_tenant: tenant, p_run: run?.id ?? "", p_status: run?.status ?? "", p_pay_date: run?.payDate ?? null, p_changed: run?.changedAt ?? null, p_by: by }, "The pay run could not be saved.");
+  const hours = await hoursNow(), same = !prepare && (before.payRun?.status ?? "") === (hours.payRun?.status ?? "");
+  if (!run) return { run: null, fresh: same, hours };
+  // the last pay run that was posted before this one, to compare the pay with
+  const last = list.filter((x) => x.status === "POSTED" && x.to < startDate).sort((a, b) => b.to.localeCompare(a.to))[0];
+  const old = last ? ((await xero.read(tenant, `${PAYROLL}/PayRuns/${encodeURIComponent(last.id)}`, "last pay run"))?.PayRuns as Row[] | undefined)?.[0] : undefined;
+  const was = new Map(((old?.Payslips as Row[] | undefined) ?? []).map((x) => [text(x.EmployeeID), cents(x.Wages)])), percent = Number(hours.payChangePercent ?? 25), slips = (full?.Payslips as Row[] | undefined) ?? [];
+  const people = slips.map((x) => {
+    const id = text(x.EmployeeID), p = (hours.staff ?? []).find((s) => s.xeroEmployeeId === id), a = amounts(x), before = was.get(id), change = before ? Math.round(((a.gross - before) / before) * 100) : null, warnings: string[] = [];
+    if (!p) warnings.push("Not in this pay period in Skyline");
+    if (a.net <= 0) warnings.push("The pay is zero");
+    // rule-policy: business hrms.pay_change_warning_percent PAYROLL-ONE-PLACE (owner 2026-12-29): a warning only; the share is the registered rule
+    if (before && Math.abs(a.gross - before) > (before * percent) / 100) warnings.push(`Pay before tax is ${Math.abs(change ?? 0)}% ${a.gross > before ? "higher" : "lower"} than in the last pay run`);
+    if (a.gross > 0 && a.super <= 0) warnings.push("Super is missing");
+    return { payslipId: text(x.PayslipID), xeroEmployeeId: id, profileId: p?.profileId ?? null, name: p?.name ?? [text(x.FirstName), text(x.LastName)].filter(Boolean).join(" "), ...a, warnings };
+  });
+  const missing = (hours.staff ?? []).filter((p) => p.state === "done" && p.xeroEmployeeId && !slips.some((x) => text(x.EmployeeID) === p.xeroEmployeeId)).map((p) => ({ profileId: p.profileId, name: p.name }));
+  const total = (k: "gross" | "tax" | "super" | "net") => cents(people.reduce((n, p) => n + p[k], 0));
+  return { run: { status: run.status, payDate: run.payDate, totals: { gross: total("gross"), tax: total("tax"), super: total("super"), net: total("net") } }, people, missing, comparedWith: old && last ? { from: last.from, to: last.to } : null, fresh: same, hours };
+}
+
+/** The hours on payslips, four at a time, beside the hours of Skyline. Salaried people are compared on their leave only. */
+async function payslipHours(xero: Client, tenant: string, ids: string[], hours: Hours): Promise<{ slips: Row[]; waitSeconds?: number }> {
+  const slips: Row[] = [], rates = new Set([hours.earningsRateId, hours.overtimeRateId, hours.holidayRateId].filter(Boolean)); let waitSeconds: number | undefined;
+  const units = (x: unknown, only?: Set<unknown>) => ((x as Row[] | undefined) ?? []).filter((l) => !only || only.has(text(l.EarningsRateID))).reduce((n, l) => n + Number(l.NumberOfUnits ?? 0), 0);
+  for (let i = 0; i < ids.length && waitSeconds === undefined; i += 4) {
+    await Promise.all(ids.slice(i, i + 4).map(async (id) => {
+      try {
+        const s = (await xero.read(tenant, `${PAYROLL}/Payslip/${encodeURIComponent(id)}`, "payslip"))?.Payslip as Row | undefined; if (!s) return;
+        const p = (hours.staff ?? []).find((x) => x.xeroEmployeeId === text(s.EmployeeID)), salary = p?.payBasis === "salary", leave = cents(units(s.LeaveEarningsLines)), worked = cents(units(s.TimesheetEarningsLines) + (salary ? 0 : units(s.EarningsLines, rates)));
+        const ours = p ? cents((salary ? 0 : Number(p.ordinary ?? 0) + Number(p.overtime ?? 0) + Number(p.holiday ?? 0)) + (p.leave ?? []).filter((l) => l.state === "sent").reduce((n, l) => n + Number(l.hours ?? 0), 0)) : null, theirs = cents((salary ? 0 : worked) + leave);
+        slips.push({ payslipId: id, hours: theirs, skyline: ours, differs: ours !== null && Math.abs(ours - theirs) >= 0.01 });
+      } catch (e) { if (e instanceof Wait) waitSeconds = e.seconds; else throw e; }
+    }));
+  }
+  return { slips, ...(waitSeconds === undefined ? {} : { waitSeconds }) };
 }
 function hoursOf(t: Row): number {
   if (typeof t.Hours === "number") return t.Hours;

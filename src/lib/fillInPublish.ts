@@ -15,13 +15,14 @@ const call = async <T,>(action: string, args: Record<string, unknown>): Promise<
   if (error) throw new Error(error.message);
   return data as T;
 };
-/** Puts the version in use in the workspaces of the form's people; "" when its people are not known. */
+/** FORM-DESTINATIONS (owner 2026-12-29: department, audience and destination are managed apart): publishing a version never puts a form in a
+ *  workspace by itself. A form an admin already made available follows its new version, in the same workspaces with the same settings;
+ *  otherwise "" (the admin picks the workspaces under "Make it available"). */
 export async function publishToWorkspaces(item: StudioItem): Promise<string> {
-  const who = knownAudience(item.department);
-  if (!who) return "";
-  const live = (await call<{ live: Live | null }>("responses", { item: item.id })).live;
-  // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form already in workspaces keeps its people and answer settings; the server checks it; display and steps only.
-  const audiences = live?.audiences?.length ? live.audiences : [who];
+  const live = (await call<{ live: (Live & { open?: boolean }) | null }>("responses", { item: item.id })).live;
+  // rule-policy: technical form-destinations 2026-12-29 owner (FORM-DESTINATIONS): a form already in workspaces keeps its people and answer settings; a new one goes nowhere until an admin picks; display and steps only.
+  if (!live?.open || !live.audiences?.length) return "";
+  const audiences = live.audiences;
   await call("publish", { item: item.id, audiences, allow_changes: live?.allow_changes ?? false, anonymous: live?.anonymous ?? false, repeatable: live?.repeatable ?? false, opens_at: live?.opens_at ?? null, closes_at: live?.closes_at ?? null });
   return `It is in the ${audiences.map((a) => LABEL[a] ?? a).join(", ")} workspace now.`;
 }

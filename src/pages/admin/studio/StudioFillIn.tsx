@@ -1,7 +1,6 @@
 // UNIVERSAL-FORMS (owner 2026-12-28): a form made in Document Studio for people to fill in. Publish: which workspaces get the version in use
 // (the server gives people only a published version, and keeps each answer with the version it was given). Responses: the answers, counted.
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
-import { knownAudience } from "@/lib/fillInPublish";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -46,8 +45,9 @@ export function FillInPublish({ item, versions }: { item: StudioItem; versions: 
   const live = data?.live ?? null;
   // STUDIO-SIMPLE (owner 2026-12-29: "we already know who is it for"): a form of a department is for that department's people, not asked again
   // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): who fills a form in follows its department; the server checks it; display only.
-  const known = knownAudience(item.department);
-  const audiences = picked ?? (live?.audiences?.length ? live.audiences : known ? [known] : []);
+  // FORM-DESTINATIONS (owner 2026-12-29): who fills a form in is picked here, never taken from its department (an Admissions form may be for staff)
+  // rule-policy: technical form-destinations 2026-12-29 owner (FORM-DESTINATIONS): the workspaces are picked by an admin; the department does not decide them; display only.
+  const audiences = picked ?? (live?.audiences?.length ? live.audiences : []);
   // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
   const allowChanges = choice.allow_changes ?? live?.allow_changes ?? false, anonymous = choice.anonymous ?? live?.anonymous ?? false, repeatable = choice.repeatable ?? live?.repeatable ?? false;
   // the opening and closing times, as the date-and-time boxes hold them (local time)
@@ -70,7 +70,7 @@ export function FillInPublish({ item, versions }: { item: StudioItem; versions: 
     {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-green-800">{notice}</p> : null}
     <p data-testid="fill-in-state">{!data ? "Loading…" : !current ? "Not published yet: finish it in the Form Builder and press Save and publish, then publish it here." : !live ? "Not in any workspace yet." : live.open ? <>In the workspace of <strong>{named(live.audiences)}</strong> at version <strong className="font-mono">{live.number}</strong> since {when(live.published_at)}.
       {current && live.version !== current.id ? <span className="ml-1 text-sky-900">Version {numberOf(current)} is published in Studio but not there yet.</span> : null}</> : <>Closed on {when(live.closed_at)}: no more answers are taken. The answers given are kept.</>}</p>
-    {known ? <p data-testid="fill-in-for">For: <strong>{named(audiences)}</strong></p> : <fieldset className="flex flex-wrap gap-4"><legend className="mb-1 font-medium text-foreground-800">Who fills it in</legend>
+    {<fieldset className="flex flex-wrap gap-4"><legend className="mb-1 font-medium text-foreground-800">Which workspaces it goes to (who fills it in)</legend>
       {AUDIENCES.map(([id, label]) => <label key={id} className="flex items-center gap-2"><input type="checkbox" checked={audiences.includes(id)} disabled={busy}
         onChange={(e) => setPicked(e.target.checked ? [...audiences, id] : audiences.filter((a) => a !== id))} data-testid={`fill-in-audience-${id}`} />{label}</label>)}</fieldset>}
     {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}

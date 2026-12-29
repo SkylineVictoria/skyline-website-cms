@@ -5,7 +5,7 @@ import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormBodyTab, FormPub
 import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
-import { knownAudience, publishToWorkspaces } from "@/lib/fillInPublish";
+import { publishToWorkspaces } from "@/lib/fillInPublish";
 import { departmentName } from "@/lib/departments";
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
@@ -178,7 +178,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // FULL-FORM: a fill-in form opens on its Full Form
   const firstTab = useRef(false);
   useEffect(() => { if (!firstTab.current && fillIn) { firstTab.current = true; if (tab === "questions") setTab("body"); } }, [fillIn]); // eslint-disable-line react-hooks/exhaustive-deps
-  const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["preview", "Preview"], ...(knownAudience(item.department) ? [] : [["connections", "Publish & Use"] as [typeof tab, string]])] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
+  const formTabs: Array<[typeof tab, string]> = fillIn ? [["policies", "Policies"], ["preview", "Preview"]] : isForm ? [["policies", "Policies"] as [typeof tab, string], ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const tabs: Array<[typeof tab, string]> = [...(fillIn ? [["body", "Full Form"] as [typeof tab, string]] : []), ...(isForm ? [["questions", "Form Builder"] as [typeof tab, string]] : []), ...(isForm ? [] : [["content", item.kind === "policy" ? "Policy" : "Content"] as [typeof tab, string]]), ...(item.kind === "policy" && published ? [["relies", "Relies on"] as [typeof tab, string]] : []), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" && !isForm ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   // FORM-STEPS (owner 2026-12-29: "make wizard publish doc alike this"): a fill-in form is made in steps, Full Form > Form Builder > Policies > Preview > Publish,
@@ -403,7 +403,14 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
       {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a policy's Relies on is its own step once it has a published version; display only. */}
       {view === "relies" ? <ReliesOn itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} items={items} versions={versions} readOnly={!mineOut} /> : null}
-      {view === "publish" ? <FormPublishStep content={content as TemplateContent} audience={knownAudience(item.department)} department={departmentName(item.department)} onDepartment={(d) => void run(() => studioRel("set_scope", { item: item.id, department: d }), `It now belongs to ${d}.`)} number={published ? nextNumber : "1.0.0.0"} nothingNew={nothingNew} editing={mineOut} onStep={(t) => setTab(t as typeof tab)} /> : null}
+      {view === "publish" ? <div className="space-y-4">
+        <FormPublishStep content={content as TemplateContent} department={departmentName(item.department)} onDepartment={(d) => void run(() => studioRel("set_scope", { item: item.id, department: d }), `Its owning department is now ${d}.`)}
+          // rule-policy: technical form-destinations 2026-12-29 owner (FORM-DESTINATIONS): the Publish step shows versions, readiness and the owning department; display only.
+          current={current ? numberOf(current) : ""} latest={latest ? numberOf(latest) : ""} number={published ? nextNumber : "1.0.0.0"} nothingNew={nothingNew} editing={mineOut} onStep={(t) => setTab(t as typeof tab)} />
+        {/* // rule-policy: technical form-destinations 2026-12-29 owner (FORM-DESTINATIONS): publishing a version and making it available in workspaces are two separate steps; display only. */}
+        <section className="mx-auto max-w-xl space-y-2 rounded-md border border-background-200 p-4" data-testid="form-make-available"><h3 className="font-heading text-sm font-semibold text-foreground-900">Make it available</h3>
+          {current ? <FillInPublish item={item} versions={versions} /> : <p className="text-sm text-foreground-600">Publish it first (Save and publish below). Then pick here which workspaces get it and from when.</p>}</section>
+      </div> : null}
       {view === "body" ? <FormBodyTab item={item} items={items} versions={versions} content={content as TemplateContent} editing={mineOut} onChange={(c) => setDraft(c as unknown as StudioContent)} onOpenTab={(t) => setTab(t as typeof tab)} /> : null}
       {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onChange={setDraft} /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}

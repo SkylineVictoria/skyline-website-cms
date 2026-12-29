@@ -232,13 +232,11 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
   // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): missing wording is written by the AI when the form is opened for editing; display only.
   const autoRan = useRef(false);
   useEffect(() => { if (!editing || autoRan.current || busy || (text.trim() && form.added.some((q) => q.type === "signature"))) return; autoRan.current = true;
-    if (!form.added.length) { generate(); return; }
-    const noSig = !form.added.some((q) => q.type === "signature");
+    // never made whole yet (no wording): the AI writes the full form; made before: only a missing declaration and signature are added
+    if (!text.trim()) { generate(); return; }
     setBusy("body"); setError("");
-    void Promise.all([text.trim() ? Promise.resolve(text) : writeBody(content), noSig ? declaration(content.title ?? item.name) : Promise.resolve("")]).then(([t, decl]) => {
-      const c = noSig ? { ...content, form: withSignature(form, decl) } : content;
-      onChange(withBody(c, t)); setText(t);
-    }, (e: Error) => setError(e.message || "The AI could not write it just now: press Write the full form again with AI.")).finally(() => setBusy(""));
+    void declaration(content.title ?? item.name).then((decl) => onChange({ ...content, form: withSignature(form, decl) }),
+      (e: Error) => setError(e.message || "The AI could not write it just now: press Write the full form again with AI.")).finally(() => setBusy(""));
   }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the form opens for editing
   return <div className="space-y-3 text-sm" data-testid="studio-form-body">
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : null}
@@ -390,14 +388,18 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
 
 /** The last step of a fill-in form: what it is made of, where it goes and the number it gets; Save and publish is below. */
 // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a fill-in form is made step by step, published from its last step; display only.
-export function FormPublishStep({ content, audience, department, onDepartment, number, nothingNew, editing, onStep }: { content: TemplateContent; audience: string; department: string; onDepartment: (d: string) => void; number: string; nothingNew: string; editing: boolean; onStep: (tab: string) => void }) {
+export function FormPublishStep({ content, department, onDepartment, current, latest, number, nothingNew, editing, onStep }: { content: TemplateContent; department: string; onDepartment: (d: string) => void; current: string; latest: string; number: string; nothingNew: string; editing: boolean; onStep: (tab: string) => void }) {
   const added = content.form?.added ?? [], sig = added.some((q) => q.type === "signature"), questions = added.filter((q) => q.type !== "signature").length;
   const policies = (content.blocks ?? []).filter((b) => b.type === "part").length, wording = (content.blocks ?? []).some((b) => b.type === "text" && b.html.trim());
   const rows: Array<[boolean, string, string, string]> = [
     [wording, "Wording", wording ? "Written" : "Not written yet", "body"],
     [questions > 0, "Questions", questions ? `${questions} question${questions === 1 ? "" : "s"}` : "No questions yet", "questions"],
     [sig, "Signature", sig ? "Signed at the end" : "No signature yet", "questions"],
+    // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): the readiness list of the Publish step; display only.
+    [true, "Required", `${added.filter((q) => q.required).length} of ${added.length} must be answered`, "questions"],
+    [true, "Conditions", added.some((q) => q.showIf) ? `${added.filter((q) => q.showIf).length} shown only when another answer fits` : "None (optional)", "questions"],
     [true, "Policies", policies ? `${policies} included` : "None (optional)", "policies"],
+    [Boolean(content.letterhead), "Letterhead", content.letterhead ? "The letterhead in use" : "Prints without a letterhead", "preview"],
   ];
   const ready = wording && questions > 0 && sig;
   return <div className="mx-auto max-w-xl space-y-3 text-sm" data-testid="form-publish-step">
@@ -406,11 +408,11 @@ export function FormPublishStep({ content, audience, department, onDepartment, n
       <span className="w-24 font-medium text-foreground-900">{label}</span><span className="flex-1 text-foreground-700">{says}</span>
       <button type="button" className="text-xs text-primary-700 underline" onClick={() => onStep(step)}>Change</button></li>)}</ul>
     <div className="rounded-md border border-background-200 bg-background-50 px-4 py-3 text-foreground-800">
-      {/* // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a form goes to the workspace of its department's people; the department can be changed here; display only. */}
-      <p>Goes to: <strong>{audience ? `the ${audience} workspace` : "who you choose after publishing"}</strong>
-        <label className="ml-2 text-xs text-foreground-600">Department <select className="ml-1 rounded border border-background-300 px-1 py-0.5 text-xs" value={DEPARTMENTS.includes(department) ? department : ""} onChange={(e) => e.target.value && onDepartment(e.target.value)} data-testid="form-publish-department">
-          {DEPARTMENTS.includes(department) ? null : <option value="">Pick one</option>}{DEPARTMENTS.map((d) => <option key={d} value={d}>{d} ({audienceOfDepartment(d) === "management" ? "staff" : audienceOfDepartment(d)})</option>)}</select></label></p>
-      <p>Version: <strong className="font-mono">{number || "worked out when you publish"}</strong></p></div>
+      {/* // rule-policy: technical form-destinations 2026-12-29 owner (FORM-DESTINATIONS): the owning department files the form; it does not decide who gets it; display only. */}
+      <p><label className="text-foreground-800">Owning department <select className="ml-1 rounded border border-background-300 px-1 py-0.5 text-sm" value={DEPARTMENTS.includes(department) ? department : ""} onChange={(e) => e.target.value && onDepartment(e.target.value)} data-testid="form-publish-department">
+          {DEPARTMENTS.includes(department) ? null : <option value="">Pick one</option>}{DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}</select></label></p>
+      <p>In use: <strong className="font-mono">{current || "not published yet"}</strong>{latest && latest !== current ? <> · Latest draft: <strong className="font-mono">{latest}</strong></> : null}</p>
+      <p>Publishing makes it: <strong className="font-mono">{number || "worked out when you publish"}</strong></p></div>
     {nothingNew ? <p className="text-foreground-600">{nothingNew}.</p>
       : !editing ? <p className="text-foreground-600">Press Edit to change it and publish it.</p>
       : ready ? <p className="font-medium text-green-800">Ready: press Save and publish below.</p>

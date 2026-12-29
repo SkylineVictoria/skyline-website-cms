@@ -759,7 +759,7 @@ select pg_temp.be(3); select is(public.my_forms(), '[]'::jsonb, 'CLOSE: a closed
 select pg_temp.be(1); select is(pg_temp.sf('responses') ->> 'total', '3', 'CLOSE: its answers stay');
 select pg_temp.be(2); select throws_ok($$select pg_temp.sf('responses')$$, '42501', 'Only an Admin can use Document Studio.', 'ACCESS: only an Admin reads the answers');
 reset role;
-select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid, uuid)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 -- STUDIO-MARKUP (owner 2026-12-28): wording with scripts, frames, forms, event handlers or linked pictures is refused on every way in
 select pg_temp.be(1);
 select is((select string_agg(k, ',' order by k) from unnest(array['policy', 'clause', 'declaration', 'header', 'footer', 'body', 'signature_block', 'form_component', 'email_component']) k
@@ -847,7 +847,79 @@ reset role; select pg_temp.be(1);
 select ok((select user_id is null and person = '' and audience = 'staff' from public.studio_form_responses where item_id = (select id from zz where k = 'UH')), 'ANON: the answer names nobody');
 select ok((select r #>> '{rows,0,person}' = '' and r ->> 'total' = '1' and not (r::text like '%5d000000-0000-0000-0000-000000000004%') from (select pg_temp.sg('UH', 'responses') r) x), 'ANON: nor does what the Admin reads');
 select throws_ok($$select pg_temp.sg('UH', 'publish', '{"audiences":["staff"]}')$$, '23514', 'Answers are already in: whether they are anonymous cannot change now.', 'ANON: the choice does not change once answers are in');
-select ok(not has_table_privilege(r, 'public.studio_form_answered', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid)', 'execute') and (r = 'authenticated') = has_function_privilege(r, 'public.studio_form_upload_ok(text)', 'execute'), 'ACCESS: who answered is closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+select ok(not has_table_privilege(r, 'public.studio_form_answered', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid, uuid)', 'execute') and (r = 'authenticated') = has_function_privilege(r, 'public.studio_form_upload_ok(text)', 'execute'), 'ACCESS: who answered is closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+
+-- FORM-REQUESTS: a form sends a request into an existing workflow; repeat sends, retries, references, status, drafts, opening times
+select pg_temp.be(1);
+create function pg_temp.act(p_action text, p_drop text default '') returns jsonb language sql as $f$
+  select pg_temp.uf((select jsonb_agg(q || '{"step":"questions","by":"student"}' order by n) from jsonb_array_elements(public.studio_form_actions()) a, jsonb_array_elements(a -> 'questions') with ordinality x(q, n)
+    where a ->> 'key' = p_action and q ->> 'key' <> p_drop)) || jsonb_build_object('action', p_action) $f$;
+create function pg_temp.lv(p_key text) returns uuid language sql as $f$ select version_id from public.studio_form_live where item_id = (select id from zz where k = p_key) $f$;
+create function pg_temp.sendk(p_key text, p jsonb, p_send uuid default null) returns jsonb language sql as $f$ select public.my_form_submit((select id from zz where k = p_key), p, '{}'::jsonb, pg_temp.lv(p_key), p_send) $f$;
+create function pg_temp.day(n int) returns text language sql as $f$ select ((now() at time zone 'Australia/Melbourne')::date + n)::text $f$;
+select is(jsonb_array_length(public.studio_form_actions()), 3, 'ACTIONS: leave, letter and deferral requests can be sent from a form');
+select pg_temp.pub('UL', 'form_template', pg_temp.act('leave_request'));
+select pg_temp.pub('ULbad', 'form_template', pg_temp.act('leave_request', 'x_leave_to'));
+select throws_like($$select pg_temp.sg('ULbad', 'publish', '{"audiences":["student"]}')$$, '%needs the question "Last day of leave"%', 'ACTIONS: a form without a question its request needs is not published');
+select throws_ok($$select pg_temp.sg('UL', 'publish', '{"audiences":["student","staff"]}')$$, '23514', 'This form sends a student request: publish it to students only.', 'ACTIONS: a student request goes to students only');
+select throws_ok($$select pg_temp.sg('UL', 'publish', '{"audiences":["student"],"allow_changes":true}')$$, '23514', 'A form that sends a request names who sent it and keeps the answer as sent.', 'ACTIONS: its answer is kept as sent');
+select throws_ok($$select pg_temp.sg('UL', 'publish', '{"audiences":["student"],"repeatable":true,"anonymous":true}')$$, '23514', null, 'REPEAT: not anonymous');
+select pg_temp.sg('UL', 'publish', '{"audiences":["student"],"repeatable":true}');
+select pg_temp.be(3);
+select ok(public.my_forms() @> jsonb_build_array(jsonb_build_object('item', (select id from zz where k = 'UL'), 'repeatable', true, 'sends', 'Leave of absence request')), 'ACTIONS: the student is told what sending it does');
+create temp table sent1 as select pg_temp.sendk('UL', jsonb_build_object('x_leave_from', pg_temp.day(10), 'x_leave_to', pg_temp.day(11), 'x_leave_reason', 'Sick'), '5e5e0000-0000-0000-0000-000000000001') r;
+select ok((select r ->> 'sent' = 'true' and r ->> 'reference' ~ '^F\d\d-\d{6}$' from sent1), 'REFERENCE: a sent form gets its reference');
+select is(pg_temp.sendk('UL', jsonb_build_object('x_leave_from', pg_temp.day(10), 'x_leave_to', pg_temp.day(11), 'x_leave_reason', 'Sick'), '5e5e0000-0000-0000-0000-000000000001') - 'sent', jsonb_build_object('again', true, 'reference', (select r ->> 'reference' from sent1)), 'RETRY: the same send again is answered once, with the same reference');
+select is(pg_temp.sendk('UL', jsonb_build_object('x_leave_from', pg_temp.day(20), 'x_leave_to', pg_temp.day(21), 'x_leave_reason', 'Travel'), '5e5e0000-0000-0000-0000-000000000002') ->> 'sent', 'true', 'REPEAT: a second, different request is taken');
+select throws_ok($$select pg_temp.sendk('UL', jsonb_build_object('x_leave_from', pg_temp.day(21), 'x_leave_to', pg_temp.day(22), 'x_leave_reason', 'Travel'), '5e5e0000-0000-0000-0000-000000000003')$$, '23505', 'You already asked for leave on some of these days.', 'WORKFLOW: the leave workflow''s own rule refuses it, in its own words');
+select throws_ok($$select pg_temp.sendk('UL', jsonb_build_object('x_leave_from', pg_temp.day(30), 'x_leave_to', pg_temp.day(31), 'x_leave_reason', 'Other'))$$, '22023', 'Say what the reason is.', 'WORKFLOW: and its other checks');
+reset role;
+select ok((select count(*) = 2 and count(distinct record ->> 'id') = 2 and bool_and(action = 'leave_request' and record ->> 'kind' = 'leave') from public.studio_form_responses where item_id = (select id from zz where k = 'UL')), 'WORKFLOW: two answers, each pointing to its own leave request; a refused one keeps nothing');
+select is((select count(*) from public.student_absence_requests a where a.student_id = '5f200000-0000-0000-0000-0000000000b3'), 2::bigint, 'WORKFLOW: the leave register holds exactly the two requests, once each');
+select ok((select bool_and(exists (select 1 from public.student_absence_requests a where a.id::text = r.record ->> 'id' and a.status = 'pending')) from public.studio_form_responses r where item_id = (select id from zz where k = 'UL')), 'WORKFLOW: they are the workflow''s own records, waiting for approval there');
+update public.student_absence_requests set status = 'approved', decided_at = now(), decision_note = 'ZZ ok' where id::text = (select record ->> 'id' from public.studio_form_responses where reference = (select r ->> 'reference' from sent1));
+select pg_temp.be(3);
+select ok((select q #>> '{state,label}' = 'Approved' and q #>> '{state,outcome}' = 'ZZ ok' and q ->> 'sends' = 'Leave of absence request' from jsonb_array_elements(public.my_requests()) q where q ->> 'reference' = (select r ->> 'reference' from sent1)), 'STATUS: the person sees the status of the workflow''s record, not a copy');
+select is((select count(*) from jsonb_array_elements(public.my_requests()) q where q #>> '{state,label}' = 'Waiting for approval' and q ->> 'title' = 'ZZ survey'), 1::bigint, 'STATUS: and the other still waits');
+select pg_temp.be(1);
+select throws_ok($$select pg_temp.sg('UL', 'process', jsonb_build_object('response', (select id from public.studio_form_responses where reference = (select r ->> 'reference' from sent1)), 'status', 'completed'))$$, '23514', 'This request is handled by its own workflow: its status comes from there.', 'STATUS: a request is not processed twice, here and there');
+-- a workflow that refuses: nothing is kept
+select pg_temp.pub('UM', 'form_template', pg_temp.act('letter_request'));
+select pg_temp.sg('UM', 'publish', '{"audiences":["student"],"repeatable":true}');
+select pg_temp.pub('UD', 'form_template', pg_temp.act('deferral_request'));
+select pg_temp.sg('UD', 'publish', '{"audiences":["student"]}');
+select pg_temp.be(3);
+select throws_ok($$select pg_temp.sendk('UM', '{"x_letter_type":"Attendance letter"}')$$, '23514', 'You need a Qualification with SLIT first.', 'WORKFLOW: the letter workflow decides who may ask');
+select throws_ok($$select pg_temp.sendk('UD', jsonb_build_object('x_defer_from', pg_temp.day(10), 'x_defer_resume', pg_temp.day(100), 'x_defer_reason', 'Student request'))$$, '23514', 'You need a Qualification with SLIT to ask for a deferral.', 'WORKFLOW: a deferral needs a Qualification');
+reset role; select pg_temp.be(1);
+select is((select count(*) from public.studio_form_responses where item_id in (select id from zz where k in ('UM', 'UD'))) + (select count(*) from public.studio_form_answered where item_id in (select id from zz where k in ('UM', 'UD'))), 0::bigint, 'WORKFLOW: a refused request leaves no answer behind');
+-- an answer that sends no request is processed here
+select throws_ok($$select pg_temp.sg('UG', 'process', jsonb_build_object('response', (select id from public.studio_form_responses where item_id = (select id from zz where k = 'UG')), 'status', 'declined'))$$, '23514', 'Say why it is declined: the person sees it.', 'PROCESS: declining needs its reason');
+select is(pg_temp.sg('UG', 'process', jsonb_build_object('response', (select id from public.studio_form_responses where item_id = (select id from zz where k = 'UG')), 'status', 'declined', 'outcome', 'ZZ too late')) ->> 'status', 'declined', 'PROCESS: an Admin sets where it stands');
+select ok((select r #>> '{rows,0,state,label}' = 'Declined' and r #>> '{rows,0,state,outcome}' = 'ZZ too late' from (select pg_temp.sg('UG', 'responses') r) x), 'PROCESS: and reads it back');
+-- drafts
+select pg_temp.be(4);
+select throws_ok($$select public.my_form_draft_save((select id from zz where k = 'UG'), pg_temp.lv('UH'), '{"x_zz_ok":"Yes"}')$$, '40001', null, 'DRAFT: a draft is for the version that was opened');
+select is(public.my_form_draft_save((select id from zz where k = 'UG'), pg_temp.lv('UG'), '{"x_zz_ok":"Yes","x_other":"x","x_zz_sign":7}') ->> 'saved', 'true', 'DRAFT: a started form is saved');
+select is((select f #> '{draft,answers}' from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UG')), '{"x_zz_ok":"Yes"}'::jsonb, 'DRAFT: and comes back, with only answers to its questions');
+select pg_temp.be(1);
+select pg_temp.next('UG', pg_temp.uf(pg_temp.ug() || jsonb_build_array(jsonb_build_object('key', 'x_zz_extra', 'label', 'ZZ extra', 'type', 'text', 'required', false, 'step', 'questions', 'by', 'student'))));
+select pg_temp.sg('UG', 'publish', '{"audiences":["student","staff","agent"],"allow_changes":true}');
+select pg_temp.be(4);
+select is((select f #>> '{draft,earlier_version}' from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UG')), 'true', 'DRAFT: one started on an earlier version says so');
+select is(pg_temp.sendk('UG', '{"x_zz_ok":"Yes"}') ->> 'sent', 'true', 'DRAFT: sending the form');
+reset role;
+select is((select count(*) from public.studio_form_drafts), 0::bigint, 'DRAFT: ends the draft');
+-- opening and closing times
+select pg_temp.be(1);
+select throws_ok($$select pg_temp.sg('UH', 'publish', jsonb_build_object('audiences', '["staff","agent"]'::jsonb, 'anonymous', true, 'opens_at', now() + interval '2 days', 'closes_at', now() + interval '1 day'))$$, '23514', 'The form closes after it opens.', 'WINDOW: it closes after it opens');
+select pg_temp.sg('UH', 'publish', jsonb_build_object('audiences', '["staff","agent"]'::jsonb, 'anonymous', true, 'opens_at', now() + interval '1 day'));
+select pg_temp.be(5);
+select is((select count(*) from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UH')), 0::bigint, 'WINDOW: a form that has not opened yet is shown to nobody');
+select throws_ok($$select pg_temp.sendh('{"x_zz_ok":"Yes"}')$$, '42501', 'This form is not open for you.', 'WINDOW: and takes no answer');
+reset role;
+select ok(not has_table_privilege(r, 'public.studio_form_drafts', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_requests()', 'execute') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_draft_save(uuid, uuid, jsonb, jsonb)', 'execute')
+  and not has_function_privilege(r, 'skyline_private.form_action_run(text, jsonb)', 'execute'), 'ACCESS: drafts and the request runner are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 
 select * from finish();
 rollback;

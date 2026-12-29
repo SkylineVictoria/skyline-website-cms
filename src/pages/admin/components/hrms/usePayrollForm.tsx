@@ -109,8 +109,10 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
       show(next); setAsked(false);
       const lost = typing ? " The tax file number is not kept: type it again then." : "", stop = notNow(next.xero), left = (person?.missingFields ?? []).filter((m) => !(typing && m.field === "tfn"));
       const only = !next.active || next.contractor || !next.inXero ? "Saved." : !next.xero.connected ? `Saved in Skyline. Xero is not connected.${lost}` : stop ? `Saved in Skyline. Not in Xero yet: ${stop}${lost}` : now && !pick.length ? "Saved." : !now && left.length ? `Saved in Skyline. Not in Xero yet. Still needed: ${neededText(left.map((m) => m.label))}.${lost}`
-        : !now && person?.candidates.length ? `Saved in Skyline. They may be in Xero already: check the match.${lost}` : next.xero.isDemo && !ok && !person?.demoOk ? `Saved in Skyline only. Tick the Demo Company box to send it to Xero.${lost}` : "";
+        : !now && person?.candidates.length ? `Saved in Skyline. They may be in Xero already: check the match.${lost}` : "";
       if (only) { finish(only); return; }
+      // the form stays open at the box: a short message was missed, and the person was taken to be in Xero
+      if (next.xero.isDemo && !ok && !person?.demoOk) { setFailed(`Tick the Demo Company box at the end of this form, then press Retry.${lost}`); setProblems({ demo: "Saved in Skyline. Not in Xero yet. Tick this box, then press Retry." }); return; }
       try {
         if (now) { await xeroCall({ action: "update", profileId, fields: pick, seen: Object.fromEntries(pick.map((f) => [f, seen[f] ?? ""])), confirmDemo: ok, ...(typing ? { taxFileNumber: tfn } : {}) }); finish("Saved here and in Xero."); return; }
         const [one] = (await xeroCall<{ results: XeroAddResult[] }>({ action: "add", profileIds: [profileId], confirmDemo: ok, ...(typing ? { taxFileNumber: tfn } : {}) })).results;
@@ -124,7 +126,7 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
   const use = async (id: string) => { if (!profileId) return; setBusy("Matching"); setError(""); try { await xeroMap(profileId, id); setFound(null); setFailed(""); try { await xeroCall({ action: "details", profileIds: [profileId] }); } catch { /* read again when the form opens */ } const next = await getPayroll(profileId); setD(next); setX(next.xero); setForm((f) => (dirty && f ? f : formOf(next))); } catch (e) { setError(messageOf(e)); } finally { setBusy(""); } };
 
   /** What went wrong is brought into view: the message, or the first field that needs another answer. */
-  useEffect(() => { if (!tries) return; const at = top.current?.querySelector(failed || error ? '[data-testid="payroll-failed"], [data-testid="payroll-error"]' : warning ? '[data-testid="payroll-warning"]' : Object.values(problems).some(Boolean) ? '[role="alert"]' : "none"); at?.scrollIntoView({ block: "center" });
+  useEffect(() => { if (!tries) return; const at = top.current?.querySelector(problems.demo ? '[data-testid="xero-demo"]' : failed || error ? '[data-testid="payroll-failed"], [data-testid="payroll-error"]' : warning ? '[data-testid="payroll-warning"]' : Object.values(problems).some(Boolean) ? '[role="alert"]' : "none"); at?.scrollIntoView({ block: "center" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once after each Save, never while somebody types
   }, [tries]);
 

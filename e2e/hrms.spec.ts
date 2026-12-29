@@ -54,7 +54,9 @@ test.beforeAll(async () => {
   manager = await staffAt(adminClient, "hrms-mgr", "active");
   employee = await staffAt(adminClient, "hrms-emp", "active");
   monthlyEmployee = await staffAt(adminClient, "hrms-monthly", "active");
-  const fortnightly = await rpc(adminClient, "hr_admin_schedule_save", { p_id: null, p_schedule: { name: FORTNIGHTLY, frequency: "fortnightly", anchorDate: "2026-01-05", payDateOffsetDays: 3 } });
+  // the running fortnight needs a day behind today for a shift and free weekdays ahead for leave and a holiday: near either end the other week starts it
+  const dayOfFortnight = Number(sql("select (hr.local_date(now()) - date '2026-01-05') % 14")), anchorDate = dayOfFortnight < 2 || dayOfFortnight > 8 ? "2026-01-12" : "2026-01-05";
+  const fortnightly = await rpc(adminClient, "hr_admin_schedule_save", { p_id: null, p_schedule: { name: FORTNIGHTLY, frequency: "fortnightly", anchorDate, payDateOffsetDays: 3 } });
   const monthly = await rpc(adminClient, "hr_admin_schedule_save", { p_id: null, p_schedule: { name: MONTHLY, frequency: "monthly", anchorDate: "2026-01-01", payDateOffsetDays: 0 } });
   fortnightlyId = fortnightly.id as string; monthlyId = monthly.id as string;
   // The manager runs the team; everyone joined at the start of the year so holidays and service count.
@@ -169,7 +171,7 @@ test("an active employee sees the new My HR sections and punches in and out with
 test("a leave request goes to the manager, who approves it from Leave approvals; the leave then shows on the employee's timesheet", async ({ page }) => {
   // Next Monday that is still inside the current fortnight (the period runs Monday to Sunday from 2026-01-05).
   const periodEnd = sql(`select end_date from hr.pay_periods where id = '${currentPeriodId}'`);
-  const leaveDay = sql(`select min(d)::date::text from generate_series(hr.local_date(now()) + 1, date '${periodEnd}', interval '1 day') d where extract(isodow from d) between 1 and 5 and not hr.is_public_holiday(d::date)`);
+  const leaveDay = sql(`select min(d)::date::text from generate_series(hr.local_date(now()) + 1, date '${periodEnd}', interval '1 day') d where extract(isodow from d) between 1 and 5 and not hr.is_public_holiday(d::date) and not hr.is_public_holiday(d::date - 14)`); // moveToEndedPeriod moves it back a fortnight
   expect(leaveDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await openMyHr(page, employee.email, "/staff/leave");
   await expect(page.getByTestId("my-leave-balance-annual")).toContainText("38.00 h");
@@ -199,7 +201,7 @@ test("a leave request goes to the manager, who approves it from Leave approvals;
 
 test("a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted", async ({ page }) => {
   const periodEnd = sql(`select end_date from hr.pay_periods where id = '${currentPeriodId}'`);
-  const holiday = sql(`select max(d)::date::text from generate_series(hr.local_date(now()) + 1, date '${periodEnd}', interval '1 day') d where extract(isodow from d) between 1 and 5 and not exists (select 1 from hr.public_holidays h where h.holiday_date = d::date and h.name not like 'E2E Review Day %')
+  const holiday = sql(`select max(d)::date::text from generate_series(hr.local_date(now()) + 1, date '${periodEnd}', interval '1 day') d where extract(isodow from d) between 1 and 5 and not exists (select 1 from hr.public_holidays h where h.holiday_date in (d::date, d::date - 14) and h.name not like 'E2E Review Day %')
     and not exists (select 1 from hr.leave_requests r where r.profile_id = '${employee.id}' and r.status = 'approved' and d::date between r.start_date and r.end_date)`);
   expect(holiday).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   sql(`delete from hr.public_holidays where name like 'E2E Review Day %'`); // rows left by an earlier run of this suite on the same lab
@@ -368,7 +370,7 @@ for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone
       update hr.staff_profiles set auth_user_id = null where auth_user_id = '${admin.id}' and first_name = 'Own' and id <> '${ids.Own}';
       update hr.staff_profiles set auth_user_id = '${admin.id}' where id = '${ids.Own}';
       ${["Ann", "Ben", "Cat", "Sal", "Lou", "Own"].map((n) => `insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week) values ('${ids[n]}', '${sid}', '${n === "Sal" ? "salary" : "hourly"}', 40, 40); update hr.employment set joining_date = '2026-01-05' where profile_id = '${ids[n]}' and '${n}' <> 'Ann';
-        insert into hr.time_events(profile_id, kind, at, source, recorded_by) select '${ids[n]}', k.kind, (date '${start}' + d + k.t::time) at time zone 'Australia/Melbourne', 'web', '${ids[n]}' from unnest(array[${work.filter((d) => n !== "Sal" || ![10, 11].includes(d)).join(",")}]) d, (values ('punch_in', '08:00'), ('punch_out', '16:00')) k(kind, t) where not ('${n}' = 'Lou' and d = ${work[3]} and k.kind = 'punch_out') order by d, k.t;`).join("\n")}
+        insert into hr.time_events(profile_id, kind, at, source, recorded_by) select '${ids[n]}', k.kind, (date '${start}' + d + k.t::time) at time zone 'Australia/Melbourne', 'web', '${ids[n]}' from unnest(array[${n === "Sal" ? "" : work.join(",")}]::int[]) d, (values ('punch_in', '08:00'), ('punch_out', '16:00')) k(kind, t) where not ('${n}' = 'Lou' and d = ${work[3]} and k.kind = 'punch_out') order by d, k.t;`).join("\n")}
       insert into hr.timesheet_approvals(period_id, profile_id, status, decided_by) values ('${pid}', '${ids.Ann}', 'approved', '${admin.id}');
       insert into hr.leave_requests(profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, status, created_by) select '${ids.Sal}', id, date '${start}' + 10, date '${start}' + 11, 'hours', 16, 16, 'approved', '${admin.id}' from hr.leave_types where code = 'annual';
       ${bankAndTax(ids.Cat)}
@@ -545,7 +547,8 @@ for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone
     await expect(page.getByTestId("payroll-ready")).toContainText("Ready to be paid"); await expect(page.getByTestId("payroll-ready")).toContainText("Super is missing. The law requires it"); await expect(page.getByTestId("payroll-differs")).toContainText("Skyline Hourly $60.00, Xero Hourly $50.00"); await fits("the payroll card"); await shot("card");
     // one line says what Save changes in Xero; without the Demo Company tick it is saved here only
     await open(); await expect(plan).toHaveText("Pay $50.00 to $60.00"); await page.getByTestId("payroll-rate").fill("65"); await page.getByTestId("payroll-bank-change").click(); await page.getByTestId("payroll-bsb").fill("062-000"); await page.getByTestId("payroll-accountNumber").fill("55667788"); await expect(plan).toHaveText("Pay $50.00 to $65.00, bank account");
-    await fits("the form"); await shot("form"); await save.click(); await expect(form).toHaveCount(0); await expect(page.getByTestId("payroll-saved")).toContainText("Saved in Skyline only"); expect(sent()).toHaveLength(0); expect(sql(`select trim_scale(rate) from hr.employee_pay where profile_id = '${id}'`)).toBe("65");
+    await fits("the form"); await shot("form"); await save.click(); await expect(page.getByTestId("payroll-error-demo")).toContainText("Not in Xero yet. Tick this box, then press Retry."); await expect(page.getByTestId("xero-demo-tick")).toBeInViewport(); await expect(page.getByTestId("payroll-failed")).toContainText("Saved in Skyline. Not in Xero yet."); await expect(save).toHaveText("Retry"); await fits("the missed tick"); await shot("no-tick"); expect(sent()).toHaveLength(0); expect(sql(`select trim_scale(rate) from hr.employee_pay where profile_id = '${id}'`)).toBe("65");
+    await page.getByTestId("payroll-cancel").click(); await expect(form).toHaveCount(0);
     // refused: saved here, the reason, and one Retry
     world.refuse = "Xero did not accept the change."; await open(); await tick(); await save.click(); await expect(page.getByTestId("payroll-failed")).toContainText("Saved in Skyline. Not in Xero yet. Xero did not accept the change."); await expect(save).toHaveText("Retry"); await shot("refused");
     await page.getByTestId("payroll-cancel").click(); await expect(form).toHaveCount(0); await expect(page.getByTestId("payroll-card-pending")).toContainText("Not in Xero yet. Xero did not accept the change."); await page.goto(`/admin/staff/employees/${id}`); await expect(page.getByTestId("payroll-note")).toContainText("Xero did not accept the change."); world.refuse = "";

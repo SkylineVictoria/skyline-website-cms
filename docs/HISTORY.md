@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 PAYROLL-LIVE-TEST 3: salary and overtime (live: migration 20261229150000)
+Owner task "LAST TEST ... salary and overtime", under the PAYROLL-LIVE-TEST approval. rules-register: PAYROLL-LIVE-TEST
+- Somebody on a salary without punches was "80 h missing" and stopped the whole pay period for everybody. Missing hours of a salary no longer stop anybody once the period has ended. A missing punch-out, an open break or no pay rate still needs a look. Approve hours says "Paid by salary".
+- Their annual, personal and long service leave built up on the hours punched, so nothing without punches. It now builds up on their normal hours, less unpaid time off and the days before the start date. Leave already built up is not changed.
+- Two hours of overtime worked on a Wednesday were put on the last Friday. Overtime goes on the days that were longer than normal; the totals and the pay are the same (checked on every ended period on hosted).
+- Payroll form: without the Demo Company tick it saved in Skyline, showed a short message and closed, so the person was taken to be in Xero. It now stays open at the box and says so; Retry sends it.
+- "Estimate before tax" says that overtime is at the normal rate there, and that Xero uses its overtime rate.
+- Rules: fixedRules.ts 3 new. No business rule changed. AVETMISS: no reportable data touched. No Edge Function changed.
+- Tests: xero_exchange.sql 10 new cases (410; 5 of them fail on the functions as they were); hrms.spec.ts: a salary without punches in "Payroll page", the missed tick in "Payroll form", desktop and phone (15 of 15 pass); its hours tests no longer fail near the end of a fortnight. Fresh lab (1390 versions), 34 SQL suites: 33 pass in full, phase2_authorization_red has its one known case.
+
 ## 2026-12-29 POLICY-READY: every catalogue policy has its wording prepared, so Create policy is instant (frontend only)
 Owner: "finish all policy so when user create it's already there and don't take long time to get created".
 - All 85 policies of the catalogue (departments A to I) have prepared wording in the app (src/data/policyDrafts, loaded only when a policy is created): purpose, scope, definitions, numbered rules, procedure with who and by when, responsibilities, laws and standards, related policies and forms, records. About 40,000 words.

@@ -85,6 +85,7 @@ export default function TimesheetDrawer({ row, period, timezone, punches, punche
       <div><HoursBar wide reached={Number(row.reachedHours)} expected={Number(row.expectedHours)} />
         {why.length ? <p className="mt-2 text-sm text-foreground-800" data-testid="timesheet-warnings">{why.join(", ").replace(/^./, (c) => c.toUpperCase())}.{row.problems.includes("changed") ? " The attendance or leave changed after it was approved, so check it again." : ""}</p>
           : state === "running" ? <p className="mt-2 text-sm text-foreground-700">Nothing is wrong so far. The hours can be approved when they are all in.</p> : null}
+        {row.payBasis === "salary" ? <p className="mt-1 text-xs text-foreground-600" data-testid="hours-salary">Paid by salary. The pay is the same without punches.</p> : null}
         {canDecide ? <p className="mt-1 text-xs text-foreground-600">Approving confirms the hours. It does not pay anyone.</p> : null}</div>
       {!rejecting && (asks.length || explain) ? <section data-testid="hours-problems"><h3 className={HEAD}>What happened?</h3><ol className="mt-1 divide-y divide-background-200">
         {asks.map((p) => <li key={p.date} className="py-4" data-testid={`problem-${p.date}`}><p className="text-sm font-semibold text-foreground-950">{fmtDate(p.date, { weekday: "long", day: "numeric", month: "long" })}</p><p className="mb-3 text-sm text-foreground-700">{dayProblem(p)}</p>
@@ -98,7 +99,7 @@ export default function TimesheetDrawer({ row, period, timezone, punches, punche
         <Figure label="Public holidays" value={hoursLabel(row.holidayHours)} hint={Number(row.unpaidHolidayHours) ? `+${hoursLabel(row.unpaidHolidayHours)} unpaid` : undefined} testId="figure-holidays" />
         <Figure label="Ordinary hours" value={hoursLabel(ordinaryPaid(row))} testId="figure-ordinary" /><Figure label="Overtime" value={hoursLabel(row.overtimeHours)} testId="figure-overtime" />
         <Figure label="Normal hours" value={hoursLabel(row.ordinaryHours)} testId="figure-normal" />
-        <Figure label="Estimate before tax" value={row.estimatedGross === null ? "–" : money(row.estimatedGross)} hint={row.hasPaySetup ? undefined : "No pay setup"} />
+        <Figure label="Estimate before tax" value={row.estimatedGross === null ? "–" : money(row.estimatedGross)} hint={!row.hasPaySetup ? "No pay setup" : row.payBasis === "hourly" && Number(row.overtimeHours) > 0 ? "Overtime at the normal rate here. Xero uses its overtime rate." : undefined} testId="figure-estimate" />
         {row.managerName ? <Figure label="Reports to" value={showName(row.managerName)} /> : null}
       </dl></section>
       <section>

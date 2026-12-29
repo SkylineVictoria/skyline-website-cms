@@ -175,7 +175,6 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
   const form = content.form ?? EMPTY_FORM;
   const audience = audienceOfDepartment(item.department) || "staff";
   const [text, setText] = useState(() => bodyText(html));
-  const [wording, setWording] = useState(false);
   const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -238,9 +237,14 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       : !form.added.length && !text.trim() ? <p className="rounded-md border border-dashed border-background-300 p-6 text-center text-foreground-600">{editing ? "Press Write the full form with AI to get the whole form, then adjust it in Form Builder." : "Press Edit, then Write the full form with AI."}</p>
       : <article className="space-y-3 rounded-md border border-background-200 bg-white p-5" data-testid="full-form">
         <h2 className="font-heading text-lg font-semibold">{content.title ?? item.name}</h2>
-        {wording && editing ? <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={14} value={text} title="Start a line with ## for a heading, - for a list item" onChange={(e) => keep(e.target.value)} data-testid="form-body-text" />
+        {/* FORM-STEPS (owner 2026-12-29: "full form need to be changed"): the wording is changed where it is read, as it prints; no wording yet = one AI button, never an empty box */}
+        {/* // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): the wording is edited in place or written by the AI; display only. */}
+        {editing && text.trim() ? <div key={text} className={`${WORDING} rounded-md p-2 outline-none ring-1 ring-transparent hover:ring-background-300 focus:ring-primary-400`} contentEditable title="Click to change the wording" data-testid="form-body-text"
+            onBlur={(e) => { const t = bodyText(e.currentTarget.innerHTML); if (t !== text) keep(t); }} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(bodyHtml(text)) }} />
+          : editing ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-background-300 p-4 text-foreground-600" data-testid="form-body-empty"><span>No wording yet: an introduction, what to have ready, the privacy notice and what happens next.</span>
+            <Button size="sm" icon="ri-magic-line" disabled={!!busy} onClick={generate} data-testid="form-body-write">Write the full form with AI</Button></div>
           : text.trim() ? <div className={WORDING} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(bodyHtml(text)) }} /> : null}
-        {editing ? <button type="button" className="text-xs text-primary-700 underline" onClick={() => setWording((w) => !w)} data-testid="form-body-edit">{wording ? "Done" : "Change the wording"}</button> : null}
+        {editing && text.trim() ? <p className="text-xs text-foreground-500">Click the wording to change it.</p> : null}
         {form.added.length ? <div className="border-t border-background-200 pt-3"><FieldsLook fields={form.added} />
           {onOpenTab ? <button type="button" className="text-xs text-primary-700 underline" onClick={() => onOpenTab("questions")}>Change the questions in Form Builder</button> : null}</div> : null}
         {policies(content).length ? <p className="border-t border-background-200 pt-3 text-foreground-700">Includes: {policies(content).join(", ")} (printed in full in Preview).</p> : null}

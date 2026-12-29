@@ -6,7 +6,7 @@ import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
 import HowTo from "@/components/ui/HowTo";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import StudioContentEditor, { HeaderLook, LetterheadPreview, Picture } from "./StudioContent";
 import { forPreview } from "@/lib/studioDesign";
@@ -148,10 +148,11 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   }, "Published. It is now the version in use.");
   // ROW-EDIT (owner 2026-12-28: "Edit should go with each item"): the row's Edit opens the drawer already editing
   // rule-policy: technical row-edit 2026-12-28 owner (ROW-EDIT): Edit on each row starts the same edit the drawer's Edit button starts; the server still checks it.
-  const [autoEdited, setAutoEdited] = useState(false);
+  // a ref, not state: the edit starts once even when the effect runs twice
+  const autoEdited = useRef(false);
   useEffect(() => {
-    if (!startEditing || autoEdited) return;
-    setAutoEdited(true);
+    if (!startEditing || autoEdited.current) return;
+    autoEdited.current = true;
     // rule-policy: technical row-edit 2026-12-28 owner (ROW-EDIT): New opens the guide and Edit sits on each row; display and steps the server enforces, no configurable value.
     if (item.status === "active" && !oneInUse && !item.checked_out_by && !waiting) void checkout();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when opened from a row's Edit
@@ -206,7 +207,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         {/* STUDIO-RELATIONS: the default of its kind is what Document Studio fills in by itself */}
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): defaults (only an active published component; the most specific level wins), as the server enforces; no configurable value. */}
         {item.is_default ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-xs font-semibold text-white" data-testid="studio-default-badge"><i className="ri-star-fill mr-1" aria-hidden="true" />Default {KIND_LABEL[item.kind].one.toLowerCase()}</span> : null}
-        {item.status === "active" && !waiting && !(oneInUse && item.is_default) && item.kind !== "policy" ? (item.is_default
+        {item.status === "active" && !waiting && !(oneInUse && item.is_default) && item.kind !== "policy" && item.kind !== "form_template" ? (item.is_default
           // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
           ? <button type="button" className="text-xs text-primary-700 underline disabled:text-foreground-400" disabled={busy} title="Documents that use the default then keep what they have until another default is set" onClick={() => void run(() => unsetDefault(item.kind), "It is no longer the default.")} data-testid="studio-unset-default">Stop being the default</button>
           // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.

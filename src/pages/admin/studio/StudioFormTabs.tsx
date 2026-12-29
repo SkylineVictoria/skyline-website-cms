@@ -1,6 +1,7 @@
 // STUDIO-FORMS (owner 2026-12-28): the parts of a form in Document Studio: its questions (in the draft being edited), the policies and clauses it
 // prints, and the preview of the online form and of the PDF. The question list, the online preview and the PDF are the live form's own.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+import { suggestQuestions } from "@/lib/catalogueForm";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
@@ -30,6 +31,7 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
   const [workflow, setWorkflow] = useState("application_form");
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [actions, setActions] = useState<FormAction[]>([]);
   const sends = (content as { action?: string }).action ?? "";
   useEffect(() => { if (isFillInForm(content.form_kind)) void supabase.rpc("studio_form_actions").then(({ data }) => { if (Array.isArray(data)) setActions(data as FormAction[]); }); }, [content.form_kind]);
@@ -92,6 +94,10 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
     {isFillInForm(kind) ? <p className="text-sm text-foreground-600" data-testid="fill-in-intro">The questions people answer in their workspace. A question can be required, and can depend on the answer to another question. Nothing reaches anyone until you publish, then choose who fills it in under Publish.</p> :
       <p className="text-sm text-foreground-600">{letter ? "What staff are asked before this letter is made. Each question stands in the wording." : `The online ${workflowName(kind)}: what each step asks. Questions marked with a lock are needed for ${kind === "application_form" ? "the CoE, the USI or government reporting" : "Skyline's own checks and records"} and stay.${isQuestionForm(kind) ? kind === "staff_registration_form" ? " This form is filled in online: the answers are kept on the employee record and print as a PDF from there." : " Its pages stay the uploaded PDF; a question you add is printed on a page after them." : ""}`}{editing ? " Nothing reaches anyone until you publish." : ""}</p>}
     <div className="flex flex-wrap items-center gap-3">{editing ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={add} data-testid="form-add">Add a question</Button> : null}
+      {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): an empty form can get suggested questions a person checks before publishing; display only. */}
+      {editing && isFillInForm(kind) && !form.added.length ? <Button size="sm" icon="ri-sparkling-line" disabled={suggesting} onClick={() => { setSuggesting(true);
+        void suggestQuestions(content.title ?? "this form", "a form people fill in", versions, form).then((f) => { if (f.added.length) set(f); else onError("No questions could be suggested: add them with Add a question."); }).finally(() => setSuggesting(false)); }}
+        data-testid="form-suggest">{suggesting ? "Suggesting questions…" : "Suggest the questions"}</Button> : null}
 </div>
     {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
     {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}

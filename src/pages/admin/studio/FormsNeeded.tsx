@@ -6,12 +6,9 @@ import { useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import type { StudioItem } from "@/lib/studioApi";
 import type { Connection } from "@/lib/studioTemplates";
-import { FORMS_NEEDED, type FormNeed } from "@/lib/formsNeeded";
+import { AUDIENCE_OF, FORMS_NEEDED, type FormNeed } from "@/lib/formsNeeded";
 
 const norm = (s: string) => s.trim().toLowerCase();
-// FORMS-AUDIENCE (owner 2026-12-29: "staff should display its forms not others"): who fills in a department's forms, for the audience filter
-// rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the audience of each department's forms; display only.
-const AUDIENCE_OF: Record<string, string> = { A: "student", B: "student", C: "student", D: "student", E: "agent", F: "staff", G: "management", H: "staff" };
 type State = "studio" | "handled" | "missing";
 
 // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs; create, edit and delete one at a time; display only.
@@ -40,7 +37,7 @@ export default function FormsNeeded({ items, connections, query, audience = "", 
   return <div className="mt-5 space-y-3 border-t border-background-200 pt-4" data-testid="forms-needed">
     <div>
       <h3 className="text-sm font-semibold text-foreground-900">Forms the college needs</h3>
-      <p className="text-sm text-foreground-700" data-testid="forms-needed-count"><strong>{count("studio")}</strong> in Document Studio · <strong>{count("handled")}</strong> already handled by an existing SLIT screen · <strong>{count("missing")}</strong> not found. <span className="text-foreground-500">Create/Edit opens a form in Studio, or makes it as a draft with suggested questions. Delete works only when nothing uses it.</span></p>
+      <p className="text-sm text-foreground-700" data-testid="forms-needed-count"><strong>{count("studio")}</strong> in Document Studio · <strong>{count("handled")}</strong> already handled by an existing SLIT screen · <strong>{count("missing")}</strong> not found.</p>
     </div>
     {groups.map((g) => <section key={g.code} className="rounded-md border border-background-200">
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-semibold text-foreground-900" onClick={() => setOpen(open === g.code ? null : g.code)} aria-expanded={open === g.code || !!q} data-testid="forms-needed-dept">
@@ -55,7 +52,7 @@ export default function FormsNeeded({ items, connections, query, audience = "", 
         {(() => { const it = itemOf(f), keep = it ? keepOf(it) : "";
           return <span className="flex shrink-0 gap-1.5">
             <Button size="sm" variant="outline" icon={it ? "ri-edit-line" : "ri-add-line"} disabled={!!making || !!busy} title={it ? "Opens it in its Form Builder." : s === "handled" ? "A SLIT screen already does this: creates a Studio draft of it with suggested questions." : "Creates it as a draft with suggested questions and opens its Form Builder."}
-              onClick={() => (it ? onEdit(it.id) : onCreate(f))} data-testid="form-make">{making === f.name ? "Suggesting questions…" : "Create/Edit"}</Button>
+              onClick={() => (it ? onEdit(it.id) : onCreate(f))} data-testid="form-make">{making === f.name ? "Suggesting questions…" : it ? "Edit" : "Create form"}</Button>
             {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): a form is deleted only when nothing uses it, else greyed with the reason; display only. */}
             {it ? <Button size="sm" variant="outline" icon="ri-delete-bin-line" className="border-red-300 text-red-700 hover:bg-red-50" disabled={!!keep || !!busy || !!making} title={keep || "Nothing uses it: deletes it (its history is kept)."}
               onClick={() => onDelete(it)} data-testid="form-needed-delete">{busy === it.id ? "Deleting…" : "Delete"}</Button> : null}

@@ -54,3 +54,9 @@ function build(): FormNeed[] {
 }
 
 export const FORMS_NEEDED: FormNeed[] = build();
+
+// FORMS-AUDIENCE (owner 2026-12-29: "staff should display its forms not others"): who fills in a department's forms.
+// rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the audience of each department's forms; display only.
+export const AUDIENCE_OF: Record<string, string> = { A: "student", B: "student", C: "student", D: "student", E: "agent", F: "staff", G: "management", H: "staff" };
+/** The audience of a form not yet published anywhere, from its department ("" when the department is not in the catalogue). */
+export const audienceOfDepartment = (dept: string | null | undefined) => { const f = FORMS_NEEDED.find((n) => n.dept === dept); return f ? AUDIENCE_OF[f.code] ?? "" : ""; };

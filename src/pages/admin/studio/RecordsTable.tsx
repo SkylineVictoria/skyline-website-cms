@@ -6,6 +6,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
 import { loadPolicyStudio, type PolicyStudioState } from "@/lib/policyStudio";
 import { WORKFLOWS, isQuestionForm, type Connection } from "@/lib/studioTemplates";
+import { audienceOfDepartment } from "@/lib/formsNeeded";
 import { numberOf, versionInUse, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { lacksLetterhead, letterheadLink, linksOf, madeOf, STATUS_TONE, statusOf, usersOf, type LinkRow } from "@/lib/studioRecords";
 import LinksDrawer from "./LinksDrawer";
@@ -54,7 +55,8 @@ export default function RecordsTable({ rows, items, versions, connections, revie
     const own = fills[i.id]?.audiences ?? [];
     const flows = [...connections.filter((c) => c.active && c.item_id === i.id).map((c) => c.workflow), ...(kindOf && kindOf !== "custom_form" ? [kindOf] : [])];
     const found = [...new Set([...own, ...flows.flatMap(WORKFLOW_AUDIENCE)])];
-    return found.length ? found : ["management"];
+    // a form not published anywhere yet goes with its department (Human Resources: staff)
+    return found.length ? found : [audienceOfDepartment(i.department) || "management"];
   };
   const departments = [...new Set([...DEPARTMENTS, ...items.map((i) => i.department ?? "").filter(Boolean)])];
   const shown = rows.filter((i) => (!audience || audiencesOf(i).includes(audience)) && (!department || (department === "none" ? !i.department : i.department === department)));

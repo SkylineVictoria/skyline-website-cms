@@ -13,20 +13,20 @@ import { EMPTY_FORM, type AddedField, type CurrentField, type FormDelta, type Re
 
 const text = (html: string) => html.replace(/<(br|\/p|\/tr|\/li|\/h\d)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 
-/** Makes the draft form and returns its id and how many questions were drafted (0 when the AI could not draft them). */
-export async function createCatalogueForm(f: FormNeed, versions: StudioVersion[]): Promise<{ item: string; drafted: number }> {
-  const base: TemplateContent = { title: f.name, form: EMPTY_FORM, form_kind: "custom_form", blocks: [], variables: [] };
-  let form: FormDelta = EMPTY_FORM;
+/** Questions the AI suggests for a form (none when it cannot): each checked by the same reader as a file, for a person to check before publishing. */
+export async function suggestQuestions(name: string, purpose: string, versions: StudioVersion[], start: FormDelta = EMPTY_FORM): Promise<FormDelta> {
+  const base: TemplateContent = { title: name, form: start, form_kind: "custom_form", blocks: [], variables: [] };
+  let form: FormDelta = start;
   try {
     const spec = specOfContent(base, versions);
     if (spec) {
       // the person filling it in is known from their workspace: their name and contact details are not asked again
-    // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): suggested questions a person checks before publishing; display and steps only.
-      const ask = `The questions of the "${f.name}" form of an Australian RTO (for its ${f.policy}). List only what this form must ask, each with a label and an answer line; use Yes / No or a list of choices where the answer is one of a few. Do not ask for the person's name, email or student number: the system knows who is filling it in. No headings for the college, no signature block.`.slice(0, 1000);
+      const ask = `The questions of the "${name}" form of an Australian RTO (${purpose}). List only what this form must ask, each with a label and an answer line; use Yes / No or a list of choices where the answer is one of a few. Do not ask for the person's name, email or student number: the system knows who is filling it in. No headings for the college, no signature block.`.slice(0, 1000);
       const html = (await aiWrite("form_component", ask, ""))[0]?.html ?? "";
       if (html) {
         const read = await signingAction<{ fields: ReadField[] }>({ action: "document_read", blank: true, text: text(html), pages: [], current: [], steps: spec.steps.map((s) => ({ id: s.id, label: s.label })), who: spec.who });
         const types = spec.types ?? [];
+    // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): suggested questions a person checks before publishing; display and steps only.
         for (const r of (read.fields ?? []).slice(0, 30)) {
           if (form.added.some((x) => x.label.trim().toLowerCase() === r.label.trim().toLowerCase())) continue;
           const one = types.includes(r.type) ? r : { ...r, type: "text" as const };
@@ -35,8 +35,16 @@ export async function createCatalogueForm(f: FormNeed, versions: StudioVersion[]
         }
       }
     }
-  } catch { /* no draft questions: the form still opens, empty, to add them by hand */ }
-    // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): suggested questions a person checks before publishing; display and steps only.
+  } catch { /* no suggestions: questions are added by hand */ }
+  return form;
+}
+
+/** Makes the draft form and returns its id and how many questions were drafted (0 when the AI could not draft them). */
+export async function createCatalogueForm(f: FormNeed, versions: StudioVersion[]): Promise<{ item: string; drafted: number }> {
+  // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): one draft with suggested questions, in its department; nothing published; display and steps only.
+  const base: TemplateContent = { title: f.name, form: EMPTY_FORM, form_kind: "custom_form", blocks: [], variables: [] };
+  const form = await suggestQuestions(f.name, `for its ${f.policy}`, versions);
+  // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): one draft with suggested questions, in its department; nothing published; display and steps only.
   const r = await studio<{ item: string }>("create", { kind: "form_template", name: f.name, description: `A form for the ${f.policy}.`, content: { ...base, form } });
   await studioRel("set_scope", { item: r.item, department: f.dept }).catch(() => undefined);
   return { item: r.item, drafted: form.added.length };

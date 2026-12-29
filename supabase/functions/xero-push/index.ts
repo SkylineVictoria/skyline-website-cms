@@ -1,5 +1,5 @@
 // =====================================================================
-// xero-push: Xero Payroll AU (XERO-LINK 2026-12-06; XERO-EMPLOYEE-EXCHANGE, XERO-PAY-SYNC and XERO-BANK-TAX 2026-12-28).
+// xero-push: Xero Payroll AU (XERO-LINK 2026-12-06; XERO-EMPLOYEE-EXCHANGE, XERO-PAY-SYNC and XERO-BANK-TAX 2026-12-28; PAYROLL-ONE-PLACE 2026-12-29).
 //
 // Uses the Xero OAuth connection made in Integrations > Connections > Xero (integration_connections 'xero'; the organisation's own app keys
 // saved there, else EF_XERO_CLIENT_ID / EF_XERO_CLIENT_SECRET; tokens renewed by accessToken()). HR admin only.
@@ -8,12 +8,14 @@
 //   'add'     creates employees in Xero, one by one: Xero is read again first, one add at a time per person, an idempotency key per request; then the person is read back.
 //   'update'  sends the chosen details of one matched person. The person is read right before: what changed in Xero since the admin looked (`seen`) stops it. Of the pay template only the
 //             one ordinary earnings line changes. When Xero does not take it, the reason is kept (hr_xero_update_failed) and the screen offers Retry.
+//             Super: the fund is found in Xero or added, the membership is sent, then one super guarantee line when there is none. Regular extras: only the lines Skyline added change.
+//   'funds'   looks up super funds by USI or ABN in Xero's own list of funds.
 //   'preview' reads the calendars and the timesheets Xero already has for a pay period, then answers public.hr_xero_hours.
 //   'push'    the same check, then one DRAFT timesheet per person (payroll approves them in Xero).
-// Field names, formats and limits follow Xero's published Payroll AU specification (XeroAPI/Xero-OpenAPI, read 2026-12-28).
+// Field names, formats and limits follow Xero's published Payroll AU specification (XeroAPI/Xero-OpenAPI, read 2026-12-29).
 // Xero's answers never reach logs; only Xero's validation messages and the listed details are kept (the ordinary pay for HR admins only, never in an error or a log).
 // Bank and tax details are sent only on an Admin's click. A tax file number typed for a request goes from that request to Xero and nowhere else: it is not in the database, an answer, an error, a log or a key;
-// one that Xero returns is dropped as soon as the answer is read. Of a bank account in Xero the database keeps the last 3 digits. Super is never read or sent.
+// one that Xero returns is dropped as soon as the answer is read. Of a bank account in Xero the database keeps the last 3 digits.
 // =====================================================================
 // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): Xero's API addresses, page size and limits; the rules are in the database and fixedRules.ts.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
@@ -38,10 +40,18 @@ export interface XeroDetails { firstName: string; middleNames: string; lastName:
   /** Payroll's own choices in Xero (XERO-EMPLOYMENT-DETAILS): the ordinary earnings rate, without which Xero refuses timesheets, and the employment and income type. */
   ordinaryRateId?: string; employmentType?: string; incomeType?: string;
   /** XERO-PAY-SYNC: the ordinary pay. Left out when Xero did not show the pay template. */ pay?: XeroPay;
-  /** XERO-BANK-TAX: read from Xero, the account passes to the database, which keeps the last 3 digits. */ bank?: XeroBank; tax?: XeroTax }
+  /** XERO-BANK-TAX: read from Xero, the account passes to the database, which keeps the last 3 digits. */ bank?: XeroBank; tax?: XeroTax;
+  /** PAYROLL-ONE-PLACE. */ calendarId?: string; super?: XeroSuper; extras?: XeroExtra[] }
 export interface XeroBank { count: number; /** A fixed amount goes to an account. */ split: boolean; bsb: string; number: string }
 /** `tfn`: "number" (Xero has one), or why there is none. Skyline's own answers also have `whm` (payroll sets the tax) and `tfnReason`. */
 export interface XeroTax { residency: string; threshold: string; loan: string; jobType: string; scale?: string; tfn?: string; whm?: boolean; tfnReason?: string }
+/** PAYROLL-ONE-PLACE: the super memberships in Xero and the one super guarantee line. Skyline's own answer has `text` (blank until it is complete). */
+export interface XeroSuper { memberships?: { id: string; fundId: string; number: string }[]; lines?: number; lineId?: string; text?: string }
+export type ExtraKind = "allowance" | "deduction" | "reimbursement";
+/** A regular extra: in Xero (`count` lines of that pay item), or here (`mine`: Skyline added the line; `removed`: taken off here; `gone`: no longer a pay item in Xero). */
+export interface XeroExtra { kind: ExtraKind; id: string; amount: string; count?: number; description?: string; mine?: boolean; removed?: boolean; gone?: boolean }
+/** What Skyline knows of the fund, for the request to Xero only. */
+interface SuperHere { choice: string; chosenId: string; fundName: string; fundAbn: string; usi: string; member: string; accountName: string; serviceAddress: string; fundBsb: string; fundAccount: string; lineId: string; text: string; extras: XeroExtra[] }
 export interface BankHere { accountName: string; bsb: string; accountNumber: string; /** "" when nobody chose one. */ statementText: string }
 /** What goes in this request about the tax file number: the number as it was typed, or the reason there is none. */
 type Tfn = { number?: string; reason?: string };
@@ -53,7 +63,7 @@ class Stop extends Error { constructor(public status: number, message: string, p
 /** Xero asks us to wait (429). */
 class Wait extends Error { constructor(public seconds: number, public daily: boolean) { super("wait"); } }
 const waitText = (w: Wait) => w.daily ? "Xero's limit for today is used up. Try again tomorrow." : `Xero asks us to wait ${w.seconds} seconds. Try again after that.`;
-const SIGN_IN = "Sign in to Xero again to allow adding employees.";
+const SIGN_IN = "Sign in to Xero again to allow adding employees.", RECONNECT = "Reconnect Xero once to use this (Integrations › Connections › Xero).";
 
 /** Xero's "/Date(1700000000000+0000)/" to YYYY-MM-DD (ISO strings pass through). */
 export function xeroDate(v: unknown): string | null {
@@ -127,18 +137,62 @@ export const bankBody = (b: BankHere, theirs?: Row): Row[] => [{ StatementText: 
 const sameBank = (x: XeroBank, b: BankHere) => x.count === 1 && !x.split && x.bsb === b.bsb && sameNumber(x.number, b.accountNumber);
 const sameTax = (x: XeroTax, t: XeroTax) => x.loan === t.loan && x.jobType === t.jobType && (!!t.whm || (x.residency === t.residency && x.threshold === (t.residency === "foreign" ? "no" : t.threshold)));
 const sendable = (d: XeroDetails) => !!(d.ordinaryRateId && d.pay?.payable && d.pay.amount && (d.pay.kind === "hourly" || (d.pay.kind === "salary" && number(d.pay.hoursWeek))));
+// rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): Xero's own field names for super and the lines of a pay template; the rules are in fixedRules.ts; no configurable value.
+const LINES: Record<ExtraKind, [string, string]> = { allowance: ["EarningsLines", "EarningsRateID"], deduction: ["DeductionLines", "DeductionTypeID"], reimbursement: ["ReimbursementLines", "ReimbursementTypeID"] };
+const templateOf = (e: Row) => (e.PayTemplate ?? {}) as Row, listOf = (e: Row, key: string) => (templateOf(e)[key] as Row[] | undefined) ?? [], extraAmount = (l: Row) => number(l.FixedAmount) || number(l.Amount) || number(l.RatePerUnit);
+const guarantee = (l: Row) => l.ContributionType === "SGC", memberships = (e: Row) => (e.SuperMemberships as Row[] | undefined) ?? [];
+export function superOf(e: Row): XeroSuper | undefined {
+  if (!e.PayTemplate && !e.SuperMemberships) return undefined;
+  const sgc = listOf(e, "SuperLines").filter(guarantee);
+  return { memberships: memberships(e).map((m) => ({ id: text(m.SuperMembershipID), fundId: text(m.SuperFundID), number: text(m.EmployeeNumber) })), lines: sgc.length, lineId: sgc.length === 1 ? text(sgc[0].SuperMembershipID) : "" };
+}
+export function extrasOf(e: Row, ordinary: readonly string[] = []): XeroExtra[] | undefined {
+  if (!e.PayTemplate) return undefined;
+  const out = new Map<string, XeroExtra>(), mine = isOrdinary(e, ordinary);
+  for (const kind of Object.keys(LINES) as ExtraKind[]) for (const l of listOf(e, LINES[kind][0])) {
+    const id = text(l[LINES[kind][1]]); if (!id || (kind === "allowance" && mine(l))) continue;
+    const had = out.get(kind + id), n = extraAmount(l); if (had) had.count!++; else out.set(kind + id, { kind, id, amount: n ? n.toFixed(2) : "", count: 1 });
+  }
+  return [...out.values()];
+}
+/** The pay template with Skyline's extras in it. A line that payroll made is left as it is, whatever its amount. */
+export function templateWithExtras(template: Row, extras: XeroExtra[]): { template: Row; made: XeroExtra[]; gone: XeroExtra[] } {
+  const out: Row = { ...template }, made: XeroExtra[] = [], gone: XeroExtra[] = [];
+  for (const x of extras) {
+    const [key, idKey] = LINES[x.kind], lines = (out[key] as Row[] | undefined) ?? [], there = lines.filter((l) => l[idKey] === x.id), amount = Number(x.amount);
+    if (x.removed) { if (x.mine && there.length === 1) out[key] = lines.filter((l) => l[idKey] !== x.id); if (!there.length || (x.mine && there.length === 1)) gone.push(x); continue; }
+    if (x.gone) continue;
+    const value: Row = x.kind === "allowance" ? { FixedAmount: amount } : { Amount: amount };
+    if (!there.length) { out[key] = [...lines, { [idKey]: x.id, ...(x.kind === "allowance" ? { CalculationType: "ENTEREARNINGSRATE" } : x.kind === "deduction" ? { CalculationType: "FIXEDAMOUNT" } : {}), ...value, ...(x.kind === "reimbursement" && x.description ? { Description: x.description } : {}) }]; made.push(x); }
+    else if (there.length === 1 && x.mine) { out[key] = lines.map((l) => (l[idKey] === x.id ? { ...l, ...(x.kind === "allowance" && l.FixedAmount === undefined && l.Amount !== undefined ? { Amount: amount } : value) } : l)); made.push(x); }
+  }
+  return { template: out, made, gone };
+}
+/** The pay template with one super guarantee line on this membership: added when there is none, moved only when Skyline made it. */
+export function templateWithSuper(template: Row, membershipId: string, mine: string, accounts: Row = {}): Row {
+  const lines = (template.SuperLines as Row[] | undefined) ?? [], has = lines.find(guarantee);
+  if (!has) return { ...template, SuperLines: [...lines, { SuperMembershipID: membershipId, ContributionType: "SGC", CalculationType: "STATUTORY", ...accounts }] };
+  return { ...template, SuperLines: lines.map((l) => (guarantee(l) && mine && l.SuperMembershipID === mine ? { ...l, SuperMembershipID: membershipId } : l)) };
+}
+/** The fund in Xero that Skyline's answer means: the one that was chosen, the same USI, or for a self-managed fund the same ABN. */
+export function findFund(funds: Row[], s: { choice: string; chosenId: string; usi: string; fundAbn: string }): Row | undefined {
+  return funds.find((f) => !!s.chosenId && f.SuperFundID === s.chosenId) ?? (s.choice === "own" && s.usi ? funds.find((f) => text(f.USI).toUpperCase() === s.usi.toUpperCase()) : undefined)
+    ?? (s.choice === "smsf" && s.fundAbn ? funds.find((f) => f.Type === "SMSF" && digits(f.ABN) === s.fundAbn) : undefined);
+}
+const fundRow = (f: Row) => ({ id: text(f.SuperFundID), name: text(f.Name), type: text(f.Type), abn: digits(f.ABN), usi: text(f.USI) });
 /** The details of a Xero employee that Skyline compares; nothing else of the answer is kept. */
 export function detailsOf(e: Row, ordinary: readonly string[] = []): XeroDetails {
-  const a = (e.HomeAddress ?? {}) as Row, pay = payOf(e, ordinary);
+  const a = (e.HomeAddress ?? {}) as Row, pay = payOf(e, ordinary), sup = superOf(e), extras = extrasOf(e, ordinary);
   return { firstName: text(e.FirstName), middleNames: text(e.MiddleNames), lastName: text(e.LastName), email: text(e.Email), phone: text(e.Mobile) || text(e.Phone),
     dateOfBirth: xeroDate(e.DateOfBirth) ?? "", startDate: xeroDate(e.StartDate) ?? "", jobTitle: text(e.JobTitle),
     address: { line1: text(a.AddressLine1), line2: text(a.AddressLine2), suburb: text(a.City), state: text(a.Region), postcode: text(a.PostalCode) },
-    ordinaryRateId: text(e.OrdinaryEarningsRateID) === NO_ID ? "" : text(e.OrdinaryEarningsRateID), employmentType: text(e.EmploymentType), incomeType: text(e.IncomeType), ...(pay ? { pay } : {}), bank: bankOf(e), tax: taxOf(e) };
+    ordinaryRateId: text(e.OrdinaryEarningsRateID) === NO_ID ? "" : text(e.OrdinaryEarningsRateID), employmentType: text(e.EmploymentType), incomeType: text(e.IncomeType), ...(pay ? { pay } : {}), bank: bankOf(e), tax: taxOf(e),
+    calendarId: text(e.PayrollCalendarID) === NO_ID ? "" : text(e.PayrollCalendarID), ...(sup ? { super: sup } : {}), ...(extras ? { extras } : {}) };
 }
 
-const FIELDS = ["firstName", "middleNames", "lastName", "email", "phone", "dateOfBirth", "address", "startDate", "jobTitle", "ordinaryRate", "employmentType", "incomeType", "pay", "bank", "tax", "tfn"] as const;
+const FIELDS = ["firstName", "middleNames", "lastName", "email", "phone", "dateOfBirth", "address", "startDate", "jobTitle", "ordinaryRate", "employmentType", "incomeType", "pay", "bank", "tax", "tfn", "calendar", "super", "extras"] as const;
 /** Payroll's own choices: filled in only when they are blank in Xero. */
-const PAYROLL_OWN: readonly string[] = ["ordinaryRate", "employmentType", "incomeType"];
+const PAYROLL_OWN: readonly string[] = ["ordinaryRate", "employmentType", "incomeType", "calendar"];
 /** The chosen details in Xero's own field names. An empty value is left out: Xero's value is never blanked. */
 export function employeeBody(d: XeroDetails, fields: readonly string[] = FIELDS): Row {
   const out: Row = {}, want = (f: string) => fields.includes(f);
@@ -155,6 +209,7 @@ export function employeeBody(d: XeroDetails, fields: readonly string[] = FIELDS)
   if (want("jobTitle") && d.jobTitle) out.JobTitle = d.jobTitle;
   if (want("address") && d.address?.line1) out.HomeAddress = { AddressLine1: d.address.line1, ...(d.address.line2 ? { AddressLine2: d.address.line2 } : {}), City: d.address.suburb, Region: d.address.state, PostalCode: d.address.postcode, Country: "AUSTRALIA" };
   if (want("ordinaryRate") && d.ordinaryRateId) out.OrdinaryEarningsRateID = d.ordinaryRateId;
+  if (want("calendar") && d.calendarId) out.PayrollCalendarID = d.calendarId;
   if (want("pay") && sendable(d)) out.PayTemplate = { EarningsLines: [payLine(d.ordinaryRateId!, d.pay!)] };
   if (want("employmentType") && d.employmentType) out.EmploymentType = d.employmentType;
   if (want("incomeType") && d.incomeType) out.IncomeType = d.incomeType;
@@ -170,14 +225,14 @@ export function timesheetBody(p: HoursPerson, from: string, to: string, ordinary
   return { EmployeeID: p.xeroEmployeeId, StartDate: toXeroDate(from), EndDate: toXeroDate(to), Status: "DRAFT", TimesheetLines: lines };
 }
 
-/** The access allowed by a Xero sign-in, read from the token itself; null when it does not say. */
-export function allowed(token: string, scope: string): boolean | null {
+/** Everything a Xero sign-in allows, read from the token itself; null when it does not say. */
+export function access(token: string): string[] | null {
   try {
     const said = (JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { scope?: string | string[] }).scope;
-    const list = Array.isArray(said) ? said : typeof said === "string" ? said.split(" ") : null;
-    return list ? list.includes(scope) : null;
+    return Array.isArray(said) ? said : typeof said === "string" ? said.split(" ") : null;
   } catch { return null; }
 }
+export const allowed = (token: string, scope: string): boolean | null => access(token)?.includes(scope) ?? null;
 
 /** The same request always has the same key, so Xero does it once. */
 async function idempotencyKey(kind: string, parts: string[]) {
@@ -241,8 +296,9 @@ const calendarRows = (data: Row | null) => ((data?.PayrollCalendars as Row[] | u
 
 /** The update this request is about, once it is known who asks. */
 type Job = { failed?: (reason: string) => Promise<unknown>; /** What is still not in Xero, when that is less than what was chosen. */ left?: string[]; /** A tax file number that Xero did not take before and that is not in this request: it stays on the list. */ owed?: string };
-Deno.serve(async (req: Request) => {
-  const job: Job = {}, res = await handle(req, job);
+Deno.serve(async (req: Request) => { const job: Job = {}; return await settle(await handle(req, job), job); });
+/** An update that did not reach Xero is kept with its reason. */
+async function settle(res: Response, job: Job): Promise<Response> {
   if (job.failed && res.status >= 400) {
     try {
       const said = await res.clone().json() as { error?: string; code?: string; details?: string[] };
@@ -252,7 +308,13 @@ Deno.serve(async (req: Request) => {
     } catch { /* the screen still shows both sides */ }
   }
   return res;
-});
+}
+/** What went wrong, for the screen. */
+function refusal(e: unknown): Response {
+  if (e instanceof Stop) return json({ error: e.message, ...e.extra }, e.status);
+  if (e instanceof Wait) return json({ error: waitText(e), waitSeconds: e.seconds, code: "wait" }, 429);
+  return json({ error: "Xero could not be reached. Try again." }, 502);
+}
 
 async function handle(req: Request, job: Job): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -277,7 +339,7 @@ async function handle(req: Request, job: Job): Promise<Response> {
       return json({ error: (typeof typed === "string" && tfnProblem(typed)) || "Invalid request.", code: "tfn" }, 400);
     }
     const tfn = typeof typed === "string" ? tfnDigits(typed) : "";
-    if (!["sync", "details", "add", "update", "preview", "push"].includes(action)) return json({ error: "Unknown action." }, 400);
+    if (!["sync", "details", "add", "update", "funds", "preview", "push"].includes(action)) return json({ error: "Unknown action." }, 400);
     const ids = Array.isArray(body.profileIds) ? [...new Set(body.profileIds.map(String))] : [];
     if (ids.some((x) => !UUID.test(x)) || (body.profileId !== undefined && !UUID.test(String(body.profileId))) || (body.periodId !== undefined && !UUID.test(String(body.periodId)))) return json({ error: "Invalid request." }, 400);
 
@@ -321,6 +383,14 @@ async function handle(req: Request, job: Job): Promise<Response> {
       return json({ ok: true, ...(await readDetails(xero, org.tenantId, ordinary, wanted, db)) });
     }
 
+    if (action === "funds") {
+      const usi = text(body.usi).replace(/\s/g, "").toUpperCase(), abn = digits(body.abn);
+      // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): the shape of a USI and an ABN; no configurable value.
+      if (!/^[A-Z0-9]{3,20}$/.test(usi) && abn.length !== 11) return json({ error: "Enter the fund's USI, or its 11-digit ABN." }, 400);
+      const found = (await xero.read(org.tenantId, `${PAYROLL}/SuperfundProducts?${abn.length === 11 ? `ABN=${abn}` : `USI=${encodeURIComponent(usi)}`}`, "list of super funds"))?.SuperFundProducts as Row[] | undefined;
+      return json({ ok: true, products: (found ?? []).map((p) => ({ usi: text(p.USI), abn: digits(p.ABN), name: text(p.ProductName) })).filter((p) => p.usi && p.name).slice(0, 50) });
+    }
+
     if (action === "add" || action === "update") {
       const canAdd = allowed(token, "payroll.employees");
       if (canAdd === false) { await db("hr_xero_access_store", { p_can_add: false }, "The Xero link could not be saved."); return json({ error: SIGN_IN, code: "write_access" }, 409); }
@@ -338,13 +408,14 @@ async function handle(req: Request, job: Job): Promise<Response> {
           const claim = await db("hr_xero_add_claim", { p_profile: id, p_tenant: org.tenantId, p_by: by, p_tfn: !!tfn }, "The person could not be prepared.") as Claim;
           if (claim.outcome !== "send") { results.push(claim); continue; }
           const one = await addOne(xero, org.tenantId, ordinary, id, claim, tfn, by, db);
+          if (one.outcome === "added") await addRest(xero, org.tenantId, ordinary, id, one, token, by, db);
           if (one.code === "write_access") await db("hr_xero_access_store", { p_can_add: false }, "The Xero link could not be saved.");
           if (one.stop) stopped = { outcome: one.outcome, reason: one.reason };
           results.push({ profileId: id, name: claim.name, outcome: one.outcome, reason: one.reason, ...(one.checklist ? { checklist: one.checklist } : {}), ...(one.left?.length ? { left: one.left } : {}) });
         }
         return json({ ok: true, results });
       }
-      return await update(xero, org.tenantId, ordinary, String(body.profileId ?? ""), chosen, (body.seen && typeof body.seen === "object" ? body.seen : {}) as Record<string, unknown>, tfn, job, by, db);
+      return await update(xero, org.tenantId, ordinary, String(body.profileId ?? ""), chosen, (body.seen && typeof body.seen === "object" ? body.seen : {}) as Record<string, unknown>, tfn, token, job, by, db);
     }
 
     // preview / push
@@ -375,11 +446,7 @@ async function handle(req: Request, job: Job): Promise<Response> {
     const done = await db("hr_xero_timesheets_done", { p_period: period, p_tenant: org.tenantId, p_results: results, p_by: by }, "Xero answered, but the result could not be saved. Press Check Xero in two minutes.");
     hours = done.hours as Hours;
     return json({ ok: true, sent: done.sent, failed: done.failed, final: done.final, hours });
-  } catch (e) {
-    if (e instanceof Stop) return json({ error: e.message, ...e.extra }, e.status);
-    if (e instanceof Wait) return json({ error: waitText(e), waitSeconds: e.seconds, code: "wait" }, 429);
-    return json({ error: "Xero could not be reached. Try again." }, 502);
-  }
+  } catch (e) { return refusal(e); }
 }
 
 type Db = (fn: string, args: Row, failed: string) => Promise<Row>;
@@ -402,11 +469,13 @@ async function readAll(xero: Client, org: Org, orgs: Org[], token: string, db: D
   const employees = await xero.pages(org.tenantId, `${PAYROLL}/Employees`, "Employees", "employees");
   const items = (await xero.read(org.tenantId, `${PAYROLL}/PayItems`, "pay items"))?.PayItems as Row | undefined;
   const calendars = calendarRows(await xero.read(org.tenantId, `${PAYROLL}/PayrollCalendars`, "payroll calendars"));
-  const rates = ((items?.EarningsRates as Row[] | undefined) ?? []).map((x) => ({ id: String(x.EarningsRateID ?? ""), name: String(x.Name ?? ""), type: String(x.EarningsType ?? ""), rateType: String(x.RateType ?? "") })).filter((x) => x.id);
+  const rates = ((items?.EarningsRates as Row[] | undefined) ?? []).map((x) => ({ id: String(x.EarningsRateID ?? ""), name: String(x.Name ?? ""), type: String(x.EarningsType ?? ""), rateType: String(x.RateType ?? ""), current: x.CurrentRecord !== false })).filter((x) => x.id && x.current).map(({ current: _, ...x }) => x);
   // LEAVE-AU: Xero Payroll leave types (matched to the NES leave types by name, or by hand on the Leave page)
   const leaveTypes = ((items?.LeaveTypes as Row[] | undefined) ?? []).map((x) => ({ id: String(x.LeaveTypeID ?? ""), name: String(x.Name ?? ""), isPaid: x.IsPaidLeave !== false, units: String(x.TypeOfUnits ?? "") })).filter((x) => x.id);
-  const isDemo = await demoCompany(xero, org), canAdd = allowed(token, "payroll.employees");
+  const isDemo = await demoCompany(xero, org), canAdd = allowed(token, "payroll.employees"), named = (list: unknown, key: string) => ((list as Row[] | undefined) ?? []).filter((x) => x.CurrentRecord !== false).map((x) => ({ id: text(x[key]), name: text(x.Name) })).filter((x) => x.id && x.name);
+  let superFunds: Row[] | undefined; try { superFunds = (await xero.pages(org.tenantId, `${PAYROLL}/Superfunds`, "SuperFunds", "super funds")).map(fundRow).filter((f) => f.id); } catch (e) { if (e instanceof Wait) throw e; /* the list from before stays */ }
   const stored = await db("hr_xero_sync_store", { p: { tenantId: org.tenantId, tenantName: org.tenantName, organisations: orgs.map((o) => ({ id: o.tenantId, name: o.tenantName })), isDemo, canAdd,
+    ...(superFunds ? { superFunds } : {}), deductionTypes: named(items?.DeductionTypes, "DeductionTypeID"), reimbursementTypes: named(items?.ReimbursementTypes, "ReimbursementTypeID"), access: access(token)?.filter((s) => s.startsWith("payroll.")) ?? null,
     rates, calendars, leaveTypes, employees: employees.map(employeeRow) } }, "The Xero lists could not be saved.");
   const { readDetails: next, ...counts } = stored as Row & { readDetails?: string[] };
   return { tenantName: org.tenantName, ...counts, rates: rates.length, calendars: calendars.length, leaveTypes: leaveTypes.length, ...(await readDetails(xero, org.tenantId, rates.filter((r) => r.type === ORDINARY).map((r) => r.id), next ?? [], db)) };
@@ -440,8 +509,9 @@ export function arrived(sent: XeroDetails, got: XeroDetails, calendar: { sent: s
     ...(tfn && got.tax ? [{ label: tfn.answer.number ? "Tax file number" : "Why there is no tax file number", field: "tfn", state: got.tax.tfn === (tfn.answer.number ? "number" : tfn.answer.reason) ? "arrived" as const : got.tax.tfn ? "other" as const : tfn.taken && tfn.answer.number ? "sent" as const : "blank" as const }] : [])];
 }
 
-const PART: Record<string, string> = { bank: "bank account", tax: "tax details", tfn: "tax file number" }, listed = (parts: string[]) => parts.map((p) => PART[p]).join(" and ");
-async function addOne(xero: Client, tenant: string, ordinary: readonly string[], profile: string, claim: Claim, number: string, by: string, db: Db): Promise<{ outcome: string; reason: string; stop?: boolean; code?: string; checklist?: Arrived[]; left?: string[] }> {
+const PART: Record<string, string> = { bank: "bank account", tax: "tax details", tfn: "tax file number", super: "super", extras: "regular extras" }, listed = (parts: string[]) => parts.map((p) => PART[p]).join(" and ");
+type Added = { outcome: string; reason: string; stop?: boolean; code?: string; checklist?: Arrived[]; left?: string[]; /** Why the parts in `left` are not in Xero. */ why?: string };
+async function addOne(xero: Client, tenant: string, ordinary: readonly string[], profile: string, claim: Claim, number: string, by: string, db: Db): Promise<Added> {
   let d = claim.details!, note = ""; const bank = claim.bank ?? null, answer: Tfn = number ? { number } : { reason: d.tax?.tfnReason }, secrets = [number, bank?.bsb ?? "", bank?.accountNumber ?? ""], once = number ? crypto.randomUUID() : "";
   const send = { bank: !!bank, tax: !!d.tax, tfn: !!(answer.number || answer.reason) }, refused: string[] = [], why: string[] = [];
   const post = async () => { const employee = { ...employeeBody(d), ...(send.bank ? { BankAccounts: bankBody(bank!) } : {}), ...(send.tax || send.tfn ? { TaxDeclaration: taxBody({}, send.tax ? d.tax! : null, send.tfn ? answer : null) } : {}), PayrollCalendarID: claim.payrollCalendarId };
@@ -467,7 +537,8 @@ async function addOne(xero: Client, tenant: string, ordinary: readonly string[],
     if (r.ok && id && id !== NO_ID) {
       let saved = false; const took = send.tfn && !!number, t = d.tax;
       const kept: XeroDetails = { ...d, pay: sendable(d) ? d.pay : { kind: "", amount: "", hoursWeek: "" }, bank: { count: send.bank ? 1 : 0, split: false, bsb: send.bank ? bank!.bsb : "", number: send.bank ? bank!.accountNumber : "" },
-        tax: { residency: send.tax && !t!.whm ? t!.residency : "", threshold: send.tax && !t!.whm ? t!.threshold : "", loan: send.tax ? t!.loan : "", jobType: send.tax ? t!.jobType : "", tfn: took ? "number" : send.tfn ? answer.reason : "" } };
+        tax: { residency: send.tax && !t!.whm ? t!.residency : "", threshold: send.tax && !t!.whm ? t!.threshold : "", loan: send.tax ? t!.loan : "", jobType: send.tax ? t!.jobType : "", tfn: took ? "number" : send.tfn ? answer.reason : "" },
+        calendarId: text(claim.payrollCalendarId), super: { memberships: [], lines: 0, lineId: "" }, extras: [] };
       for (let tries = 0; tries < 2 && !saved; tries++) {
         try { saved = !!(await db("hr_xero_add_finish", { p_profile: profile, p_tenant: tenant, p_xero_id: id, p_details: kept, p_by: by, p_tfn: took }, "not saved")); } catch { /* once more, then the next read of Xero finds it */ }
       }
@@ -475,11 +546,8 @@ async function addOne(xero: Client, tenant: string, ordinary: readonly string[],
       const checklist = await readBack(xero, tenant, ordinary, id, claim, db, { answer, taken: send.tfn });
       // what Xero refused, and what it took but shows blank or different
       const left = [...refused, ...(checklist ?? []).filter((c) => c.field && !refused.includes(c.field) && (c.state === "blank" || c.state === "other")).map((c) => c.field!)];
-      if (left.length) {
-        const text = `Xero did not take the ${listed(left)}.${why.length ? ` ${why.join(" ")}` : ""}`; note += ` ${text}`;
-        try { await db("hr_xero_update_failed", { p_profile: profile, p_tenant: tenant, p_fields: left, p_reason: text, p_by: by }, "not saved"); } catch { /* the answer says it too */ }
-      }
-      return { outcome: "added", reason: `Added to Xero and matched.${note}`, checklist, left };
+      const said = left.length ? `Xero did not take the ${listed(left)}.${why.length ? ` ${why.join(" ")}` : ""}` : ""; if (said) note += ` ${said}`;
+      return { outcome: "added", reason: `Added to Xero and matched.${note}`, checklist, left, why: said };
     }
     if (r.status === 401 || r.status === 403) { await release(); return { outcome: "refused", reason: SIGN_IN, stop: true, code: "write_access" }; }
     if (r.status >= 500 || r.ok) return { outcome: "unknown", reason: "Xero did not say whether it worked. Press Read from Xero in two minutes." };
@@ -490,6 +558,22 @@ async function addOne(xero: Client, tenant: string, ordinary: readonly string[],
     if (e instanceof Stop) throw e;
     return { outcome: "unknown", reason: "Xero did not answer. Press Read from Xero in two minutes." };
   }
+}
+
+/** Super and the regular extras of somebody just added: their membership and pay template exist only now. What did not reach Xero, with the reason, stays on their record. */
+async function addRest(xero: Client, tenant: string, ordinary: readonly string[], profile: string, one: Added, token: string, by: string, db: Db): Promise<void> {
+  const failed = (fields: string[], reason: string) => db("hr_xero_update_failed", { p_profile: profile, p_tenant: tenant, p_fields: fields, p_reason: reason, p_by: by }, "not saved");
+  let left = one.left ?? [], why = one.why ?? "";
+  try {
+    const rows = ((await db("hr_xero_update_context", { p_profile: profile }, "The person could not be read."))?.compare as Compared[] | undefined ?? []).filter((c) => ["super", "extras"].includes(c.field) && c.here && c.state !== "same"), fields = rows.map((c) => c.field);
+    if (fields.length) {
+      let res: Response; try { res = await update(xero, tenant, ordinary, profile, fields, Object.fromEntries(rows.map((c) => [c.field, c.there])), "", token, {}, by, db); } catch (e) { res = refusal(e); }
+      const said = await res.json() as { error?: string; details?: string[]; left?: string[] };
+      if (res.status >= 400) { const text = [said.error, ...(said.details ?? [])].filter(Boolean).join(" "), rest = said.left ?? fields; left = [...left, ...rest]; why = [why, `Not in Xero yet: ${listed(rest)}. ${text}`].filter(Boolean).join(" "); one.reason += ` Not in Xero yet: ${listed(rest)}. ${text}`; }
+    }
+    if (left.length) await failed(left, why);
+  } catch { /* the answer says it too */ }
+  one.left = left;
 }
 
 /** The new employee as Xero has them now, stored and compared with what was sent; undefined when Xero did not answer. */
@@ -504,7 +588,7 @@ async function readBack(xero: Client, tenant: string, ordinary: readonly string[
 }
 
 type Compared = { field: string; label: string; here: string; there: string; state: string; send: boolean; note: string };
-async function update(xero: Client, tenant: string, ordinary: readonly string[], profile: string, chosen: string[], seen: Record<string, unknown>, number: string, job: Job, by: string, db: Db): Promise<Response> {
+async function update(xero: Client, tenant: string, ordinary: readonly string[], profile: string, chosen: string[], seen: Record<string, unknown>, number: string, token: string, job: Job, by: string, db: Db): Promise<Response> {
   const fields = FIELDS.filter((f) => chosen.includes(f));
   if (!profile || !fields.length || fields.length !== chosen.length) return json({ error: "Choose what to update." }, 400);
   type Person = (Row & { xeroEmployeeId?: string; details: XeroDetails; missing: string[]; compare?: Compared[]; pending?: { fields: string[]; reason: string } | null }) | null;
@@ -529,10 +613,10 @@ async function update(xero: Client, tenant: string, ordinary: readonly string[],
   const rows = new Map((person.compare ?? []).map((c) => [c.field, c]));
   // what Xero has already needs no request; payroll's own choices are only filled in when they are blank
   // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): what is sent, and what stops it; the rules are in fixedRules.ts; no configurable value.
-  const mine = fields.filter((f) => (f === "tfn" && number) || (PAYROLL_OWN.includes(f) ? rows.get(f)?.state === "missing_there" : rows.get(f)?.state !== "same"));
+  let mine = fields.filter((f) => (f === "tfn" && number) || (PAYROLL_OWN.includes(f) ? rows.get(f)?.state === "missing_there" : rows.get(f)?.state !== "same"));
   // the admin decided on what the screen showed: another value in Xero now is shown first
   for (const f of mine) {
-    const c = rows.get(f); if (!c || !(f in seen) && !["pay", "bank", "tax"].includes(f)) continue;
+    const c = rows.get(f); if (!c || !(f in seen) && !["pay", "bank", "tax", "super", "extras"].includes(f)) continue;
     if (seen[f] !== c.there) return json({ error: `${c.label} changed in Xero after you looked. Xero now: ${c.there || "blank"}. Nothing was changed in Xero.`, code: "changed", field: f, there: c.there }, 409);
   }
   const pay = mine.includes("pay") ? rows.get("pay") : undefined;
@@ -541,16 +625,31 @@ async function update(xero: Client, tenant: string, ordinary: readonly string[],
   }
   // rule-policy: technical xero-bank-tax 2026-12-28 owner (XERO-BANK-TAX): several accounts, special tax scales and working holiday makers are payroll's; the rules are in fixedRules.ts; no configurable value.
   for (const f of mine) {
-    const c = rows.get(f); if (!["bank", "tax", "tfn"].includes(f) || (f === "tfn" && number) || c?.send) continue;
-    return json({ error: c?.note ? `${c.note}. Nothing was changed in Xero.` : `The ${PART[f]} is not complete in Skyline yet. Nothing was changed in Xero.`, code: "payroll" }, 409);
+    const c = rows.get(f); if (!["bank", "tax", "tfn", "super", "extras"].includes(f) || (f === "tfn" && number) || c?.send) continue;
+    return json({ error: c?.note ? `${c.note}. Nothing was changed in Xero.` : `The ${PART[f]} ${f === "extras" ? "are" : "is"} not complete in Skyline yet. Nothing was changed in Xero.`, code: "payroll" }, 409);
   }
   const bank = mine.includes("bank") ? claim.bank as BankHere | null : null, tax = mine.includes("tax") ? person.details.tax! : null, tfn = mine.includes("tfn") ? answer : null, secrets = [number, bank?.bsb ?? "", bank?.accountNumber ?? ""];
   if (mine.includes("bank") && (!bank || bank.accountName.length > 32)) return json({ error: bank ? "Xero takes an account name of up to 32 characters. Shorten it under Bank details first." : "Add the bank details first." }, 409);
+  // super and extras: what Skyline has, and the fund in Xero. A fund that Xero does not take holds back only the super.
+  // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): only lines Skyline added change, and one super guarantee line is added when there is none; the rules are in fixedRules.ts; no configurable value.
+  const own = mine.includes("super") || mine.includes("extras") ? await db("hr_xero_super_context", { p_profile: profile }, "The super details could not be read.") as unknown as SuperHere : null;
+  let fund = "", held: { reason: string; code: string; status: number } | null = null, accounts: Row = {}; secrets.push(own?.fundBsb ?? "", own?.fundAccount ?? "");
+  const hold = (e: unknown) => { const code = e instanceof Stop ? String(e.extra.code ?? "") : ""; held = { reason: e instanceof Stop ? [e.message, ...((e.extra.details as string[] | undefined) ?? [])].join(" ") : "Xero did not say whether it took the super. Retry reads Xero first, so nothing is changed twice.", code, status: e instanceof Stop ? e.status : 502 }; mine = mine.filter((f) => f !== "super"); };
+  if (mine.includes("super")) {
+    try { const f = await fundInXero(xero, tenant, own!, token, secrets); fund = f.id; await db("hr_xero_lines_store", { p_profile: profile, p: { fund: f } }, "The super fund could not be saved."); accounts = await superAccounts(xero, tenant); }
+    catch (e) { if (e instanceof Wait) throw e; hold(e); }
+  }
+  const notYet = () => { job.left = ["super"]; return json({ error: held!.reason, ...(held!.code ? { code: held!.code } : {}), left: ["super"], updated: mine.length }, held!.status); };
+  if (!mine.length && held) return notYet();
   if (!mine.length) { await db("hr_xero_update_finish", { p_profile: profile, p_fields: [], p_details: was, p_by: by }, "The result could not be saved."); return json({ ok: true, updated: 0, already: true }); }
   // Xero needs the names and the date of birth in every request: its own values, unless ours were chosen
   // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): only the ordinary pay line changes, on the pay item payroll chose when it chose one; the rules are in fixedRules.ts; no configurable value.
+  const member = (e: Row) => memberships(e).find((m) => m.SuperFundID === fund && text(m.EmployeeNumber).toLowerCase() === own!.member.toLowerCase()), joined = fund ? text(member(theirs)?.SuperMembershipID) : "";
+  let template = pay ? payTemplateWith(theirs, ordinary, was.ordinaryRateId || person.details.ordinaryRateId!, person.details.pay!) : templateOf(theirs);
+  const extra = mine.includes("extras") ? templateWithExtras(template, own!.extras) : null; if (extra) template = extra.template;
+  if (joined) template = templateWithSuper(template, joined, own!.lineId, accounts);
   const employee = { ...employeeBody(was, ["firstName", "lastName", "dateOfBirth"]), ...employeeBody(person.details, mine.filter((f) => f !== "pay")),
-    ...(pay ? { PayTemplate: payTemplateWith(theirs, ordinary, was.ordinaryRateId || person.details.ordinaryRateId!, person.details.pay!) } : {}),
+    ...(pay || extra || joined ? { PayTemplate: template } : {}), ...(fund && !joined ? { SuperMemberships: [...memberships(theirs), { SuperFundID: fund, EmployeeNumber: own!.member }] } : {}),
     ...(bank ? { BankAccounts: bankBody(bank, (theirs.BankAccounts as Row[] | undefined)?.[0]) } : {}), ...(tax || tfn ? { TaxDeclaration: taxBody((theirs.TaxDeclaration ?? {}) as Row, tax, tfn) } : {}), EmployeeID: id };
   let r: Awaited<ReturnType<Client["call"]>>;
   try { r = await xero.call(tenant, path, { method: "POST", body: JSON.stringify([employee]), headers: { "Idempotency-Key": await idempotencyKey("update", [tenant, String(theirs.UpdatedDateUTC ?? ""), String(claim.attempt ?? 0), forKey(employee), ...(number ? [crypto.randomUUID()] : [])]) } }); }
@@ -571,18 +670,68 @@ async function update(xero: Client, tenant: string, ordinary: readonly string[],
     if (got.kind !== want.kind || Number(got.amount) !== Number(want.amount) || (want.kind === "salary" && Number(got.hoursWeek) !== Number(want.hoursWeek))) { await store(after!); return json({ error: "Xero answered, but still has other pay. Payroll checks it in Xero." }, 502); }
   }
   let lost = false;
+  if ((extra || fund) && !after) return json({ error: "Xero took the change, but could not be read back. Retry reads Xero first, so nothing is changed twice." }, 502);
+  if (extra) {
+    const got = extrasOf(after!, ordinary) ?? [], at = (x: XeroExtra) => got.find((g) => g.kind === x.kind && g.id === x.id);
+    if (extra.made.some((x) => at(x)?.count !== 1 || Number(at(x)?.amount) !== Number(x.amount)) || extra.gone.some((x) => at(x))) { await store(after!); return json({ error: "Xero answered, but does not show the new regular extras. Payroll checks them in Xero." }, 502); }
+    const id = (x: XeroExtra) => ({ kind: x.kind, id: x.id });
+    await db("hr_xero_lines_store", { p_profile: profile, p: { made: extra.made.map(id), gone: extra.gone.map(id) } }, "Xero was updated, but the result could not be saved here. Press Retry.");
+  }
+  if (fund) {
+    try { after = await superLine(xero, tenant, path, after!, text(member(after!)?.SuperMembershipID), own!.lineId, accounts, employeeBody(was, ["firstName", "lastName", "dateOfBirth"]), id, secrets, String(claim.attempt ?? 0));
+      await db("hr_xero_lines_store", { p_profile: profile, p: listOf(theirs, "SuperLines").some((l) => guarantee(l) && l.SuperMembershipID === member(after!)?.SuperMembershipID) ? {} : { membershipId: text(member(after)?.SuperMembershipID) } }, "Xero took the super, but the result could not be saved here. Press Retry."); }
+    catch (e) { if (e instanceof Wait) held = { reason: waitText(e), code: "wait", status: 429 }; else hold(e); mine = mine.filter((f) => f !== "super"); }
+  }
   if (bank || tax || tfn) {
     if (!after) return json({ error: "Xero took the change, but could not be read back. Retry reads Xero first, so nothing is changed twice." }, 502);
     const b = bankOf(after), t = taxOf(after), wrong = [...(bank && !sameBank(b, bank) ? ["bank"] : []), ...(tax && !sameTax(t, tax) ? ["tax"] : []), ...(tfn && t.tfn !== (tfn.number ? "number" : tfn.reason) && !(tfn.number && !t.tfn) ? ["tfn"] : [])];
     if (wrong.length) { await store(after); return json({ error: `Xero answered, but does not show the new ${listed(wrong)}. Payroll checks it in Xero.` }, 502); }
     lost = !tfn && was.tax?.tfn === "number" && t.tfn !== "number";
   }
-  const sent = Object.fromEntries(mine.filter((f) => !["pay", "bank", "tax", "tfn"].includes(f)).map((f) => (f === "ordinaryRate" ? ["ordinaryRateId", person.details.ordinaryRateId] : [f, person.details[f as keyof XeroDetails]])));
+  const sent = Object.fromEntries(mine.filter((f) => !["pay", "bank", "tax", "tfn", "super", "extras"].includes(f)).map((f) => (f === "ordinaryRate" ? ["ordinaryRateId", person.details.ordinaryRateId] : f === "calendar" ? ["calendarId", person.details.calendarId] : [f, person.details[f as keyof XeroDetails]])));
   await db("hr_xero_update_finish", { p_profile: profile, p_fields: [...mine], p_details: after ? detailsOf(after, ordinary) : { ...was, ...sent }, p_by: by, p_tfn: !!tfn?.number }, "Xero was updated, but the result could not be saved here. Press Read from Xero.");
   // Xero had a tax file number before and does not show one now: said at once, since only a person can type it again
-  if (lost) { job.left = ["tfn"]; return json({ error: "Xero took the tax details, but no longer shows a tax file number. Type it again under Tax details.", code: "tfn_lost" }, 502); }
+  if (lost) { job.left = held ? ["tfn", "super"] : ["tfn"]; return json({ error: "Xero took the tax details, but no longer shows a tax file number. Type it again in the Payroll form.", code: "tfn_lost" }, 502); }
+  if (held) return notYet();
   if (job.owed && was.tax?.tfn !== "number") { try { await db("hr_xero_update_failed", { p_profile: profile, p_tenant: tenant, p_fields: ["tfn"], p_reason: job.owed, p_by: by }, "not saved"); } catch { /* the rest is updated */ } }
   return json({ ok: true, updated: mine.length });
+}
+
+/** The fund in Xero, added when Xero does not have it yet. */
+async function fundInXero(xero: Client, tenant: string, s: SuperHere, token: string, secrets: string[]): Promise<ReturnType<typeof fundRow>> {
+  const has = findFund(await xero.pages(tenant, `${PAYROLL}/Superfunds`, "SuperFunds", "super funds"), s);
+  if (has) return fundRow(has);
+  if (s.choice === "default") throw new Stop(409, "The organisation's default super fund is no longer in Xero. Choose it again in Payroll setup.");
+  if (s.choice === "own" && !s.usi) throw new Stop(409, "Their super fund is no longer in Xero. Choose it again.");
+  if (allowed(token, "payroll.settings") === false) throw new Stop(409, `Their super fund is not in Xero yet. ${RECONNECT}`, { code: "reconnect" });
+  const fund: Row = s.choice === "smsf" ? { Type: "SMSF", Name: s.fundName, ABN: s.fundAbn, BSB: s.fundBsb, AccountNumber: s.fundAccount, AccountName: s.accountName, ElectronicServiceAddress: s.serviceAddress }
+    : { Type: "REGULATED", USI: s.usi, Name: s.fundName, ...(s.fundAbn ? { ABN: s.fundAbn } : {}) };
+  const r = await xero.call(tenant, `${PAYROLL}/Superfunds`, { method: "POST", body: JSON.stringify([fund]), headers: { "Idempotency-Key": await idempotencyKey("fund", [tenant, new Date().toISOString().slice(0, 13), JSON.stringify(fund)]) } });
+  if (r.status === 401 || r.status === 403) throw new Stop(409, `Their super fund is not in Xero yet. ${RECONNECT}`, { code: "reconnect" });
+  const made = (r.data?.SuperFunds as Row[] | undefined)?.[0], id = text(made?.SuperFundID);
+  if (r.ok && id && id !== NO_ID) return { ...fundRow({ ...fund, ...made }), id };
+  if (r.status >= 500 || r.ok) throw new Stop(502, "Xero did not say whether it took the super fund. Retry reads Xero first, so nothing is added twice.");
+  throw new Stop(502, "Xero did not accept the super fund.", { details: messages(r.data, secrets) });
+}
+/** The accounts payroll uses for super, for a new super line; none when Xero does not say. */
+async function superAccounts(xero: Client, tenant: string): Promise<Row> {
+  try {
+    const list = ((await xero.call(tenant, `${PAYROLL}/Settings`)).data?.Settings as Row | undefined)?.Accounts as Row[] | undefined, code = (type: string) => text(list?.find((a) => a.Type === type)?.Code), expense = code("SUPERANNUATIONEXPENSE"), liability = code("SUPERANNUATIONLIABILITY");
+    return { ...(expense ? { ExpenseAccountCode: expense } : {}), ...(liability ? { LiabilityAccountCode: liability } : {}) };
+  } catch (e) { if (e instanceof Wait) throw e; return {}; }
+}
+/** One super guarantee line on their membership; a second request only when the membership is new. The employee as Xero has them afterwards. */
+async function superLine(xero: Client, tenant: string, path: string, now: Row, membership: string, mine: string, accounts: Row, names: Row, id: string, secrets: string[], attempt: string): Promise<Row> {
+  if (!membership) throw new Stop(502, "Xero answered, but does not show the super membership.");
+  const on = (e: Row) => { const l = listOf(e, "SuperLines").filter(guarantee); return l.length === 1 && l[0].SuperMembershipID === membership; };
+  if (on(now)) return now;
+  const body = { ...names, PayTemplate: templateWithSuper(templateOf(now), membership, mine, accounts), EmployeeID: id };
+  const r = await xero.call(tenant, path, { method: "POST", body: JSON.stringify([body]), headers: { "Idempotency-Key": await idempotencyKey("super", [tenant, String(now.UpdatedDateUTC ?? ""), attempt, JSON.stringify(body)]) } });
+  if (r.status >= 500) throw new Stop(502, "Xero has the super fund, but did not say whether it took the super guarantee line. Retry reads Xero first.");
+  if (!r.ok) throw new Stop(502, "Xero has the super fund, but did not accept the super guarantee line.", { details: messages(r.data, secrets) });
+  const g = await xero.call(tenant, path), after = g.ok ? (g.data?.Employees as Row[] | undefined)?.[0] : undefined;
+  if (!after || !on(after)) throw new Stop(502, "Xero answered, but does not show the super guarantee line. Payroll checks it in Xero.");
+  return after;
 }
 
 /** The hours of a locked period after looking at what Xero has now: its calendars, and the timesheets that touch these dates. */

@@ -248,6 +248,7 @@ Edge `xero-push`: action `funds {usi | abn}` (Xero's fund products), update fiel
 
 ## Pay run (PAYROLL-ONE-PLACE stage 3, migration 20261229100000)
 - PAYROLL-LIVE-TEST (migration 20261229120000): `payrun` sends only PayrollCalendarID. With period dates Xero makes an unscheduled pay run without payslips. It is refused before anything is made when the next pay run of the calendar is another period.
+- xero-push waits up to seven seconds when another request is renewing the Xero sign-in (integration_refresh_claim gives no lease), then answers 503 instead of "reconnect".
 - Same migration: hr.xero_leave_unmatch() clears matches between paid and unpaid leave types; hr_xero_timesheets_claim hands over Xero's own leave type name; hr.xero_lines_neutral() does that for the CSV.
 - hr.xero_pay_runs: one row per pay period and Xero organisation (creating / draft / posted / failed, pay date, when, and the hours Skyline had when the draft was made). No amount of money is kept.
 - Service role only: public.hr_xero_pay_run_claim (one draft, when everybody is in Xero), hr_xero_pay_run_failed, hr_xero_pay_run_seen (what Xero has now; posted on a real organisation finishes the period through hr.xero_export_make). hr_xero_timesheets_done no longer finishes a period. A posted period refuses unlocking and hr_payroll_start.

@@ -388,14 +388,20 @@ async function handle(req: Request, job: Job): Promise<Response> {
     if (action === "update" && body.profileId && chosen.length && chosen.every((x) => (FIELDS as readonly string[]).includes(x)) && ctx?.tenantId) {
       job.failed = (reason) => db("hr_xero_update_failed", { p_profile: String(body.profileId), p_tenant: ctx.tenantId, p_fields: [...new Set([...(job.left ?? chosen), ...(job.owed ? ["tfn"] : [])])], p_reason: reason, p_by: by }, "not saved");
     }
-    const conn = await admin.from("integration_connections").select("id,connector_id,updated_at,status").eq("connector_id", "xero").order("created_at").limit(1).maybeSingle();
-    if (conn.error) return json({ error: "The Xero connection could not be read." }, 500);
-    if (!conn.data || conn.data.status === "disabled") return json({ error: "Connect Xero first (Integrations › Connections › Xero).", code: "sign_in" }, 409);
-    let token: string;
-    try { token = (await accessToken(conn.data, (n, a) => admin.rpc(n, a), (n) => Deno.env.get(n))).token; }
-    catch (e) {
-      const code = e instanceof Error ? e.message : "";
-      return json({ error: code === "oauth_configuration_missing" ? "No Xero app keys are saved yet. Add them in Integrations › Connections › Xero." : "Xero needs to be reconnected (Integrations › Connections › Xero).", code: "sign_in" }, 409);
+    let token = "";
+    for (let turn = 0; ; turn++) {
+      const conn = await admin.from("integration_connections").select("id,connector_id,updated_at,status").eq("connector_id", "xero").order("created_at").limit(1).maybeSingle();
+      if (conn.error) return json({ error: "The Xero connection could not be read." }, 500);
+      if (!conn.data || conn.data.status === "disabled") return json({ error: "Connect Xero first (Integrations › Connections › Xero).", code: "sign_in" }, 409);
+      try { token = (await accessToken(conn.data, (n, a) => admin.rpc(n, a), (n) => Deno.env.get(n))).token; break; }
+      catch (e) {
+        const code = e instanceof Error ? e.message : "";
+        // a page asks for several things at once: one request renews the sign-in, the others wait for it and use the new one
+        // rule-policy: technical payroll-live-test 2026-12-29 owner (PAYROLL-LIVE-TEST): how long a request waits for another one's renewal; no configurable value.
+        const busy = code === "oauth_refresh_busy" || code === "connection_changed"; if (busy && turn < 10) { await new Promise((f) => setTimeout(f, 700)); continue; }
+        if (busy || code === "oauth_refresh_unavailable" || code === "credential_store_unavailable" || (e instanceof Error && e.name === "TimeoutError")) return json({ error: "The Xero sign-in could not be renewed just now. Try again in a minute." }, 503);
+        return json({ error: code === "oauth_configuration_missing" ? "No Xero app keys are saved yet. Add them in Integrations › Connections › Xero." : "Xero needs to be reconnected (Integrations › Connections › Xero).", code: "sign_in" }, 409);
+      }
     }
     if (!token) return json({ error: "Connect Xero first (Integrations › Connections › Xero).", code: "sign_in" }, 409);
 

@@ -20521,5 +20521,24 @@
       "d3136d7cdc5c2233e492c55c6fb65cee265ac23360ce11684d95a0089aeb4447",
       "d5ea475090b8e8fe9a31ce9f3007367ab10f40d7fe46f446c5753c65cff8ee26"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "payroll-live-test-2-server",
+    "reason": "PAYROLL-LIVE-TEST (owner 2026-12-29): a request waits for another one's renewal of the Xero sign-in; no rule of its own.",
+    "fingerprints": [
+      "562cf0a6a2143cdb127d3b0fa8654d927d304eba7e83bd802cbbea6b36d9123a"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "payroll-live-test-2-screens",
+    "reason": "PAYROLL-LIVE-TEST (owner 2026-12-29): an empty pay run is never called ready to post, and the Demo Company tick; the rules are in fixedRules.ts.",
+    "fingerprints": [
+      "21a644a59c70a6b3a03f05f3d5f43d2ec9c43df80aaeaa20315f571a5936ce7d",
+      "23a13a28f60103b144ebc8db35ffc024efa2588a8af6026ffd818a11fe78bbc6",
+      "863940eb45f22a5f908f17e9b0210b24c7c7980c4b2caa2cc595e89f80fb7de0",
+      "8a5b8f8599275e829b6ddcfc12740fb6d31a2268ec20e1a650f8e9f7dbbc0c2c"
+    ]
   }
 ]

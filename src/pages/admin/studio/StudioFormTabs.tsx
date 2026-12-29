@@ -92,24 +92,11 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
     {isFillInForm(kind) ? <p className="text-sm text-foreground-600" data-testid="fill-in-intro">The questions people answer in their workspace. A question can be required, and can depend on the answer to another question. Nothing reaches anyone until you publish, then choose who fills it in under Publish.</p> :
       <p className="text-sm text-foreground-600">{letter ? "What staff are asked before this letter is made. Each question stands in the wording." : `The online ${workflowName(kind)}: what each step asks. Questions marked with a lock are needed for ${kind === "application_form" ? "the CoE, the USI or government reporting" : "Skyline's own checks and records"} and stay.${isQuestionForm(kind) ? kind === "staff_registration_form" ? " This form is filled in online: the answers are kept on the employee record and print as a PDF from there." : " Its pages stay the uploaded PDF; a question you add is printed on a page after them." : ""}`}{editing ? " Nothing reaches anyone until you publish." : ""}</p>}
     <div className="flex flex-wrap items-center gap-3">{editing ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={add} data-testid="form-add">Add a question</Button> : null}
-      {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
-      {editing && isFillInForm(kind) ? <label className="text-sm text-foreground-700">{reading ? "Reading the file…" : "Or read the questions from a PDF or Word file"}
-        <input type="file" accept=".pdf,.docx,application/pdf" className="ml-2 inline-block text-sm" disabled={reading} data-testid="fill-in-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) readFile(f); }} /></label> : null}</div>
+</div>
     {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
     {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
-    {isFillInForm(kind) ? <div className="rounded-md border border-background-200 p-3 text-sm" data-testid="fill-in-action">
-      <label className="block font-medium text-foreground-800">What sending this form does
-        <select className="mt-1 block w-full max-w-md rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm font-normal" value={sends} disabled={!editing} title={editing ? undefined : "Press Edit to change it"} data-testid="fill-in-action-select"
-          onChange={(e) => { const chosen = actions.find((a) => a.key === e.target.value);
-            // the questions the request needs are added with their own names; ones already there are left as they are
-            const need = (chosen?.questions ?? []).filter((n) => !form.added.some((f) => f.key === n.key)).map((n) => ({ ...n, step: "questions", by: "student" as const }) as AddedField);
-            onChange({ ...content, ...({ action: chosen?.key || undefined } as object), form: { ...form, added: [...form.added, ...need] } }); }}>
-          <option value="">It keeps the answers (a survey, a questionnaire, an acknowledgement)</option>{actions.map((a) => <option key={a.key} value={a.key}>It sends a {a.label.toLowerCase()}</option>)}</select></label>
-      {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
-      {actions.find((a) => a.key === sends) ? <p className="mt-2 text-xs text-foreground-600">{actions.find((a) => a.key === sends)!.detail} Handled by {actions.find((a) => a.key === sends)!.department}: the request is made there once, by that workflow's own rules, and its status is read from there. Its questions ({actions.find((a) => a.key === sends)!.questions.filter((n) => n.required).map((n) => n.label).join(", ")}) must stay; you can add more.</p>
-        // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
-        : <p className="mt-2 text-xs text-foreground-600">Refunds, complaints, appeals, transfers and the other requests are not offered here yet: they keep their own screens.</p>}
-    </div> : null}
+    {/* STUDIO-SIMPLE (owner 2026-12-29: "remove these"): no reading from a file and no "what sending does" picker; a form that already sends a request keeps it */}
+    {isFillInForm(kind) && actions.find((a) => a.key === sends) ? <p className="text-xs text-foreground-600" data-testid="fill-in-action">Sending it makes a {actions.find((a) => a.key === sends)!.label.toLowerCase()} in {actions.find((a) => a.key === sends)!.department}.</p> : null}
     {readNote ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800" data-testid="fill-in-read-note">{readNote}</p> : null}
     {problems.length ? <ul className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-question-problems">{problems.map((x) => <li key={x.f.key}>{x.f.label || "New question"}: {x.why}</li>)}</ul> : null}
     {reasons || letter ? <FormQuestionList spec={spec} form={form} base={base?.form ?? EMPTY_FORM} onChange={set} reasonOf={reasonOf} open={open} onOpen={setOpen} readOnly={!editing} /> : <p className="text-sm text-foreground-500">Loading…</p>}
@@ -159,7 +146,7 @@ export function FormPoliciesTab({ item, content, items, versions, editing, onOpe
     <p className="text-foreground-600">Each policy is linked, not copied: its wording is printed on this form's letterhead and the online form shows the same version. When a policy publishes a new version, this form follows it in its next version.</p>
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : null}
     {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
-    <LinksTable rows={rows} onOpen={onOpen} empty="This form includes no policy or clause yet." />
+    <LinksTable rows={rows} onOpen={onOpen} empty="This form includes no policy, clause or signature section yet." />
     {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): including or removing a policy needs the form checked out; display only. */}
     {editing ? <>
       {rows.length ? <ul className="flex flex-wrap gap-2">{rows.map((r) => <li key={r.item}><Button size="sm" variant="outline" icon="ri-close-line" onClick={() => remove(r.item)} data-testid="form-policy-remove">Remove {r.name}</Button></li>)}</ul> : null}
@@ -167,9 +154,9 @@ export function FormPoliciesTab({ item, content, items, versions, editing, onOpe
         {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
         <select className="min-w-64 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={pick} onChange={(e) => setPick(e.target.value)} data-testid="form-policy-pick">
           {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
-          <option value="">{choices.length ? "Pick a policy or clause to include…" : "No other published policy or clause"}</option>
+          <option value="">{choices.length ? "Pick a policy, clause or signature section to include…" : "No other published policy, clause or signature section"}</option>
           {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
-          {choices.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.kind === "policy" ? "policy" : i.kind}, {numberOf(versionInUse(versions, i.id)!)})</option>)}</select>
+          {([["policy", "Policies"], ["clause", "Clauses"], ["declaration", "Signature and declaration sections"]] as const).map(([k, label]) => choices.some((i) => i.kind === k) ? <optgroup key={k} label={label}>{choices.filter((i) => i.kind === k).map((i) => <option key={i.id} value={i.id}>{i.name} ({numberOf(versionInUse(versions, i.id)!)})</option>)}</optgroup> : null)}</select>
         {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
         <Button size="sm" icon="ri-add-line" disabled={!pick || busy} onClick={() => void include()} data-testid="form-policy-include">{busy ? "Including…" : "Include"}</Button></div>
       <p className="text-xs text-foreground-500">Only published policies can be included. Press Save and publish (or Save as a draft) to keep it.</p>

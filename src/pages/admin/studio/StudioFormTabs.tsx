@@ -7,6 +7,8 @@ import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-ht
 import { FORMS_NEEDED, audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
 import { DEPARTMENTS } from "@/lib/departments";
 import { useEffect, useMemo, useRef, useState } from "react";
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { conditionHolds } from "../../../../supabase/functions/_shared/document-form";
 import { Button } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import FormQuestionList from "@/pages/admin/components/signing/FormQuestionList";
@@ -365,10 +367,10 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
       <section className="space-y-2"><div className="flex items-center justify-between"><h3 className="font-heading font-semibold">The online form</h3>
         <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
         {!content.form ? <p className="text-amber-900">The questions are not managed here yet: this is Skyline's own form.</p> : null}
-        {sections.intro ? <div className="prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-intro" dangerouslySetInnerHTML={{ __html: sections.intro }} /> : null}
+        {sections.intro ? <div className={`${WORDING} rounded-md border border-background-200 bg-white p-4`} data-testid="studio-form-intro" dangerouslySetInnerHTML={{ __html: sections.intro }} /> : null}
         {spec ? <OnlineFormPreview all spec={spec} form={isFillInForm(content.form_kind) ? { ...form, added: form.added.filter((f) => f.type !== "signature") } : form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}
         {/* // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the policies and the form's own wording follow the questions; display only. */}
-        {sections.policies ? <div className="prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-sections" dangerouslySetInnerHTML={{ __html: sections.policies }} /> : null}
+        {sections.policies ? <div className={`${WORDING} rounded-md border border-background-200 bg-white p-4`} data-testid="studio-form-sections" dangerouslySetInnerHTML={{ __html: sections.policies }} /> : null}
         {/* // rule-policy: technical form-signature 2026-12-29 owner (FORM-SIGNATURE): the signature comes last, after the policies, under its declaration; display only. */}
         {isFillInForm(content.form_kind) ? form.added.filter((f) => f.type === "signature").map((f) => <div key={f.key} className="space-y-2 rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-signature">
           <h4 className="font-semibold text-foreground-900">Declaration and signature</h4>
@@ -438,4 +440,38 @@ function FieldsLook({ fields }: { fields: readonly AddedField[] }) {
         : f.type === "date" ? <div className={`${box} flex h-8 items-center justify-end px-2 text-foreground-400`}><i className="ri-calendar-line" aria-hidden="true" /></div>
         : <div className={`${box} ${f.type === "long_text" ? "h-16" : "h-8"}`} />}
     </div>; })}</div>;
+}
+
+/** FORM-WORKSPACE (owner 2026-12-29: "show me after publishing how the front end wizard looks to fill up the full form"): the form as a person
+ *  fills it in from their workspace: the "form to fill in" bar, then the form itself with the same question inputs and checks the workspace
+ *  uses, its wording first, the policies, and the declaration and signature last. Nothing is sent from here. */
+// rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): a preview of the workspace form before publishing; nothing is sent; display only.
+export function FormWorkspaceStep({ item, content, versions }: { item: StudioItem; content: TemplateContent; versions: StudioVersion[] }) {
+  const form = content.form ?? EMPTY_FORM;
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [sections, setSections] = useState({ intro: "", policies: "" });
+  const [phone, setPhone] = useState(false);
+  useEffect(() => { let live = true; void fillInSections(content, versions).then((h) => { if (live) setSections({ intro: sanitizeRichHtml(h.intro), policies: sanitizeRichHtml(h.policies) }); }); return () => { live = false; }; }, [content, versions]);
+  const shown = form.added.filter((q) => conditionHolds(q.showIf, answers));
+  const questions = shown.filter((q) => q.type !== "signature"), signs = shown.filter((q) => q.type === "signature");
+  const change = (name: string, value: string) => setAnswers((a) => ({ ...a, [name]: value }));
+  const title = content.title || item.name;
+  return <div className="space-y-3 text-sm" data-testid="form-workspace-step">
+    <div className="flex items-center justify-between"><p className="text-foreground-600">This is the form people open from their workspace once it is published and made available. Try it: nothing is sent.</p>
+      <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
+    <div className={`mx-auto space-y-3 rounded-lg border border-background-300 bg-background-50 p-3 ${phone ? "max-w-sm" : "max-w-3xl"}`}>
+      <div className="flex flex-wrap items-center gap-3 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sky-950"><i className="ri-survey-line" aria-hidden="true" /><span className="flex-1">You have a form to fill in: {title}.</span><span className="rounded-md bg-primary-600 px-2 py-1 text-xs font-medium text-white">Fill it in</span></div>
+      <div className="space-y-4 rounded-md border border-background-200 bg-white p-4">
+        <div className="flex items-center justify-between border-b border-background-200 pb-2"><h3 className="font-heading text-base font-semibold text-foreground-900">{title}</h3><span className="text-xs text-foreground-500">Close</span></div>
+        <p className="text-foreground-600">Questions marked * must be answered. You send this form once.</p>
+        {sections.intro ? <div className={WORDING} dangerouslySetInnerHTML={{ __html: sections.intro }} /> : null}
+        {questions.length ? <AddedFields idPrefix="studio-ws-" fields={questions} answers={answers} errors={{}} onChange={change} /> : <p className="text-foreground-500">No questions yet: write them in Full Form or Form Builder.</p>}
+        {sections.policies ? <div className={`${WORDING} border-t border-background-200 pt-3`} dangerouslySetInnerHTML={{ __html: sections.policies }} /> : null}
+        {signs.length ? <div className="space-y-2 border-t border-background-200 pt-3"><h4 className="font-semibold text-foreground-900">Declaration and signature</h4>
+          {signs.map((f) => <div key={f.key}>{f.help ? <ul className="mb-2 list-disc space-y-1 pl-5 text-foreground-800">{declarationText(f.help).split("\n").map((l) => <li key={l}>{l}</li>)}</ul> : null}
+            <AddedFields idPrefix="studio-ws-sign-" fields={[{ ...f, help: undefined }]} answers={answers} errors={{}} onChange={change} /></div>)}</div> : null}
+        <div className="flex justify-end border-t border-background-200 pt-3"><Button size="sm" disabled title="A preview: nothing is sent">Send</Button></div>
+      </div>
+    </div>
+  </div>;
 }

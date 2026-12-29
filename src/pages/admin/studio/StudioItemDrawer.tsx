@@ -1,7 +1,7 @@
 // DOCUMENT-STUDIO stage 1: one component in a drawer over the Studio screen (?open=<id>): its content (check out, edit, check in),
 // approval, versions (compare, restore, copy), Where used and history.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
-import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormBodyTab, FormPublishStep } from "./StudioFormTabs";
+import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormBodyTab, FormPublishStep, FormWorkspaceStep } from "./StudioFormTabs";
 import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
@@ -66,7 +66,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   /** The exact version to show (an earlier one opened from a list, a link or the address); null is the one in use. */
   versionId?: string | null; onVersion?: (id: string | null) => void;
 }) {
-  const [tab, setTab] = useState<"content" | "questions" | "policies" | "body" | "publish" | "relies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
+  const [tab, setTab] = useState<"content" | "questions" | "policies" | "body" | "publish" | "workspace" | "relies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
   const shared = useStudioShared();
   const [flow, setFlow] = useState<"update" | "restore" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -185,7 +185,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // FORM-STEPS (owner 2026-12-29: "make wizard publish doc alike this"): a fill-in form is made in steps, Full Form > Form Builder > Policies > Preview > Publish,
   // with Next between them; versions, relationships and history sit aside as small links.
   // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): a fill-in form is made step by step, published from its last step; display only.
-  const steps: Array<[typeof tab, string]> = fillIn ? [["body", "Full Form"], ["questions", "Form Builder"], ["policies", "Policies"], ["preview", "Preview"], ["publish", "Publish"]] : [];
+  const steps: Array<[typeof tab, string]> = fillIn ? [["body", "Full Form"], ["questions", "Form Builder"], ["policies", "Policies"], ["preview", "Preview"], ["workspace", "Workspace"], ["publish", "Publish"]] : [];
   const stepAt = steps.findIndex(([id]) => id === tab);
   const nextStep = stepAt >= 0 && stepAt < steps.length - 1 ? steps[stepAt + 1] : null;
   // the number and everything else a publication changes, worked out by the server that then does it
@@ -196,7 +196,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
   // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
-  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={viewing ? <><Button variant="outline" icon="ri-arrow-left-line" onClick={() => onVersion?.(null)} data-testid="studio-view-back">Back to the one in use</Button><Button variant="outline" onClick={onClose}>Close</Button></> : mineOut && (view === "content" || view === "questions" || view === "policies" || view === "body" || view === "preview" || view === "publish")
+  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={viewing ? <><Button variant="outline" icon="ri-arrow-left-line" onClick={() => onVersion?.(null)} data-testid="studio-view-back">Back to the one in use</Button><Button variant="outline" onClick={onClose}>Close</Button></> : mineOut && (view === "content" || view === "questions" || view === "policies" || view === "body" || view === "preview" || view === "workspace" || view === "publish")
       ? <div className="flex w-full flex-wrap items-end gap-2" data-testid="studio-save-bar">
           {stepAt > 0 ? <Button size="sm" variant="outline" icon="ri-arrow-left-line" onClick={() => setTab(steps[stepAt - 1][0])} data-testid="form-step-back">Back</Button> : null}
           {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a first version needs no "what changed": it is recorded as the first version; display only. */}
@@ -404,6 +404,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
       {/* // rule-policy: technical policy-steps 2026-12-29 owner (POLICY-STEPS): a policy's Relies on is its own step once it has a published version; display only. */}
       {view === "relies" ? <ReliesOn itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} items={items} versions={versions} readOnly={!mineOut} /> : null}
+      {view === "workspace" ? <FormWorkspaceStep item={item} content={content as TemplateContent} versions={versions} /> : null}
       {view === "publish" ? <div className="space-y-4">
         {/* // rule-policy: technical studio-tidy 2026-12-29 owner (FORM-STEPS): Document Studio forms, publishing and workflow screens; display only, the server checks each step. */}
         <FormPublishStep content={content as TemplateContent} letterhead={(() => { const d = defaultLetterheadRef(items, versions); const v = d ? versions.find((x) => x.id === d.version) : undefined; return d && v ? `${items.find((i) => i.id === d.item)?.name ?? "Letterhead"} ${numberOf(v)}` : ""; })()} department={departmentName(item.department)} onDepartment={(d) => void run(() => studioRel("set_scope", { item: item.id, department: d }), `Its owning department is now ${d}.`)}

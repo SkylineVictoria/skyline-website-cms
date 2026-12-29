@@ -54,7 +54,8 @@ export async function fullFormQuestions(name: string, sections: string[], versio
 export async function createCatalogueForm(f: FormNeed, versions: StudioVersion[]): Promise<{ item: string; drafted: number }> {
   // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): one draft with suggested questions, in its department; nothing published; display and steps only.
   const base: TemplateContent = { title: f.name, form: EMPTY_FORM, form_kind: "custom_form", blocks: [], variables: [] };
-  const form = await suggestQuestions(f.name, `for its ${f.policy}`, versions);
+  // FORM-STEPS (owner 2026-12-29: "create must open with new language from AI"): the new form opens on its Full Form, where the AI writes it whole
+  const form = EMPTY_FORM; void versions;
   // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): one draft with suggested questions, in its department; nothing published; display and steps only.
   const r = await studio<{ item: string }>("create", { kind: "form_template", name: f.name, description: `A form for the ${f.policy}.`, content: { ...base, form } });
   await studioRel("set_scope", { item: r.item, department: f.dept }).catch(() => undefined);

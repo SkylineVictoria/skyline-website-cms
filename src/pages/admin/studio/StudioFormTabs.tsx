@@ -5,7 +5,7 @@ import { fullFormQuestions, suggestQuestions } from "@/lib/catalogueForm";
 import { aiWrite } from "@/lib/studioAi";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import { FORMS_NEEDED, audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import FormQuestionList from "@/pages/admin/components/signing/FormQuestionList";
@@ -193,6 +193,12 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
     return bodyText(o[0]?.html ?? "");
   };
   // everything at once: questions, the policy the form belongs to, the wording and the signature; nothing is shown half made
+  const declaration = (name: string) => aiWrite("declaration", `The declaration the person signs at the end of the "${name}" form of an Australian RTO, as "I declare that" statements: the information is true and correct, they understand what happens if it is not, and they consent to it being used as the privacy notice says. ${RULES_FOR[audience] ?? ""}`.slice(0, 1000), "").then((o) => declarationText(bodyText(o[0]?.html ?? "")), () => "");
+  // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): every full form ends with one required signature under its declaration; display only.
+  const withSignature = (f: FormDelta, decl: string): FormDelta => { const rest = f.added.filter((q) => q.type !== "signature"); const spec = specOfContent({ ...content, form: { ...f, added: rest } }, versions);
+    const made = spec ? questionByHand({ ...f, added: rest }, spec) : null;
+  // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): every full form ends with an "I declare" declaration and one required signature; display only.
+    return made ? { ...f, added: [...rest, { ...made, key: made.key.replace("x_new_question_", "x_signature_"), label: "Signature", type: "signature", required: true, showIf: undefined, help: decl || "I declare that the information I have given in this form is true and correct." }] } : f; };
   const generate = () => { setBusy("all"); setError(""); setNote("");
     void (async () => {
       const name = content.title ?? item.name;
@@ -204,15 +210,11 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       // the questions, the declaration and the wording are written side by side; nothing is shown until all are back
       const [f, decl] = await Promise.all([
         fullFormQuestions(name, sections, versions),
-        aiWrite("declaration", `The declaration the person signs at the end of the "${name}" form of an Australian RTO: the information is true and correct, they understand what happens if it is not, and they consent to it being used as the privacy notice says. ${RULES_FOR[audience] ?? ""}`.slice(0, 1000), "").then((o) => declarationText(bodyText(o[0]?.html ?? "")), () => ""),
+        declaration(name),
       ]);
       if (!f.added.length) throw new Error("The form could not be written: try again.");
-      const spec = specOfContent({ ...content, form: f }, versions);
-      const rest = f.added.filter((q) => q.type !== "signature");
-      const made = spec ? questionByHand({ ...f, added: rest }, spec) : null;
-      // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): every full form ends with one required signature under its declaration; display only.
-      const signature: AddedField | null = made ? { ...made, key: made.key.replace("x_new_question_", "x_signature_"), label: "Signature", type: "signature", required: true, showIf: undefined, help: decl || "I declare that the information I have given in this form is true and correct." } : null;
-      let c: TemplateContent = { ...content, form: { ...f, added: [...rest, ...(signature ? [signature] : [])] } };
+      const signed = withSignature(f, decl), rest = signed.added.filter((q) => q.type !== "signature"), signature = signed.added.some((q) => q.type === "signature");
+      let c: TemplateContent = { ...content, form: signed };
       const policy = need ? items.find((i) => i.kind === "policy" && i.status === "active" && i.name.trim().toLowerCase() === need.policy.trim().toLowerCase() && versionInUse(versions, i.id)) : undefined;
       // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): only the policy the catalogue names for the form, and only when it is published; display only.
       if (policy && !(c.blocks ?? []).some((b) => b.type === "part" && b.part.item === policy.id)) c = await withPolicy(c, policy.id, items, versions);
@@ -224,6 +226,19 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
     })().catch((e: Error) => setError(e.message)).finally(() => setBusy("")); };
   const used = tokensOf(text);
   const sig = form.added.find((q) => q.type === "signature");
+  // FORM-STEPS (owner 2026-12-29: "show full form with proper language, dont ask user to click button"): a form being edited without its
+  // wording gets it written by the AI on its own (the whole form when it has no questions either); once per opening, never over typed wording.
+  // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): missing wording is written by the AI when the form is opened for editing; display only.
+  const autoRan = useRef(false);
+  useEffect(() => { if (!editing || autoRan.current || busy || (text.trim() && form.added.some((q) => q.type === "signature"))) return; autoRan.current = true;
+    if (!form.added.length) { generate(); return; }
+    const noSig = !form.added.some((q) => q.type === "signature");
+    setBusy("body"); setError("");
+    void Promise.all([text.trim() ? Promise.resolve(text) : writeBody(content), noSig ? declaration(content.title ?? item.name) : Promise.resolve("")]).then(([t, decl]) => {
+      const c = noSig ? { ...content, form: withSignature(form, decl) } : content;
+      onChange(withBody(c, t)); setText(t);
+    }, (e: Error) => setError(e.message || "The AI could not write it just now: press Write the full form again with AI.")).finally(() => setBusy(""));
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the form opens for editing
   return <div className="space-y-3 text-sm" data-testid="studio-form-body">
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : null}
     {note ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-green-900" data-testid="form-body-note">{note}</p> : null}
@@ -241,8 +256,8 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
         {/* // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): the wording is edited in place or written by the AI; display only. */}
         {editing && text.trim() ? <div key={text} className={`${WORDING} rounded-md p-2 outline-none ring-1 ring-transparent hover:ring-background-300 focus:ring-primary-400`} contentEditable title="Click to change the wording" data-testid="form-body-text"
             onBlur={(e) => { const t = bodyText(e.currentTarget.innerHTML); if (t !== text) keep(t); }} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(bodyHtml(text)) }} />
-          : editing ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed border-background-300 p-4 text-foreground-600" data-testid="form-body-empty"><span>No wording yet: an introduction, what to have ready, the privacy notice and what happens next.</span>
-            <Button size="sm" icon="ri-magic-line" disabled={!!busy} onClick={generate} data-testid="form-body-write">Write the full form with AI</Button></div>
+          // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): missing wording is written by the AI when the form is opened for editing; display only.
+          : busy === "body" ? <p className="py-3 text-foreground-600" role="status" data-testid="form-body-writing"><i className="ri-loader-4-line mr-1 animate-spin" aria-hidden="true" />Writing the wording…</p>
           : text.trim() ? <div className={WORDING} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(bodyHtml(text)) }} /> : null}
         {editing && text.trim() ? <p className="text-xs text-foreground-500">Click the wording to change it.</p> : null}
         {form.added.length ? <div className="border-t border-background-200 pt-3"><FieldsLook fields={form.added} />

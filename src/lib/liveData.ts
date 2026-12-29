@@ -23,10 +23,12 @@ function fire(remote: boolean) {
   if (now < quietUntil) return;
   // loop breaker: a screen whose reload itself looked like a write would announce for ever; more than 20 in 30 s goes quiet for 30 s
   recent = recent.filter((t) => now - t < 30000);
-  recent.push(now);
+  // one write can announce more than once (the shared client and the caller): together they are one reload, counted once
+  if (timer === undefined) recent.push(now);
   if (recent.length > 20) { quietUntil = now + 30000; recent = []; return; }
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
+    timer = undefined;
     window.dispatchEvent(new CustomEvent(EVENT));
     if (!remote) channel?.postMessage("changed");
   }, 250);

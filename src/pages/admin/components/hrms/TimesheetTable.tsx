@@ -169,7 +169,7 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
     {error && !current ? <AdminError compact message={error} onRetry={() => void load()} /> : !current ? (periodId ? <LoadingState variant="table" rows={8} columns={3} label="Loading the hours" /> : null)
       // rule-policy: technical hours-columns-fit 2026-12-28 owner (HOURS-COLUMNS-FIT): column widths on the screen; no configurable value.
       : <HrTable testId={rows.length ? undefined : "timesheet-empty"} key={current.period.id} columns={columns} minWidth={minWidth} rows={shown} rowKey={id} rowTestId={(r) => `timesheet-row-${id(r)}`} onOpen={(r) => show(id(r))} selected={(r) => picked.includes(id(r))}
-        emptyIcon="ri-team-line" empty={rows.length ? "Nobody matches" : current.scope === "team" ? "None of your team is on this pay schedule" : "Nobody is on this pay schedule"} emptyText={rows.length ? "Change the search or the filter." : "The schedule is chosen in the Pay setup of each employee."} />}
+        emptyIcon="ri-team-line" empty={rows.length ? "Nobody matches" : current.scope === "team" ? "None of your team is on this pay schedule" : "Nobody is on this pay schedule"} emptyText={rows.length ? "Change the search or the filter." : "The schedule is chosen in the Payroll form of each employee."} />}
 
     {row && period ? <TimesheetDrawer row={row} period={period} timezone={timezone} punches={punches?.id === row.profileId ? punches.data : null} punchesError={punchesError} onRetryPunches={() => void loadPunches(row.profileId)} employeePath={employeePath?.(row.profileId)}
       review={reviewing ? { left: left.length, onNext: () => next(row.profileId) } : undefined} onClose={close}

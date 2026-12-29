@@ -10,7 +10,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { xeroCall, xeroHours, type XeroHours, type XeroHoursPerson } from "@/lib/hrmsApi";
 import { fmtDate, fmtRange, hoursLabel } from "@/lib/hrTime";
 import { showName } from "@/lib/personName";
-import { DemoTick } from "./XeroPeopleDrawers";
+import { DemoTick } from "./DemoTick";
 import { HOURS_STATE } from "./xeroText";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");

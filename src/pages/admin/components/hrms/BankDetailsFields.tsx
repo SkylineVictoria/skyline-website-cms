@@ -1,7 +1,7 @@
 import { Field, TextInput } from "@/pages/admin/components/ui";
 import type { EmployeeBank } from "@/lib/employeesApi";
 
-/** The four bank fields (account name, BSB, account number, bank name), used by Add / Edit employee and the Bank details card, which also asks the statement text. */
+/** The four bank fields (account name, BSB, account number, bank name), used by Add / Edit employee and by the Bank details card of somebody still being onboarded. */
 export default function BankDetailsFields({ value, problems, disabled, onChange }: {
   value: EmployeeBank; problems: Partial<Record<keyof EmployeeBank, string>>; disabled?: boolean; onChange: (next: EmployeeBank) => void;
 }) {

@@ -13,6 +13,7 @@
  *   - date + time and time: hour, minute and AM / PM (12-hour), typed or stepped with the arrow keys;
  *   - keyboard: arrows move a day / week, PageUp / PageDown a month (with Shift a year), Home / End the week, Enter picks, Escape closes;
  *     on the trigger: Enter / Space / ArrowDown open, Delete / Backspace clear an optional field;
+ *   - the mouse only highlights a day (CSS): it never moves the month, the keyboard day or the value (CALENDAR-HOVER, owner 2026-12-29);
  *   - a clear button when the field is optional (not required) and has a value.
  */
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type SyntheticEvent } from "react";
@@ -225,7 +226,7 @@ const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function DatePi
             {days.map((d) => {
               const p = parts(d)!; const out = p.m !== fp.m; const ok = allowed(d); const sel = d === datePart; const isToday = d === today; const isFocus = d === focus;
               return <button key={d} id={`dp-${uid}-${d}`} type="button" role="gridcell" tabIndex={-1} aria-selected={sel} aria-disabled={!ok || undefined} aria-label={`${p.d} ${MONTHS[p.m]} ${p.y}${isToday ? ", today" : ""}`}
-                disabled={!ok} onClick={() => pickDay(d)} onMouseEnter={() => { if (ok) setFocus(d); }}
+                disabled={!ok} onClick={() => pickDay(d)}
                 className={`flex h-9 items-center justify-center rounded-md text-sm transition-colors ${!ok ? "cursor-not-allowed text-foreground-300 line-through decoration-foreground-300/60"
                   : sel ? "cursor-pointer bg-primary-500 font-semibold text-background-50"
                   : `cursor-pointer ${isFocus ? "bg-primary-50" : "hover:bg-background-200"} ${out ? "text-foreground-400" : "text-foreground-900"} ${isToday ? "font-bold text-primary-700 ring-1 ring-inset ring-primary-300" : ""}`}`}>{p.d}</button>;

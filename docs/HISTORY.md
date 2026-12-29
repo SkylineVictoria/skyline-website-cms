@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 CALENDAR-HOVER: moving the mouse over a grey day no longer changes the month (live, screens only)
+Owner "CALENDAR BUG (do this first, release it on its own)". rules-register: none a fault of the calendar put right; no rule changes
+- The date field (src/components/ui/DatePicker.tsx) moved its keyboard day to the day under the mouse, and the month shown follows the keyboard day: over a grey day of the next or previous month the month jumped without a click. The mouse now only highlights. The month changes by the arrows, the month and year lists, the keyboard, or choosing a day.
+- Every other calendar was checked: BreakDatePicker (term breaks), the class, assessment, compliance and leave calendars have no action on hover, and the fields that use the browser's own calendar are not ours. Nothing else changed.
+- Checks: type-check, lint, build, 19 offline test scripts, both gates. Browser test CALENDAR-HOVER (hrms.spec.ts): the mouse over all 42 days, grey ones first and last, in a date, a date with a time, and a date with an earliest or latest day; arrows, Page Up / Down (with Shift), Home, End, Enter, the lists, and a click on a grey day.
+
 ## 2026-12-29 PAYROLL-LIVE-TEST: the first full pay period against the real Demo Company (AU), and what it showed (live: migration 20261229120000, xero-push 24)
 Owner task "Test one full pay period from Skyline to Xero", under its one-time release approval. rules-register: PAYROLL-LIVE-TEST
 - The draft pay run was empty. Skyline sent the dates of the period; with dates Xero makes an unscheduled pay run and includes nobody (Xero's guide: unscheduled pay runs make no payslips). Now only the payroll calendar is sent, so Xero makes the next scheduled one with everybody in it. Skyline first checks that the next one is this period, so no draft for other dates is left behind. A draft that was deleted in Xero is really made again (its own request number each time).

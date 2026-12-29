@@ -98,6 +98,46 @@ test("the HR menu has one Attendance item (its hours tab and the pay schedule ke
   await expect(page.getByTestId("leave-balance-annual")).toContainText("38.00 h");
 });
 
+test("CALENDAR-HOVER: the mouse over a grey day never moves the month; the arrows, the lists, the keyboard and a click still do", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signOutEverywhere(page); await signInAsAdmin(page, admin.email);
+  const pop = page.getByRole("dialog", { name: "Choose a date" }), grid = pop.getByRole("grid"), heading = pop.locator("button[aria-live]"), day = (name: string) => grid.getByRole("gridcell", { name, exact: false }).first();
+  const on = () => grid.getAttribute("aria-activedescendant").then((x) => (x ?? "").slice(-10)), trigger = (id: string) => page.getByTestId(id).locator("xpath=preceding-sibling::button[@data-date-trigger][1]");
+  /** Over every day of the six weeks, grey ones first and last, there and back: month and keyboard day stay. */
+  const sweep = async (month: string) => {
+    const before = await on(), n = await grid.getByRole("gridcell").count(); expect(n).toBe(42);
+    for (const k of [...Array(42).keys(), 0, 41, 0, 35, 6]) {
+      const b = (await grid.getByRole("gridcell").nth(k).boundingBox())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      expect(await heading.innerText(), `over day ${k + 1} of the grid`).toContain(month);
+    }
+    expect(await on()).toBe(before);
+  };
+  // date only: a grey day at both ends (December 2026 starts on a Tuesday: 30 November is shown first)
+  await page.goto("/admin/settings/attendance?tab=pay"); await page.locator("[data-testid=schedule-new]").click();
+  const anchor = page.getByTestId("schedule-anchor"); await anchor.fill("2026-12-14"); await trigger("schedule-anchor").click();
+  await sweep("December 2026"); await expect(anchor).toHaveValue("2026-12-14");
+  await day("30 November 2026").hover(); await expect(day("30 November 2026")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  // the keyboard, from the day it was on
+  await grid.focus();
+  for (const [key, want] of [["ArrowRight", "2026-12-15"], ["ArrowLeft", "2026-12-14"], ["ArrowDown", "2026-12-21"], ["ArrowUp", "2026-12-14"], ["End", "2026-12-20"], ["Home", "2026-12-14"], ["PageDown", "2027-01-14"], ["PageUp", "2026-12-14"], ["Shift+PageUp", "2025-12-14"], ["Shift+PageDown", "2026-12-14"]]) { await page.keyboard.press(key); expect(await on(), key).toBe(want); }
+  // the arrows, then the month and year lists
+  await pop.getByRole("button", { name: "Next month" }).click(); await expect(heading).toContainText("January 2027"); await sweep("January 2027"); await pop.getByRole("button", { name: "Previous month" }).click(); await expect(heading).toContainText("December 2026");
+  await heading.click(); await heading.click(); await pop.getByRole("button", { name: "2027", exact: true }).click(); await pop.getByRole("button", { name: "Feb", exact: true }).click(); await expect(heading).toContainText("February 2027");
+  // Enter picks the keyboard day, a click on a grey day picks that date
+  await grid.focus(); await page.keyboard.press("Enter"); await expect(pop).toHaveCount(0); await expect(anchor).toHaveValue("2027-02-14");
+  await anchor.fill("2026-12-14"); await trigger("schedule-anchor").click(); await day("2 January 2027").click(); await expect(pop).toHaveCount(0); await expect(anchor).toHaveValue("2027-01-02");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  // a latest and an earliest date
+  await page.goto("/admin/lms/inductions?tab=sessions"); const from = page.locator("#inductions-from"), to = page.locator("#inductions-to");
+  await from.locator("xpath=following-sibling::input[1]").fill("2026-12-10"); await to.locator("xpath=following-sibling::input[1]").fill("2026-12-16");
+  await from.click(); await sweep("December 2026"); await expect(day("17 December 2026")).toBeDisabled(); await expect(day("16 December 2026")).toBeEnabled(); await page.keyboard.press("Escape");
+  await to.click(); await sweep("December 2026"); await expect(day("9 December 2026")).toBeDisabled(); await expect(day("10 December 2026")).toBeEnabled(); await page.keyboard.press("Escape");
+  // a date with a time: a click keeps the calendar open and shows the month of the day picked
+  await page.goto(`/admin/staff/attendance?tab=hours&period=${currentPeriodId}&open=${employee.id}`); await page.getByTestId("timesheet-add-punch").click();
+  const at = page.getByTestId("correction-at"); await at.fill("2026-12-14T09:30"); await trigger("correction-at").click(); await sweep("December 2026"); await expect(at).toHaveValue("2026-12-14T09:30");
+  await day("2 January 2027").click(); await expect(heading).toContainText("January 2027"); await expect(at).toHaveValue("2027-01-02T09:30"); await sweep("January 2027"); await pop.getByRole("button", { name: "Done" }).click(); await expect(at).toHaveValue("2027-01-02T09:30");
+});
+
 test("an active employee sees the new My HR sections and punches in and out with only the valid button offered", async ({ page }) => {
   await openMyHr(page, employee.email);
   // the Staff Portal menu: every page, and no team pages for someone with no reports

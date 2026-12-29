@@ -358,7 +358,7 @@ select pg_temp.su();
 
 -- ---------------------------------------------------------------- admin sidebar rows
 select is((select string_agg(id || ':' || route, ',' order by sort_order) from public.admin_menu_items where parent_id = 'staff' and is_enabled and sort_order >= 40),
- 'staff_timesheets:/admin/staff/timesheets,staff_leave:/admin/staff/leave,staff_pay_schedules:/admin/staff/pay-schedules,staff_locations:/admin/staff/locations,staff_holidays:/admin/staff/holidays,staff_xero:/admin/staff/xero-export,staff_templates:/admin/staff/templates',
+ 'staff_timesheets:/admin/staff/timesheets,staff_leave:/admin/staff/leave,staff_pay_schedules:/admin/staff/pay-schedules,staff_locations:/admin/staff/locations,staff_holidays:/admin/staff/holidays,staff_xero:/admin/staff/payroll,staff_templates:/admin/staff/templates',
  'the HRMS menu rows in order (Templates added by 20261111100000, Locations by 20261113090000)');
 
 -- ---------------------------------------------------------------- public holiday sync (20261113150000): seeds adopted, upsert, no duplicates, manual kept, demote, failure

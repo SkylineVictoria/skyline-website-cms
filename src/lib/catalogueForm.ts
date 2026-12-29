@@ -14,31 +14,40 @@ import { EMPTY_FORM, type AddedField, type CurrentField, type FormDelta, type Re
 const text = (html: string) => html.replace(/<(br|\/p|\/tr|\/li|\/h\d)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 
 /** Questions the AI suggests for a form (none when it cannot): each checked by the same reader as a file, for a person to check before publishing. */
-/** full: FULL-FORM (owner 2026-12-29: "how do you think a staff registration form exists without name … also no sign"): the whole form, from the
- *  person's own details to the signature, following the guide given; errors are passed on instead of giving back no questions. */
-export async function suggestQuestions(name: string, purpose: string, versions: StudioVersion[], start: FormDelta = EMPTY_FORM, full?: string): Promise<FormDelta> {
-  const base: TemplateContent = { title: name, form: start, form_kind: "custom_form", blocks: [], variables: [] };
-  let form: FormDelta = start;
-  try {
-    const spec = specOfContent(base, versions);
-    if (spec) {
-      // the person filling it in is known from their workspace: their name and contact details are not asked again
-      const ask = full ? `Every question of the complete "${name}" form of an Australian RTO, in the order the form asks them. ${full} Give each question as a label followed by an answer line, and say Yes / No, a list of choices, a date, a file upload or a signature where that is the answer. End with a Signature question.`.slice(0, 1800) : `The questions of the "${name}" form of an Australian RTO (${purpose}). List only what this form must ask, each with a label and an answer line; use Yes / No or a list of choices where the answer is one of a few. Do not ask for the person's name, email or student number: the system knows who is filling it in. No headings for the college, no signature block.`.slice(0, 1000);
-      const html = (await aiWrite("form_component", ask, ""))[0]?.html ?? "";
-      if (html) {
-        const read = await signingAction<{ fields: ReadField[] }>({ action: "document_read", blank: true, text: text(html), pages: [], current: [], steps: spec.steps.map((s) => ({ id: s.id, label: s.label })), who: spec.who });
-        const types = spec.types ?? [];
-    // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): suggested questions a person checks before publishing; display and steps only.
-        for (const r of (read.fields ?? []).slice(0, full ? 60 : 30)) {
-          if (form.added.some((x) => x.label.trim().toLowerCase() === r.label.trim().toLowerCase())) continue;
-          const one = types.includes(r.type) ? r : { ...r, type: "text" as const };
-          const made: AddedField = createdField(one, form, spec, form.added.map((x) => ({ name: x.key, label: x.label, type: x.type, required: x.required, choices: x.choices }) as CurrentField));
-          form = { ...form, added: [...form.added, made] };
-        }
-      }
-    }
-  } catch (e) { if (full) throw e; /* no suggestions: questions are added by hand */ }
+/** Turns written form sections into questions (the reader used for a PDF or Word file); duplicates by label are skipped. */
+async function readQuestions(html: string, start: FormDelta, versions: StudioVersion[], name: string, limit: number): Promise<FormDelta> {
+  const spec = specOfContent({ title: name, form: start, form_kind: "custom_form", blocks: [], variables: [] }, versions);
+  if (!spec || !html.trim()) return start;
+  const read = await signingAction<{ fields: ReadField[] }>({ action: "document_read", blank: true, text: text(html), pages: [], current: [], steps: spec.steps.map((s) => ({ id: s.id, label: s.label })), who: spec.who });
+  const types = spec.types ?? [];
+  let form = start;
+  // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): suggested questions a person checks before publishing; display and steps only.
+  for (const r of (read.fields ?? []).slice(0, limit)) {
+    if (form.added.some((x) => x.label.trim().toLowerCase() === r.label.trim().toLowerCase())) continue;
+    const one = types.includes(r.type) ? r : { ...r, type: "text" as const };
+    const made: AddedField = createdField(one, form, spec, form.added.map((x) => ({ name: x.key, label: x.label, type: x.type, required: x.required, choices: x.choices }) as CurrentField));
+    form = { ...form, added: [...form.added, made] };
+  }
   return form;
+}
+
+/** Questions the AI suggests for a form (none when it cannot), for a person to check before publishing. */
+export async function suggestQuestions(name: string, purpose: string, versions: StudioVersion[], start: FormDelta = EMPTY_FORM): Promise<FormDelta> {
+  try {
+    // the person filling it in is known from their workspace: their name and contact details are not asked again
+    const ask = `The questions of the "${name}" form of an Australian RTO (${purpose}). List only what this form must ask, each with a label and an answer line; use Yes / No or a list of choices where the answer is one of a few. Do not ask for the person's name, email or student number: the system knows who is filling it in. No headings for the college, no signature block.`;
+    return await readQuestions((await aiWrite("form_component", ask.slice(0, 1000), ""))[0]?.html ?? "", start, versions, name, 30);
+  } catch { return start; /* no suggestions: questions are added by hand */ }
+}
+
+/** FULL-FORM (owner 2026-12-29: "how do you think a staff registration form exists without name … also no sign"): every question of the
+ *  complete form, written section by section (the AI writer takes a short request each), read into questions in one go. Errors are passed on. */
+// rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): the AI drafts every section; a person checks them before Save and publish; display and steps only.
+export async function fullFormQuestions(name: string, sections: string[], versions: StudioVersion[]): Promise<FormDelta> {
+  const parts = await Promise.all(sections.map((sec) => aiWrite("form_component", `${sec} Form: "${name}" of an Australian RTO. One row per question: the label, then the kind of answer (text, Yes / No, choices listed, date, number, file upload). No college heading, no signature.`.slice(0, 1000), "").then((o) => o[0]?.html ?? "", () => "")));
+  const html = parts.filter(Boolean).join("\n");
+  if (!html) throw new Error("The AI writer did not answer: try again in a moment.");
+  return readQuestions(html, EMPTY_FORM, versions, name, 70);
 }
 
 /** Makes the draft form and returns its id and how many questions were drafted (0 when the AI could not draft them). */

@@ -1,7 +1,7 @@
 // STUDIO-FORMS (owner 2026-12-28): the parts of a form in Document Studio: its questions (in the draft being edited), the policies and clauses it
 // prints, and the preview of the online form and of the PDF. The question list, the online preview and the PDF are the live form's own.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-import { suggestQuestions } from "@/lib/catalogueForm";
+import { fullFormQuestions, suggestQuestions } from "@/lib/catalogueForm";
 import { aiWrite } from "@/lib/studioAi";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import { FORMS_NEEDED, audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
@@ -133,11 +133,25 @@ const tokensOf = (t: string) => [...new Set([...t.matchAll(/\{\{\s*([a-z0-9_.]+)
 // FULL-FORM (owner 2026-12-29, after Australian guidance on staff onboarding, trainer credentials and privacy notices): what a complete form
 // asks, by who fills it in. Payroll details have their own ATO forms (TFN declaration, Super Standard Choice) and are never asked here.
 // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): what the AI includes in a complete form for each audience; a person checks it before publishing; display only.
-const FULL_GUIDE: Record<string, string> = {
-  staff: "Sections: personal details (title, given names, family name, preferred name, date of birth); contact details (residential address, suburb, state, postcode, mobile, personal email); emergency contact (name, relationship, phone); the role (position, employment type full-time / part-time / casual / contractor, proposed start date); right to work in Australia (citizen / permanent resident / visa holder, visa subclass and expiry, upload of evidence); for trainers and assessors, the credentials the Standards for RTOs 2025 Credential Policy needs (TAE40122 or an accepted training and assessment credential, vocational competency at least to the level delivered, how industry skills and knowledge are kept current, uploads of each); Working with Children Check number and expiry where relevant; National Police Check date and upload; resume upload; consent to reference checks; a declaration that the information is true and correct; signature. Do not ask for a tax file number, bank or superannuation details: those use the ATO TFN declaration and the Super Standard Choice form.",
-  student: "Sections: personal details as on the passport or ID (title, given names, family name, date of birth, gender); contact details (address, mobile, email); emergency contact; the course and intake; USI where relevant; any needs or support requested; a declaration that the information is true and correct; signature. Ask only what this form is for.",
-  agent: "Sections: the agency's details (legal name, ABN or registration, address, contact person, phone, email), the student it concerns where relevant, what is requested, evidence uploads, a declaration under the agent agreement; signature.",
-  management: "Sections: the person completing it (name, position, date), what the form records, evidence uploads where needed, a declaration; signature.",
+const WHO: Record<string, string> = {
+  staff: "Section: Personal details. Ask: title, given names, family name, preferred name, date of birth.",
+  student: "Section: Personal details as on the passport or ID. Ask: title, given names, family name, date of birth, gender.",
+  agent: "Section: The agency. Ask: agency legal name, ABN or registration number, contact person, position.",
+  management: "Section: The person completing it. Ask: full name, position.",
+};
+const CONTACT = "Section: Contact details. Ask: residential address, suburb, state, postcode, mobile phone, email. Then emergency contact: name, relationship, phone.";
+// a registration, application or onboarding form asks more; the AI is given the list (sources: the 2025 Credential Policy, ATO and Fair Work guidance)
+const MORE: Record<string, string[]> = {
+  staff: [
+    // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): what the AI includes in a complete form for each audience; a person checks it before publishing; display only.
+    "Section: The role. Ask: position, employment type (choices: full-time, part-time, casual, contractor), department, proposed start date. Section: Right to work in Australia. Ask: status (choices: Australian citizen, permanent resident, visa holder), visa subclass, visa expiry date, evidence upload.",
+    // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): what the AI includes in a complete form for each audience; a person checks it before publishing; display only.
+    "Section: Trainer and assessor credentials (Standards for RTOs 2025 Credential Policy). Ask: training and assessment credential held (choices: TAE40122, TAE40116, TAE50122 or higher, skill set, none), its upload, vocational qualifications for the units delivered, their uploads, how industry skills are kept current (a few lines), evidence of currency upload, professional development in the last 12 months.",
+    "Section: Checks and references. Ask: Working with Children Check number, its expiry date, its upload, National Police Check date, its upload, resume upload, two referees (name, phone, relationship each), consent to contact referees (Yes / No).",
+  ],
+  student: ["Section: Study. Ask: course, preferred intake, USI, highest school level completed, prior qualifications, disability or support needs (Yes / No and details), English language level."],
+  agent: [],
+  management: [],
 };
 // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): the whole form, generated at once and checked by a person before Save and publish; display only.
 const sectionsHtml = (added: readonly AddedField[]) => added.filter((f) => f.type !== "signature").map((f, i) => `<p><strong>${i + 1}. ${f.label.replace(/</g, "&lt;")}</strong>${f.required ? " *" : ""}<br><span style="color:#777">${({ yes_no: "Yes / No", choice: (f.choices ?? []).join(" / "), date: "Date", file: "Upload", long_text: "Answer in a few lines", number: "Number" } as Record<string, string>)[f.type] ?? "Answer"}</span></p>`).join("");
@@ -163,31 +177,38 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
   const keep = (t: string) => { setText(t); onChange(withBody(content, t)); };
   const policies = (c: TemplateContent) => (c.blocks ?? []).flatMap((b) => (b.type === "part" ? [b.label ?? items.find((i) => i.id === b.part.item)?.name ?? ""] : [])).filter(Boolean);
   const writeBody = async (c: TemplateContent) => {
-    const qs = (c.form ?? EMPTY_FORM).added.map((f) => f.label).slice(0, 40).join("; ");
-    const o = await aiWrite("form_component", `The wording printed at the top of the "${c.title ?? item.name}" form of an Australian RTO${policies(c).length ? `, which includes ${policies(c).join(", ")}` : ""}. Its questions: ${qs || "none yet"}. ${ask || "A short introduction (who completes it and when), what to have ready, how to complete and return it, a privacy collection notice (why the information is collected, who it may be shared with, how it is stored, how to see or correct it) and what happens next."} ${RULES_FOR[audience] ?? RULES_FOR.student} Plain English. Never promise outcomes or invent fees, dates or legal facts. Use only these variables where needed: ${ORG_TOKENS.map((t) => `{{${t}}}`).join(", ")}. Plain paragraphs, no questions, no signature block.`.slice(0, 1800), bodyHtml(text));
+    const o = await aiWrite("body", `The wording at the top of the "${c.title ?? item.name}" form of an Australian RTO${policies(c).length ? ` (it includes ${policies(c).join(", ")})` : ""}. ${ask || "Short introduction, what to have ready, how to complete it, a privacy collection notice (why the details are collected, who sees them, how they are stored, how to see or correct them), what happens next."} ${RULES_FOR[audience] ?? ""} Plain English paragraphs, no questions, no signature. May use {{organisation_name}} and {{organisation_email}}.`.slice(0, 1000), bodyText(html) ? bodyHtml(bodyText(html)) : "");
     return bodyText(o[0]?.html ?? "");
   };
   // everything at once: questions, the policy the form belongs to, the wording and the signature; nothing is shown half made
   const generate = () => { setBusy("all"); setError(""); setNote("");
     void (async () => {
-      let c: TemplateContent = { ...content, form: EMPTY_FORM };
-      const f = await suggestQuestions(c.title ?? item.name, `${audience} complete it`, versions, EMPTY_FORM, `${FULL_GUIDE[audience] ?? FULL_GUIDE.management} ${RULES_FOR[audience] ?? ""} ${ask}`);
-      if (!f.added.length) throw new Error("The form could not be written: try again.");
-      // one signature, last, under the declaration
-      const sig = f.added.find((q) => q.type === "signature");
-      const rest = f.added.filter((q) => q.type !== "signature");
-      // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): the whole form, generated at once and checked by a person before Save and publish; display only.
-      const signature = sig ? { ...sig, label: "Signature", required: true, showIf: undefined, help: sig.help || "I declare that the information I have given in this form is true and correct." } : undefined;
-      c = { ...c, form: { ...f, added: [...rest, ...(signature ? [signature] : [])] } };
+      const name = content.title ?? item.name;
       const need = FORMS_NEEDED.find((n) => n.name.trim().toLowerCase() === item.name.trim().toLowerCase());
+      // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): a registration, application or onboarding form asks the fuller list for its people; display only.
+      const full = /registration|application|onboarding|enrol|induction/i.test(name);
+      const own = `Section: ${name}. Ask what this form is for${need ? ` (under the ${need.policy})` : ""} that is not about the person's identity or contact details. ${ask}`;
+      const sections = [WHO[audience] ?? WHO.management, CONTACT, ...(full ? MORE[audience] ?? [] : []), own];
+      // the questions, the declaration and the wording are written side by side; nothing is shown until all are back
+      const [f, decl] = await Promise.all([
+        fullFormQuestions(name, sections, versions),
+        aiWrite("declaration", `The declaration the person signs at the end of the "${name}" form of an Australian RTO: the information is true and correct, they understand what happens if it is not, and they consent to it being used as the privacy notice says. ${RULES_FOR[audience] ?? ""}`.slice(0, 1000), "").then((o) => bodyText(o[0]?.html ?? "").replace(/\n+/g, " "), () => ""),
+      ]);
+      if (!f.added.length) throw new Error("The form could not be written: try again.");
+      const spec = specOfContent({ ...content, form: f }, versions);
+      const rest = f.added.filter((q) => q.type !== "signature");
+      const made = spec ? questionByHand({ ...f, added: rest }, spec) : null;
+      // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): every full form ends with one required signature under its declaration; display only.
+      const signature: AddedField | null = made ? { ...made, key: made.key.replace("x_new_question_", "x_signature_"), label: "Signature", type: "signature", required: true, showIf: undefined, help: decl || "I declare that the information I have given in this form is true and correct." } : null;
+      let c: TemplateContent = { ...content, form: { ...f, added: [...rest, ...(signature ? [signature] : [])] } };
       const policy = need ? items.find((i) => i.kind === "policy" && i.status === "active" && i.name.trim().toLowerCase() === need.policy.trim().toLowerCase() && versionInUse(versions, i.id)) : undefined;
       // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): only the policy the catalogue names for the form, and only when it is published; display only.
       if (policy && !(c.blocks ?? []).some((b) => b.type === "part" && b.part.item === policy.id)) c = await withPolicy(c, policy.id, items, versions);
-      const t = await writeBody(c);
+      const t = await writeBody(c).catch(() => "");
       c = withBody(c, t);
       onChange(c); setText(t);
-      // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): the whole form, generated at once and checked by a person before Save and publish; display only.
-      setNote(`The full form is ready: ${rest.length} questions${signature ? ", a declaration and signature" : ""}${policy ? `, the ${policy.name}` : ""}${t ? " and its wording" : ""}. Check it in Form Builder, then Save and publish.${need && !policy ? ` The ${need.policy} is not published yet, so it is not included.` : ""}`);
+      // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): what the AI includes in a complete form for each audience; a person checks it before publishing; display only.
+      setNote(`The full form is ready: ${rest.length} questions${signature ? ", a declaration and signature" : ""}${policy ? `, the ${policy.name}` : ""}${t ? " and its wording" : ""}. Check it, change anything in Form Builder, then Save and publish.${need && !policy ? ` The ${need.policy} is not published yet, so it is not included.` : ""}${t ? "" : " The wording could not be written: press Write the full form again."}`);
     })().catch((e: Error) => setError(e.message)).finally(() => setBusy("")); };
   const used = tokensOf(text);
   const sig = form.added.find((q) => q.type === "signature");

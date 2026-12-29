@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(212);
+select plan(277);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -411,6 +411,104 @@ select is(array[(hr.xero_calendar_period('{"type":"MONTHLY","startDate":"2027-01
 insert into hr.employee_tax(profile_id, no_number_reason) values (pg_temp.zp(8), 'PENDING');
 select lives_ok($$select hr.staff_anonymise(pg_temp.zp(8))$$, 'retention');
 select is((select count(*) from hr.employee_tax where profile_id = pg_temp.zp(8)), 0::bigint, '...removes the tax record');
+
+-- PAYROLL-ONE-PLACE stage 1: one form, super, regular extras, ready to be paid
+create function pg_temp.pf() returns jsonb language sql as $$ select '[{"id":"F-AUS","name":"AustralianSuper","type":"REGULATED","abn":"65714394898","usi":"STA0100AU"},{"id":"F-STD","name":"Default Super","type":"REGULATED","abn":"","usi":"DEF0001AU"}]'::jsonb $$;
+select lives_ok($$select public.hr_xero_sync_store(jsonb_build_object('tenantId', 'ZORG-B', 'tenantName', 'ZORG-B Pty Ltd', 'canAdd', true, 'access', '["payroll.employees","payroll.settings.read"]'::jsonb, 'superFunds', pg_temp.pf(),
+  'rates', '[{"id":"R-ORD","name":"Ordinary Hours","type":"ORDINARYTIMEEARNINGS","rateType":"RATEPERUNIT"},{"id":"A-CAR","name":"Car allowance","type":"ALLOWANCE","rateType":"FIXEDAMOUNT"},{"id":"A-TOOL","name":"Tool allowance","type":"ALLOWANCE","rateType":"FIXEDAMOUNT"},{"id":"A-KM","name":"Kilometres","type":"ALLOWANCE","rateType":"RATEPERUNIT"}]'::jsonb,
+  'deductionTypes', '[{"id":"D-LAP","name":"Laptop"}]'::jsonb, 'reimbursementTypes', '[{"id":"M-TEL","name":"Phone bill"}]'::jsonb, 'calendars', '[{"id":"CAL","name":"Fortnightly","type":"FORTNIGHTLY","startDate":"2026-12-15"}]'::jsonb,
+  'employees', '[{"id":"ZE7","firstName":"Zadd","lastName":"Newperson","email":"zx.add@example.test","status":"ACTIVE","payrollCalendarId":"CAL"}]'::jsonb))$$, 'super funds, extras and the access of the sign-in are read');
+create function pg_temp.save(n integer, p jsonb, p_look boolean default false) returns jsonb language plpgsql as $$ declare r jsonb; begin perform pg_temp.as('b0000000-0000-0000-0000-000000000001'); r := public.hr_admin_payroll_save(pg_temp.zp(n), p, p_look); perform pg_temp.su(); return r; end $$;
+create function pg_temp.row7(p_field text) returns jsonb language sql stable as $$ select c from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(7))->'compare') c where c->>'field' = p_field $$;
+-- what the function reads of person 7: everything but super and extras
+create function pg_temp.read7(p jsonb) returns integer language sql as $$ select public.hr_xero_details_store(jsonb_build_array(jsonb_build_object('id', 'ZE7', 'status', 'ACTIVE', 'payrollCalendarId', 'CAL', 'details', (hr.xero_here(pg_temp.zp(7)) - 'super' - 'extras' - 'calendarId') || jsonb_build_object('calendarId', 'CAL', 'ordinaryRateId', 'R-ORD',
+  'pay', '{"kind":"hourly","amount":"45"}'::jsonb, 'bank', '{"count":1,"bsb":"062000","number":"12345321"}'::jsonb, 'tax', '{"residency":"resident","threshold":"yes","loan":"no","jobType":"full_time","scale":"REGULAR","tfn":"PENDING"}'::jsonb) || p))) $$;
+select is((select xero_employee_id from hr.xero_employee_links where profile_id = pg_temp.zp(7)), 'ZE7', 'matched by email in the new organisation');
+select is((select string_agg(r->>'label', '; ') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(7))->'ready'->'missing') r), 'Not read from Xero yet', 'before Xero was read, nobody is ready');
+update hr.xero_link set earnings_rate_id = 'R-ORD', payroll_calendar_id = 'CAL' where id;
+select is(pg_temp.read7('{"super":{"memberships":[],"lines":0},"extras":[]}'), 1, 'their details are read');
+select is(hr.xero_person_json(pg_temp.zp(7))->'ready', '{"ready":true,"missing":[],"warnings":[{"field":"super","label":"Super is missing. The law requires it"}]}'::jsonb, 'ready to be paid; missing super is a warning only');
+select is(pg_temp.row7('super')->>'state', 'same', 'nothing to compare while nobody has super details');
+-- looking ahead saves nothing
+insert into t select 'look', pg_temp.save(7, '{"rate":"60","super":{"choice":"own","fundId":"F-AUS","member":"M123456"}}', true)::text;
+select is((select v::jsonb->'xero'->'person'->'compare' from t where k = 'look') @> '[{"field":"pay","here":"Hourly $60.00","there":"Hourly $45.00","state":"different"},{"field":"super","here":"AustralianSuper, member M123456","there":"","state":"missing_there"}]'::jsonb, true, 'before saving, the form knows what will change in Xero');
+select is((select array[(select rate from hr.employee_pay where profile_id = p.id)::text, super_choice] from hr.staff_profiles p where p.id = pg_temp.zp(7)), array['45.00', ''], '...and nothing is saved by looking');
+-- everything or nothing
+insert into t select 'bad', pg_temp.save(7, '{"rate":"61","phone":"12","super":{"choice":"smsf","fundName":"Z Fund","fundAbn":"123","member":"1"}}')::text;
+select is((select array(select jsonb_object_keys(v::jsonb->'errors') order by 1) from t where k = 'bad'), array['phone', 'superFundAbn'], 'every wrong field has its own error');
+select is((select rate from hr.employee_pay where profile_id = pg_temp.zp(7)), 45.00, '...and the good ones are not saved without the rest');
+select is(pg_temp.save(7, '{"super":{"choice":"default","member":"9"}}')->'errors', '{"superChoice":"Choose the organisation''s default fund in Payroll setup first."}'::jsonb, 'the default fund has to be chosen first');
+select throws_ok($$select pg_temp.save(7, '{"tax":{"taxFileNumber":"123456782"}}')$$, 'The tax file number is never saved in Skyline.', 'a tax file number is refused');
+select pg_temp.su();
+select is(pg_temp.save(7, '{"rate":"60","super":{"choice":"own","fundId":"F-AUS","member":"M123456"},"extras":[{"kind":"allowance","id":"A-CAR","amount":"50"},{"kind":"deduction","id":"D-LAP","amount":"20.5"}]}')->>'saved', 'true', 'one Save');
+select is((select array[super_fund_name, super_usi, super_member_number, (select rate::text from hr.employee_pay where profile_id = p.id)] from hr.staff_profiles p where p.id = pg_temp.zp(7)), array['AustralianSuper', 'STA0100AU', 'M123456', '60.00'], '...saves the pay, the fund and the member number');
+select is(array[pg_temp.row7('extras')->>'here', pg_temp.row7('extras')->>'state'], array['Car allowance $50.00, Laptop -$20.50', 'missing_there'], 'the extras are not in Xero yet');
+select is((select string_agg(r->>'label', '; ') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(7))->'ready'->'warnings') r), 'Super is not in Xero yet; Not in Xero yet: Pay', 'what Xero does not have yet is said');
+select is(pg_temp.save(7, '{"extras":[{"kind":"allowance","id":"A-KM","amount":"1"},{"kind":"deduction","id":"D-LAP","amount":"0"}]}')->'errors', '{"extra0":"Choose it from Xero''s pay items.","extra1":"Enter the amount for each pay, more than 0."}'::jsonb, 'an allowance by the unit is entered by payroll; an amount is needed');
+-- payroll's own lines
+select is(pg_temp.read7('{"super":{"memberships":[{"id":"SM9","fundId":"F-STD","number":"77"}],"lines":1,"lineId":"SM9"},"extras":[{"kind":"allowance","id":"A-CAR","amount":"30","count":1},{"kind":"deduction","id":"D-X","amount":"99","count":1}]}'), 1, 'payroll has a super line and a car allowance');
+select is(array[pg_temp.row7('super')->>'state', pg_temp.row7('super')->>'there', pg_temp.row7('super')->>'send'], array['payroll', 'Default Super, member 77', 'false'], 'a super line that payroll made is never changed');
+select is(array[pg_temp.row7('extras')->>'state', pg_temp.row7('extras')->>'note'], array['different', 'Payroll already has Car allowance in Xero, so it is changed there'], 'an extra that payroll made is left; the other one can still go');
+select is((select array[details::text like '%D-X%', (details->>'otherExtras')::int = 1] from hr.xero_employees where xero_employee_id = 'ZE7'), array[false, true], 'of payroll''s other lines only how many there are is kept');
+-- Skyline's own lines
+select lives_ok($$select public.hr_xero_lines_store(pg_temp.zp(7), '{"fund":{"id":"F-AUS"},"membershipId":"SM1","made":[{"kind":"deduction","id":"D-LAP"}]}')$$, 'what Skyline made in Xero is remembered');
+select is(pg_temp.read7('{"super":{"memberships":[{"id":"SM1","fundId":"F-AUS","number":"m123456"}],"lines":1,"lineId":"SM1"},"extras":[{"kind":"deduction","id":"D-LAP","amount":"20.50","count":1},{"kind":"allowance","id":"A-CAR","amount":"50","count":1}]}'), 1, 'Xero has it all');
+select is(array[pg_temp.row7('super')->>'state', pg_temp.row7('extras')->>'state'], array['same', 'same'], 'both sides are the same');
+select is(pg_temp.save(7, '{"super":{"choice":"own","fundId":"F-STD","member":"5"}}')->>'saved', 'true', 'the fund changes');
+select is(array[pg_temp.row7('super')->>'state', pg_temp.row7('super')->>'send'], array['different', 'true'], '...and Skyline''s own line may move');
+select is(pg_temp.save(7, '{"extras":[]}')->>'saved', 'true', 'the extras are taken off');
+select is(array[pg_temp.row7('extras')->>'there', (select string_agg(xero_item_id, ',') from hr.employee_pay_extras where profile_id = pg_temp.zp(7) and removed)], array['Laptop -$20.50', 'D-LAP'], '...only the line Skyline made is taken off in Xero too');
+select lives_ok($$select public.hr_xero_lines_store(pg_temp.zp(7), '{"gone":[{"kind":"deduction","id":"D-LAP"}]}')$$, 'Xero took it off');
+select is((select count(*) from hr.employee_pay_extras where profile_id = pg_temp.zp(7)), 0::bigint, '...and it is gone here');
+-- a self-managed fund
+select is(pg_temp.save(7, '{"super":{"choice":"smsf","fundName":"Zadd Family Fund","fundAbn":"65 714 394 898","bsb":"062-000","accountNumber":"7654 3210","accountName":"Zadd Fund","serviceAddress":"SMSFdataflow","member":"1"}}')->>'saved', 'true', 'a self-managed fund');
+select is((select array[(fund_account_enc is not null)::text, (to_jsonb(q)::text like '%76543210%')::text] from hr.employee_payroll q where profile_id = pg_temp.zp(7)), array['true', 'false'], '...its bank account is stored encrypted');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(array[(public.hr_admin_payroll(pg_temp.zp(7)))->'here'->'super'->>'last3', ((public.hr_admin_payroll(pg_temp.zp(7)))::text like '%76543210%')::text], array['210', 'false'], '...and shown with its last three digits');
+select pg_temp.su();
+select is(array[(public.hr_xero_super_context(pg_temp.zp(7)))->>'fundAccount', (public.hr_xero_super_context(pg_temp.zp(7)))->>'chosenId'], array['76543210', ''], 'only the Xero function gets the whole number');
+select is(pg_temp.save(7, '{"super":{"choice":"smsf","fundName":"Zadd Family Fund","fundAbn":"65714394898","accountName":"Zadd Fund","serviceAddress":"SMSFdataflow","member":"2"}}')->>'saved', 'true', 'a blank account keeps the saved one');
+select is(hr.xero_super_here(pg_temp.zp(7))->>'missing', '[]', '...so nothing is missing');
+select is(pg_temp.save(7, '{"super":{"choice":"smsf","fundName":"Zadd Family Fund","fundAbn":"65714394898","member":""}}')->>'saved', 'true', 'blank super details can be saved');
+select is(array[hr.xero_super_here(pg_temp.zp(7))->>'missing', hr.xero_super_here(pg_temp.zp(7))->>'text'], array['["fundAccountName", "fundServiceAddress", "member"]', ''], '...and are listed as still needed');
+-- the default fund
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.hr_xero_settings_save('{"defaultSuperFundId":"NOPE"}')$$, 'Pick a super fund from the list read from Xero.', 'the default fund is one of Xero''s');
+select is(public.hr_xero_settings_save('{"defaultSuperFundId":"F-STD"}')->>'defaultSuperFundId', 'F-STD', 'the organisation''s default fund');
+select pg_temp.su();
+select is(pg_temp.save(7, '{"super":{"choice":"default","member":"88"}}')->>'saved', 'true', 'the default fund for one person');
+select is(hr.xero_super_here(pg_temp.zp(7))->>'text', 'Default Super, member 88', '...with their member number');
+-- the start date keeps its reason; the bank keeps its account
+select is(pg_temp.save(7, '{"startDate":"2026-03-02"}')->'errors', '{"startReason":"Write a reason of at least 5 characters."}'::jsonb, 'another start date needs a reason');
+select is(pg_temp.save(7, '{"startDate":"2026-03-02","startReason":"Typed wrong"}')->>'saved', 'true', '...and is saved with it');
+select is(pg_temp.save(7, '{"bank":{"accountName":"Z Newperson"}}')->>'saved', 'true', 'the name on the account changes');
+select is(hr.xero_bank_full(pg_temp.zp(7))->>'accountNumber', '12345321', '...and the account stays');
+-- not through Xero
+select is(pg_temp.save(7, '{"inXero":false}')->>'saved', 'true', 'somebody not paid through Xero');
+select is((select count(*) from hr.xero_people() i(id) where id = pg_temp.zp(7)), 0::bigint, '...is not in any Xero list');
+select is((public.hr_xero_update_claim(pg_temp.zp(7), 'ZORG-B', array['pay'], null))->>'outcome', 'refused', '...and nothing of theirs is sent');
+select is((public.hr_xero_add_claim(pg_temp.zp(6), 'ZORG-B', null))->>'outcome', 'refused', 'a subcontractor is never added');
+select is(pg_temp.save(6, '{"phone":"0400 000 216","super":{"choice":"default","member":"1"}}')->>'saved', 'true', 'their contact and pay are still saved');
+select is((select super_choice from hr.staff_profiles where id = pg_temp.zp(6)), '', '...without super');
+select is(pg_temp.save(7, '{"inXero":true}')->'payroll'->>'inXero', 'true', 'and back on');
+-- hours of somebody who cannot be paid are stopped
+select is((select string_agg(r->>'field', ',') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'ready'->'missing') r) like 'match,%', true, 'nobody in Xero: everything they need is listed');
+select pg_temp.read7('{"bank":{"count":0},"super":{"memberships":[],"lines":0},"extras":[]}');
+select is((select string_agg(r->>'label', '; ') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(7))->'ready'->'missing') r), 'Bank account (not in Xero yet)', 'a bank account that is only here does not pay anybody');
+-- who may
+select pg_temp.as('b0000000-0000-0000-0000-000000000002');
+select throws_ok($$select public.hr_admin_payroll(pg_temp.zp(7))$$, '42501', null, 'only an Admin sees the payroll details');
+select throws_ok($$select public.hr_admin_payroll_save(pg_temp.zp(7), '{"rate":"99"}')$$, '42501', null, '...or saves them');
+select throws_ok($$select 1 from hr.employee_payroll$$, '42501', null, '...and nobody reads the tables');
+select throws_ok($$select 1 from hr.employee_pay_extras$$, '42501', null, '...neither of them');
+select throws_ok($$select public.hr_xero_super_context(pg_temp.zp(7))$$, '42501', null, 'the fund''s bank account is for the Xero function only');
+select pg_temp.su();
+select is((select count(*) from pg_proc p where p.prokind = 'f' and p.pronamespace in ('public'::regnamespace, 'hr'::regnamespace) and p.proname ~ '^(hr_admin_payroll|payroll_)' and has_function_privilege('anon', p.oid, 'execute')), 0::bigint, 'nobody without a sign-in either');
+select is((select count(*) from information_schema.columns where table_schema = 'hr' and column_name ~ 'tfn|tax_file'), 0::bigint, 'no column of HR holds a tax file number');
+select is((select count(*) from hr.staff_audit where detail::text ~ '12345321|76543210'), 0::bigint, 'no bank account in the audit log');
+insert into hr.employee_payroll(profile_id) values (pg_temp.zp(8)) on conflict do nothing;
+select lives_ok($$select hr.staff_anonymise(pg_temp.zp(7))$$, 'retention');
+select is((select count(*) from hr.employee_payroll where profile_id = pg_temp.zp(7)), 0::bigint, '...removes the payroll record');
 
 select * from finish();
 rollback;

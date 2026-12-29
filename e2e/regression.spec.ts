@@ -5155,11 +5155,11 @@ test("STUDIO-FORMS-REST: the agent forms and the staff registration form are man
       await expect(drawer.getByTestId("form-preview")).toContainText("tax-free threshold"); // and its conditions work
       await view("studio-staff-form");
     });
-    // the Forms table says what each form prints and where it is connected
+    // the Forms table says where each form is connected (FORMS-TIDY: no PDF column)
     await page.goto("/admin/studio?s=forms");
     const listed = (name: RegExp) => page.getByTestId("studio-row").filter({ hasText: name }).filter({ has: page.getByTestId("studio-row-connected").filter({ hasText: /uses/ }) });
-    await expect(listed(/Staff registration form/).getByTestId("studio-row-pdf")).toHaveText("From the answers", { timeout: 30_000 });
-    await expect(listed(/Agent Application Form/i).getByTestId("studio-row-pdf")).toHaveText("Uploaded pages");
+    await expect(listed(/Staff registration form/).first()).toBeVisible({ timeout: 30_000 });
+    await expect(listed(/Agent Application Form/i).first()).toBeVisible();
     await page.goto("/admin/staff/templates");
     await expect(page.getByTestId("template-row").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("template-row").filter({ hasText: "Staff registration form" })).toHaveCount(0);
@@ -5529,7 +5529,7 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await expect(row.getByTestId("fill-in-row-status")).toHaveCount(0);  // not processed twice
   await page.goto("/admin/studio?s=forms");
   const listed = page.getByTestId("studio-row").filter({ hasText: name });
-  await expect(listed.getByTestId("studio-row-audience")).toHaveText("Students", { timeout: 30_000 });
+  await expect(listed.getByTestId("studio-row-department")).toHaveText("No department · Students", { timeout: 30_000 });
   await expect(listed.getByTestId("studio-row-connected")).toContainText("Workspace: Students");
   await expect(listed.getByTestId("studio-row-connected")).toContainText("sends a leave of absence request");
   await expect(listed.getByTestId("studio-row-missing")).toContainText("no department");
@@ -5537,8 +5537,8 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await expect(listed).toHaveCount(0);
   await page.getByTestId("studio-audience-student").click();
   await expect(listed).toHaveCount(1);
-  await page.getByTestId("studio-group-department").check();
-  await expect(page.getByTestId("studio-group").filter({ hasText: "No department yet" })).toBeVisible();
+  await page.getByTestId("studio-department-filter").selectOption("none");  // FORMS-TIDY: the department filter, no grouping box
+  await expect(listed).toHaveCount(1);
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/studio-forms-organised.png` });
   sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
 });

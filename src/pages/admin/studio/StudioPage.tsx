@@ -63,10 +63,11 @@ const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section
   { id: "emails", label: "Emails", icon: "ri-mail-settings-line", sections: [{ id: "emails", label: "Emails", icon: "ri-mail-settings-line", kinds: ["email_template"] }] },
   // certificates are documents whose name says so (certificate, statement of attainment, record of results)
   { id: "certificates", label: "Certificates", icon: "ri-award-line", sections: [{ id: "certificates", label: "Certificates", icon: "ri-award-line", kinds: ["document_template"], only: "certificates" }] },
+  // WORKFLOW-TAB (owner 2026-12-29 "i dont see workflow connection in main menu"): Workflow connections is its own tab, out of Other
+  { id: "workflows", label: "Workflow connections", icon: "ri-flow-chart", sections: [{ id: "workflows", label: "Workflow connections", icon: "ri-flow-chart" }] },
   { id: "other", label: "Other", icon: "ri-more-2-line", sections: [
     // ASSET-LIBRARY (owner 2026-12-28): every asset in one list with a menu of asset types on the left
     { id: "library", label: "Asset library", icon: "ri-apps-2-line" },
-    { id: "workflows", label: "Connected automations", icon: "ri-flow-chart" },
     { id: "register", label: "All documents made", icon: "ri-folder-shield-2-line" },
     { id: "issued", label: "Made in Studio", icon: "ri-file-shield-2-line" },
     // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
@@ -295,7 +296,8 @@ export default function StudioPage() {
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
       {section.id === "documents" ? <Button size="sm" variant="outline" icon="ri-file-upload-line" title="Bring a Word or PDF file in as a draft document" onClick={() => setImporting(true)} data-testid="studio-import-file">Import a file</Button> : null}
 </div>
-      <div className="mb-3"><HowTo testId="studio-list-help" items={[
+      {/* FORMS-TIDY: no help box on Forms (Create form says what each choice does) */}
+      {section.id === "forms" ? null : <div className="mb-3"><HowTo testId="studio-list-help" items={[
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: "In use", does: "The approved version documents use now. It changes only when a new version is approved." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
@@ -306,7 +308,7 @@ export default function StudioPage() {
         { name: "Default", does: "The one Document Studio fills in by itself for its kind (one-click letterhead, new templates, Logi). Open a published one and press Make default. The website logo and documents already made stay as they are." },
         { name: "Tap a row", does: "Opens it: press Edit, change it, then Save and publish; the Versions tab lists every version." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-        { name: section.id === "forms" ? "Create form" : "New", does: section.id === "forms" ? "Create an interactive form or import questions from a PDF or Word file. Open an existing form to edit its next version." : "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds, section.only)}</Card>;
+        { name: section.id === "forms" ? "Create form" : "New", does: section.id === "forms" ? "Create an interactive form or import questions from a PDF or Word file. Open an existing form to edit its next version." : "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>}{list(section.kinds, section.only)}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (section.id === "approvals") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Pending approvals</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

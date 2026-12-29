@@ -265,7 +265,7 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
     variables: split.variables,
   };
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-  const t = await studio<{ item: string }>("create", { kind: isForm ? "form_template" : "document_template", name: freeName(base, isForm ? "form_template" : "document_template"), description: `The ${label}, brought into Document Studio as it is live today (its version ${String(tpl.version)}). Approve it, then connect it under Connected automations.`, content });
+  const t = await studio<{ item: string }>("create", { kind: isForm ? "form_template" : "document_template", name: freeName(base, isForm ? "form_template" : "document_template"), description: `The ${label}, brought into Document Studio as it is live today (its version ${String(tpl.version)}). Approve it, then connect it under Workflow connections.`, content });
   await studioRel("set_scope", { item: t.item, doc_type: label });
   return { template: t.item };
 }

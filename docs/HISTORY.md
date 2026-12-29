@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 WORKFLOW-TAB: Workflow connections in the menu (frontend only)
+Owner ("i dont see workflow connection in main menu"): Document Studio's Connected automations (under Other) is now its own tab, Workflow connections, beside Certificates, and the sidebar's Document Studio menu links it (/admin/studio?s=workflows, the same address as before). A form brought in from a live workflow now says to connect it under Workflow connections.
+- rules-register: none menu and tab only, no behaviour change
+
+## 2026-12-29 FORMS-TIDY: the Forms tab shows less (frontend only)
+Owner ("it is lot of clutter plz fix it", the Forms tab / Create form): a form row is now Form (with its department and who fills it in under the name), Version, Where it is used (workspace or workflow, answers, what it sends), Status (with what is missing), Edit and Delete. Gone from Forms: the Department, Completed by, Letterhead, Policies used, PDF and Used by columns, the Group by department box and the help box (who it is for and the department filter stay). Policies, documents and emails keep their tables. Browser tests on the Forms table follow the new columns.
+- Checks: type-check, lint, build (no rule note in the built site), 19 offline tests, AVETMISS gate, business rules: pass. Not run: browser e2e (needs the lab).
+- rules-register: none layout of the Forms table only, no behaviour change
+
 ## 2026-12-29 FORM-BUILDER-ENTRY: make the existing interactive Form Builder discoverable (frontend only)
 - Forms has one Create form menu: blank interactive form, import an existing PDF/Word form, or the existing document-style AI wizard. Blank and import both open the existing versioned fill-in form editor; the editor's existing file reader handles the import. No new form engine, database change, or workflow change.
 - Name the form in a drawer and open Form Builder directly. Existing forms retain their questions, versioning, publish settings and responses. The Questions tab is labelled Form Builder for fill-in forms.

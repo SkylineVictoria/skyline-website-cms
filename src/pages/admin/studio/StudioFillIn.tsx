@@ -1,6 +1,7 @@
 // UNIVERSAL-FORMS (owner 2026-12-28): a form made in Document Studio for people to fill in. Publish: which workspaces get the version in use
 // (the server gives people only a published version, and keeps each answer with the version it was given). Responses: the answers, counted.
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
+import { audienceOfDepartment } from "@/lib/formsNeeded";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -43,7 +44,10 @@ export function FillInPublish({ item, versions }: { item: StudioItem; versions: 
   const [notice, setNotice] = useState("");
   const current = versionInUse(versions, item.id);
   const live = data?.live ?? null;
-  const audiences = picked ?? live?.audiences ?? [];
+  // STUDIO-SIMPLE (owner 2026-12-29: "we already know who is it for"): a form of a department is for that department's people, not asked again
+  // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): who fills a form in follows its department; the server checks it; display only.
+  const known = (({ management: "staff" } as Record<string, string>)[audienceOfDepartment(item.department)] ?? audienceOfDepartment(item.department)) as string;
+  const audiences = picked ?? (live?.audiences?.length ? live.audiences : known ? [known] : []);
   // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
   const allowChanges = choice.allow_changes ?? live?.allow_changes ?? false, anonymous = choice.anonymous ?? live?.anonymous ?? false, repeatable = choice.repeatable ?? live?.repeatable ?? false;
   // the opening and closing times, as the date-and-time boxes hold them (local time)
@@ -61,17 +65,16 @@ export function FillInPublish({ item, versions }: { item: StudioItem; versions: 
     : opensAt && closesAt && new Date(closesAt) <= new Date(opensAt) ? "The form closes after it opens" : same ? "It is already in these workspaces at this version" : "";
   const run = (work: () => Promise<string>) => { setBusy(true); setError(""); setNotice(""); void work().then((m) => { setNotice(m); setPicked(null); setChoice({}); return load(); }, (e: Error) => setError(e.message)).finally(() => setBusy(false)); };
   return <div className="space-y-3 text-sm" data-testid="fill-in-publish">
-    <p className="text-foreground-600">People fill this form in from their own workspace. They get the version in use when you publish it here; a later version reaches them only when you publish it here again. Each person answers once.</p>
     {error || loadError ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error || loadError}</p> : null}
     {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
     {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-green-800">{notice}</p> : null}
-    <p data-testid="fill-in-state">{!data ? "Loading…" : !live ? "Not in any workspace yet." : live.open ? <>In the workspace of <strong>{named(live.audiences)}</strong> at version <strong className="font-mono">{live.number}</strong> since {when(live.published_at)}.
+    <p data-testid="fill-in-state">{!data ? "Loading…" : !current ? "Not published yet: finish it in the Form Builder and press Save and publish, then publish it here." : !live ? "Not in any workspace yet." : live.open ? <>In the workspace of <strong>{named(live.audiences)}</strong> at version <strong className="font-mono">{live.number}</strong> since {when(live.published_at)}.
       {current && live.version !== current.id ? <span className="ml-1 text-sky-900">Version {numberOf(current)} is published in Studio but not there yet.</span> : null}</> : <>Closed on {when(live.closed_at)}: no more answers are taken. The answers given are kept.</>}</p>
-    <fieldset className="flex flex-wrap gap-4"><legend className="mb-1 font-medium text-foreground-800">Who fills it in</legend>
+    {known ? <p data-testid="fill-in-for">For: <strong>{named(audiences)}</strong></p> : <fieldset className="flex flex-wrap gap-4"><legend className="mb-1 font-medium text-foreground-800">Who fills it in</legend>
       {AUDIENCES.map(([id, label]) => <label key={id} className="flex items-center gap-2"><input type="checkbox" checked={audiences.includes(id)} disabled={busy}
-        onChange={(e) => setPicked(e.target.checked ? [...audiences, id] : audiences.filter((a) => a !== id))} data-testid={`fill-in-audience-${id}`} />{label}</label>)}</fieldset>
+        onChange={(e) => setPicked(e.target.checked ? [...audiences, id] : audiences.filter((a) => a !== id))} data-testid={`fill-in-audience-${id}`} />{label}</label>)}</fieldset>}
     {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
-    <fieldset className="space-y-1.5"><legend className="mb-1 font-medium text-foreground-800">How it is answered</legend>
+    <details className="rounded-md border border-background-200 px-3 py-2"><summary className="cursor-pointer font-medium text-foreground-800">More options</summary><fieldset className="mt-2 space-y-1.5">
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={allowChanges} disabled={busy || anonymous || repeatable || Boolean(sends)} title={anonymous ? "An anonymous answer cannot be found again, so it cannot be changed" : undefined}
         // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
         onChange={(e) => setChoice((c) => ({ ...c, allow_changes: e.target.checked }))} data-testid="fill-in-allow-changes" /><span>People can change their answer while the form is open <span className="text-foreground-500">(the earlier answer is kept on file)</span></span></label>
@@ -85,7 +88,7 @@ export function FillInPublish({ item, versions }: { item: StudioItem; versions: 
         onChange={(e) => setChoice((c) => ({ ...c, repeatable: e.target.checked }))} data-testid="fill-in-repeatable" /><span>It can be sent more than once <span className="text-foreground-500">(a request people may need again; each one gets its own reference)</span></span></label>
       <div className="flex flex-wrap gap-4 pt-1"><label className="text-xs text-foreground-700">Opens (leave empty for now)<input type="datetime-local" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={opensAt} disabled={busy} onChange={(e) => setChoice((c) => ({ ...c, opens_at: e.target.value }))} data-testid="fill-in-opens" /></label>
         <label className="text-xs text-foreground-700">Closes by itself (leave empty for never)<input type="datetime-local" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={closesAt} disabled={busy} onChange={(e) => setChoice((c) => ({ ...c, closes_at: e.target.value }))} data-testid="fill-in-closes" /></label></div>
-      {sends ? <p className="rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-950" data-testid="fill-in-sends">This form sends a request into an existing workflow. It goes to students only, names who sent it, and its answer is kept as sent. Where each request stands is read from that workflow.</p> : null}</fieldset>
+      {sends ? <p className="rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-950" data-testid="fill-in-sends">This form sends a request into an existing workflow. It goes to students only, names who sent it, and its answer is kept as sent. Where each request stands is read from that workflow.</p> : null}</fieldset></details>
     <div className="flex flex-wrap gap-2">
       <Button size="sm" disabled={busy || Boolean(why)} title={why || "People in these workspaces can fill it in at once"} data-testid="fill-in-publish-button"
         // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.

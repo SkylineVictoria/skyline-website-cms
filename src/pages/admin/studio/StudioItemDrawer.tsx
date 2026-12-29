@@ -375,7 +375,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onChange={setDraft} /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
       {/* // rule-policy: technical publish-use 2026-12-29 owner (PUBLISH-USE): publishing a version and putting it to use are two steps shown together; the server still checks each; display only. */}
-      {view === "connections" ? <ol className="grid gap-2 text-sm sm:grid-cols-2" data-testid="studio-publish-use-steps">
+      {view === "connections" && !fillIn ? <ol className="grid gap-2 text-sm sm:grid-cols-2" data-testid="studio-publish-use-steps">
         <li className={`rounded-md border p-3 ${current ? "border-green-300 bg-green-50" : "border-amber-300 bg-amber-50"}`}><p className="font-semibold">1. Approve and publish a version</p>
           {/* // rule-policy: technical publish-use 2026-12-29 owner (PUBLISH-USE): the step's state comes from the item's own versions; display only. */}
           <p className="text-foreground-700">{current ? `Version ${numberOf(current)} is published.` : waiting ? `Version ${numberOf(waiting)} is waiting for approval.` : "Nothing is published yet: finish the draft (Edit), then send it for approval."}{current && latest && latest !== current ? ` A newer ${STATE_LABEL[latest.state].toLowerCase()} ${numberOf(latest)} exists.` : ""}</p></li>

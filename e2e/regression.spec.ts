@@ -5413,7 +5413,7 @@ test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answ
   const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), responses.getByTestId("fill-in-export").click()]);
   const csv = readFileSync((await file.path())!, "utf8");
   expect(file.suggestedFilename()).toBe(`${name} - answers.csv`);
-  expect(csv).toContain('"Who","Workspace","Sent","Changed","Version","Are you coming?","Permission slip","Your signature"'); expect(csv).toMatch(/"E2E ufm-student","Students",.*"No","slip\.pdf","Signed"/);
+  expect(csv).toContain('"Reference","Who","Workspace","Sent","Changed","Version","Where it stands","Outcome","Are you coming?","Permission slip","Your signature"'); expect(csv).toMatch(/"F\d\d-\d{6}","E2E ufm-student","Students",.*"Received","","No","slip\.pdf","Signed"/);
   await drawer.getByTestId("studio-tab-connections").click();
   await drawer.getByTestId("fill-in-remind").click();
   await expect(drawer.getByTestId("fill-in-publish").getByRole("status")).toContainText("No email was sent", { timeout: 30_000 });
@@ -5438,6 +5438,103 @@ test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answ
   await expect(drawer.getByTestId("fill-in-row")).toContainText("Anonymous", { timeout: 30_000 });
   await expect(drawer.getByTestId("fill-in-row")).not.toContainText("ufm-agent");
   sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ Excursion %' or name like 'ZZ Feedback %' or name like 'ZZ Parking survey %')");  // lab only: the next test starts with no form open
+});
+
+test("FORM-REQUESTS: a Studio form sends a leave request into the existing workflow, with a draft, a reference, its status read from the workflow, and the Forms table by audience", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const admin = await createAdmin("studio-fr");
+  const client = await signedInClient(admin.email);
+  const tag = person("wf-fr").local.slice(-6), name = `ZZ Leave form ${tag}`;
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: earlier runs
+  const agency = wfAgency("form requests");
+  const studentId = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Zz Fr Student ${tag}', 'zz.fr.student.${tag}@example.test') returning id`).split("\n")[0];
+  const student = await wfPortalUser("fr-student", agency, "student", studentId);
+  // the questions the leave workflow needs come from the server's own list
+  const actions = (await client.rpc("studio_form_actions")).data as Array<{ key: string; questions: Array<Record<string, unknown>> }>;
+  const added = actions.find((a) => a.key === "leave_request")!.questions.map((q) => ({ ...q, step: "questions", by: "student" }));
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "form_template", name, content: { title: name, form_kind: "custom_form", action: "leave_request", form: { removed: [], changed: {}, added }, blocks: [], variables: [] } } });
+  expect(made.error?.message ?? "").toBe(""); const item = (made.data as { item: string }).item;
+  for (const action of ["submit", "approve"]) expect((await client.rpc("studio", { p_action: action, p_args: { item } })).error?.message ?? "").toBe("");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  const drawer = page.getByTestId("studio-item");
+  await page.goto(`/admin/studio?s=forms&open=${item}`);
+  await expect(drawer.getByTestId("fill-in-action-select")).toHaveValue("leave_request", { timeout: 40_000 });  // Questions says what sending it does
+  await drawer.getByTestId("studio-tab-connections").click();
+  await expect(drawer.getByTestId("fill-in-sends")).toBeVisible();
+  await expect(drawer.getByTestId("fill-in-anonymous")).toBeDisabled();
+  await drawer.getByTestId("fill-in-audience-student").check();
+  await drawer.getByTestId("fill-in-audience-staff").check();
+  await expect(drawer.getByTestId("fill-in-publish-button")).toBeDisabled();  // a student request goes to students only
+  await drawer.getByTestId("fill-in-audience-staff").uncheck();
+  await drawer.getByTestId("fill-in-repeatable").check();
+  await drawer.getByTestId("fill-in-publish-button").click();
+  await expect(drawer.getByTestId("fill-in-state")).toContainText("Students", { timeout: 30_000 });
+
+  // the student: a draft kept, then sent into the leave workflow
+  const day = (n: number) => sql(`select ((now() at time zone 'Australia/Melbourne')::date + ${n})::text`);
+  const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), mine = await context.newPage();
+  await signInThroughTheForm(mine, student.email);
+  await mine.getByTestId("privacy-notice").getByRole("button").click({ timeout: 60_000 });
+  await mine.getByTestId("my-forms-open").click();
+  const form = mine.getByTestId("my-form");
+  await expect(form).toContainText("Sending it makes a leave of absence request.");
+  await form.locator("[data-field=x_leave_from] input").fill(day(10));
+  await form.locator("[data-field=x_leave_to] input").fill(day(11));
+  await expect(form.getByTestId("my-form-draft")).toContainText("Saved as a draft", { timeout: 20_000 });
+  await mine.reload();
+  await expect(mine.getByTestId("my-forms-open")).toHaveText("Continue it", { timeout: 60_000 });
+  await mine.getByTestId("my-forms-open").click();
+  await expect(form.locator("[data-field=x_leave_from] input")).toHaveValue(day(10));  // the draft is back
+  await form.getByTestId("my-form-send").click();
+  await expect(form.getByTestId("my-form-error")).toBeVisible();  // the reason is mandatory
+  await form.locator("[data-field=x_leave_reason]").getByRole("combobox").click(); await mine.getByRole("option", { name: "Sick", exact: true }).click();
+  await form.getByTestId("my-form-send").click();
+  await expect(mine.getByTestId("my-forms-bar")).toContainText(/was sent\. Thank you\. Your reference is F\d\d-\d{6}\./, { timeout: 30_000 });
+  const leave = () => sql(`select count(*) || '|' || coalesce(min(status), '') from public.student_absence_requests where student_id = '${studentId}'`);
+  expect(leave(), "one request in the leave register, made by its own workflow").toBe("1|pending");
+  expect(sql(`select action || '|' || (record ->> 'kind') || '|' || exists (select 1 from public.student_absence_requests a where a.id::text = r.record ->> 'id')::text from public.studio_form_responses r where item_id = '${item}'`)).toBe("leave_request|leave|true");
+  // where it stands is the workflow's own status
+  await mine.getByTestId("my-forms-all").click();
+  const requests = mine.getByTestId("my-requests");
+  await expect(requests.getByTestId("my-request-status")).toHaveText("Waiting for approval", { timeout: 30_000 });
+  sql(`update public.student_absence_requests set status = 'approved', decided_at = now(), decision_note = 'ZZ enjoy' where student_id = '${studentId}'`);  // lab only: approved in the leave workflow
+  await mine.reload();
+  await mine.getByTestId("my-forms-all").click({ timeout: 60_000 });
+  await expect(requests.getByTestId("my-request-status")).toHaveText("Approved", { timeout: 30_000 });
+  await expect(requests).toContainText("ZZ enjoy");
+  // sent again: the workflow's own rule answers, and nothing is made twice
+  await mine.getByTestId("my-forms-list").getByTestId("my-forms-item").filter({ hasText: name }).getByRole("button").click();
+  await form.locator("[data-field=x_leave_from] input").fill(day(11));
+  await form.locator("[data-field=x_leave_to] input").fill(day(12));
+  await form.locator("[data-field=x_leave_reason]").getByRole("combobox").click(); await mine.getByRole("option", { name: "Travel", exact: true }).click();
+  await form.getByTestId("my-form-send").click();
+  await expect(form.getByTestId("my-form-error")).toContainText("You already asked for leave on some of these days.", { timeout: 30_000 });
+  expect(leave().split("|")[0]).toBe("1");
+  await context.close();
+
+  // Studio: the answer with its reference and the workflow's status; the Forms table by audience
+  await page.goto(`/admin/studio?s=forms&open=${item}`);
+  await drawer.getByTestId("studio-tab-responses").click();
+  const row = drawer.getByTestId("fill-in-row");
+  await expect(row.getByTestId("fill-in-row-reference")).toHaveText(/F\d\d-\d{6}/, { timeout: 30_000 });
+  await expect(row.getByTestId("fill-in-row-state")).toContainText("Approved");
+  await expect(row.getByTestId("fill-in-row-state")).toContainText("read from its workflow");
+  await expect(row.getByTestId("fill-in-row-status")).toHaveCount(0);  // not processed twice
+  await page.goto("/admin/studio?s=forms");
+  const listed = page.getByTestId("studio-row").filter({ hasText: name });
+  await expect(listed.getByTestId("studio-row-audience")).toHaveText("Students", { timeout: 30_000 });
+  await expect(listed.getByTestId("studio-row-connected")).toContainText("Workspace: Students");
+  await expect(listed.getByTestId("studio-row-connected")).toContainText("sends a leave of absence request");
+  await expect(listed.getByTestId("studio-row-missing")).toContainText("no department");
+  await page.getByTestId("studio-audience-staff").click();
+  await expect(listed).toHaveCount(0);
+  await page.getByTestId("studio-audience-student").click();
+  await expect(listed).toHaveCount(1);
+  await page.getByTestId("studio-group-department").check();
+  await expect(page.getByTestId("studio-group").filter({ hasText: "No department yet" })).toBeVisible();
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/studio-forms-organised.png` });
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
 });
 
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {

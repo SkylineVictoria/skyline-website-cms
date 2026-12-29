@@ -1,7 +1,7 @@
 // STUDIO-ONE-ENGINE (owner 2026-12-28): what the Document Studio tables and drawers show about one version: what it is made of, what
 // uses it, how they are related, and where it stands. Read from the stored versions; the numbers themselves only ever come from the server.
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): how relationships and statuses are shown (fixed rules STUDIO-ONE-ENGINE); display only, the server enforces them.
-import { includesOf, letterheadOf, sameWording, statesVersion } from "@/lib/studioAssembly";
+import { includesOf, isQuestionForm, letterheadOf, sameWording, statesVersion } from "@/lib/studioAssembly";
 import { versionInUse, numberOf, type Ref, type RefMode, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 
 export interface Link { role: string; mode: RefMode; item: string; version: string }
@@ -63,7 +63,8 @@ export function letterheadLink(kind: StudioKind, content: StudioContent | undefi
 /** Kinds that print on a page and so need a letterhead (emails do not). */
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export const PRINTED: StudioKind[] = ["policy", "form_template", "document_template"];
-export const lacksLetterhead = (kind: StudioKind, content: StudioContent | undefined) => PRINTED.includes(kind) && !letterheadLink(kind, content)
+// a form that keeps its own pages, or prints its answers on the letterhead in use, has no letterhead of its own to miss
+export const lacksLetterhead = (kind: StudioKind, content: StudioContent | undefined) => PRINTED.includes(kind) && !isQuestionForm((content as { form_kind?: string } | undefined)?.form_kind) && !letterheadLink(kind, content)
   && !linksOf((content as { overrides?: unknown } | undefined)?.overrides).length;
 /** A linked part that follows its component and is behind it. */
 export const behind = (content: unknown, versions: StudioVersion[]) => linksOf(content).filter((l) => {

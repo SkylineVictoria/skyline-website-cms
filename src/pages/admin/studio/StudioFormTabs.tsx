@@ -10,12 +10,17 @@ import { createdField, questionByHand } from "@/lib/formQuestions";
 import { formPdf, liveQuestions, questionReasons, specOfContent, takesForm, workflowName } from "@/lib/studioForms";
 import { WORKFLOWS, isFillInForm, isQuestionForm, newId, type TemplateContent } from "@/lib/studioTemplates";
 import { readBlankDocument } from "@/lib/documentFile";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { signingAction } from "@/lib/signingApi";
 import { letterheadLink, madeOf } from "@/lib/studioRecords";
 import { LinksTable } from "./LinksDrawer";
 import type { StudioContent, StudioItem, StudioVersion } from "@/lib/studioApi";
-import { detailReason, EMPTY_FORM, fieldProblem, sampleAnswer, type CurrentField, type FormDelta, type ReadField } from "../../../../supabase/functions/_shared/document-form";
+import { detailReason, EMPTY_FORM, fieldProblem, sampleAnswer, type AddedField, type CurrentField, type FormDelta, type ReadField } from "../../../../supabase/functions/_shared/document-form";
 import { questionLine } from "../../../../supabase/functions/_shared/letter-questions";
+
+/** A request a fill-in form can send into an existing workflow (public.studio_form_actions). */
+// rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
+interface FormAction { key: string; label: string; department: string; detail: string; questions: Array<{ key: string; label: string; type: AddedField["type"]; required: boolean; choices?: string[] }> }
 
 export function FormQuestionsTab({ content, base, editing, versions, onChange, onError }: {
   content: TemplateContent; /** the version in use */ base?: TemplateContent; editing: boolean; versions: StudioVersion[]; onChange: (c: TemplateContent) => void; onError: (m: string) => void;
@@ -25,6 +30,9 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
   const [workflow, setWorkflow] = useState("application_form");
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
+  const [actions, setActions] = useState<FormAction[]>([]);
+  const sends = (content as { action?: string }).action ?? "";
+  useEffect(() => { if (isFillInForm(content.form_kind)) void supabase.rpc("studio_form_actions").then(({ data }) => { if (Array.isArray(data)) setActions(data as FormAction[]); }); }, [content.form_kind]);
   const [readNote, setReadNote] = useState("");
   const spec = useMemo(() => specOfContent(content, versions), [content, versions]);
   const kind = content.form_kind;
@@ -88,6 +96,20 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
       {editing && isFillInForm(kind) ? <label className="text-sm text-foreground-700">{reading ? "Reading the file…" : "Or read the questions from a PDF or Word file"}
         <input type="file" accept=".pdf,.docx,application/pdf" className="ml-2 inline-block text-sm" disabled={reading} data-testid="fill-in-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) readFile(f); }} /></label> : null}</div>
     {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
+    {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
+    {isFillInForm(kind) ? <div className="rounded-md border border-background-200 p-3 text-sm" data-testid="fill-in-action">
+      <label className="block font-medium text-foreground-800">What sending this form does
+        <select className="mt-1 block w-full max-w-md rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm font-normal" value={sends} disabled={!editing} title={editing ? undefined : "Press Edit to change it"} data-testid="fill-in-action-select"
+          onChange={(e) => { const chosen = actions.find((a) => a.key === e.target.value);
+            // the questions the request needs are added with their own names; ones already there are left as they are
+            const need = (chosen?.questions ?? []).filter((n) => !form.added.some((f) => f.key === n.key)).map((n) => ({ ...n, step: "questions", by: "student" as const }) as AddedField);
+            onChange({ ...content, ...({ action: chosen?.key || undefined } as object), form: { ...form, added: [...form.added, ...need] } }); }}>
+          <option value="">It keeps the answers (a survey, a questionnaire, an acknowledgement)</option>{actions.map((a) => <option key={a.key} value={a.key}>It sends a {a.label.toLowerCase()}</option>)}</select></label>
+      {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
+      {actions.find((a) => a.key === sends) ? <p className="mt-2 text-xs text-foreground-600">{actions.find((a) => a.key === sends)!.detail} Handled by {actions.find((a) => a.key === sends)!.department}: the request is made there once, by that workflow's own rules, and its status is read from there. Its questions ({actions.find((a) => a.key === sends)!.questions.filter((n) => n.required).map((n) => n.label).join(", ")}) must stay; you can add more.</p>
+        // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
+        : <p className="mt-2 text-xs text-foreground-600">Refunds, complaints, appeals, transfers and the other requests are not offered here yet: they keep their own screens.</p>}
+    </div> : null}
     {readNote ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800" data-testid="fill-in-read-note">{readNote}</p> : null}
     {problems.length ? <ul className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-question-problems">{problems.map((x) => <li key={x.f.key}>{x.f.label || "New question"}: {x.why}</li>)}</ul> : null}
     {reasons || letter ? <FormQuestionList spec={spec} form={form} base={base?.form ?? EMPTY_FORM} onChange={set} reasonOf={reasonOf} open={open} onOpen={setOpen} readOnly={!editing} /> : <p className="text-sm text-foreground-500">Loading…</p>}

@@ -759,7 +759,7 @@ select pg_temp.be(3); select is(public.my_forms(), '[]'::jsonb, 'CLOSE: a closed
 select pg_temp.be(1); select is(pg_temp.sf('responses') ->> 'total', '3', 'CLOSE: its answers stay');
 select pg_temp.be(2); select throws_ok($$select pg_temp.sf('responses')$$, '42501', 'Only an Admin can use Document Studio.', 'ACCESS: only an Admin reads the answers');
 reset role;
-select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid, uuid)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid, uuid, boolean)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 -- STUDIO-MARKUP (owner 2026-12-28): wording with scripts, frames, forms, event handlers or linked pictures is refused on every way in
 select pg_temp.be(1);
 select is((select string_agg(k, ',' order by k) from unnest(array['policy', 'clause', 'declaration', 'header', 'footer', 'body', 'signature_block', 'form_component', 'email_component']) k
@@ -847,7 +847,7 @@ reset role; select pg_temp.be(1);
 select ok((select user_id is null and person = '' and audience = 'staff' from public.studio_form_responses where item_id = (select id from zz where k = 'UH')), 'ANON: the answer names nobody');
 select ok((select r #>> '{rows,0,person}' = '' and r ->> 'total' = '1' and not (r::text like '%5d000000-0000-0000-0000-000000000004%') from (select pg_temp.sg('UH', 'responses') r) x), 'ANON: nor does what the Admin reads');
 select throws_ok($$select pg_temp.sg('UH', 'publish', '{"audiences":["staff"]}')$$, '23514', 'Answers are already in: whether they are anonymous cannot change now.', 'ANON: the choice does not change once answers are in');
-select ok(not has_table_privilege(r, 'public.studio_form_answered', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid, uuid)', 'execute') and (r = 'authenticated') = has_function_privilege(r, 'public.studio_form_upload_ok(text)', 'execute'), 'ACCESS: who answered is closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+select ok(not has_table_privilege(r, 'public.studio_form_answered', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb, jsonb, uuid, uuid, boolean)', 'execute') and (r = 'authenticated') = has_function_privilege(r, 'public.studio_form_upload_ok(text)', 'execute'), 'ACCESS: who answered is closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 
 -- FORM-REQUESTS: a form sends a request into an existing workflow; repeat sends, retries, references, status, drafts, opening times
 select pg_temp.be(1);
@@ -956,6 +956,34 @@ select ok(pg_temp.cps('state') -> 'free' @> jsonb_build_array(jsonb_build_object
 select pg_temp.be(2);
 select throws_ok($$select pg_temp.cps('link', jsonb_build_object('policy', (select a from cp), 'item', (select id from zz where k = 'FP')))$$, '42501', 'Only an Admin or RTO Manager can change policies.', 'ACCESS: only an Admin or RTO Manager links policies');
 reset role;
+
+-- FORM-POLICIES-READ: the person reads the policies a form links, with their details filled in; the answer records which versions were read
+reset role; insert into public.cms_settings (name) select 'ZZ College' where not exists (select 1 from public.cms_settings); update public.cms_settings set name = 'ZZ College'; select pg_temp.be(1);
+select pg_temp.pub('PV', 'policy', jsonb_build_object('html', '<h2>{{policy_title}}</h2><p>{{organisation_name}} v{{document.version}} approved {{approval_date}}, next review {{next_review_date}}.</p>', 'parts', jsonb_build_array(pg_temp.ref('L') || '{"role":"letterhead"}')));
+create function pg_temp.fv(p_keys text[]) returns jsonb language sql as $f$ select jsonb_agg(jsonb_build_object('id', 'v_zz' || n, 'key', k, 'label', k, 'type', 'text', 'source', '{"kind":"manual"}'::jsonb, 'missing', 'blank', 'required', false)) from unnest(p_keys) with ordinality x(k, n) $f$;
+select lives_ok($$select pg_temp.pub('UV', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ug() -> 0)) || jsonb_build_object('variables', pg_temp.fv(array['policy_title', 'organisation_name', 'document_version', 'approval_date', 'next_review_date']),
+  'blocks', jsonb_build_array(jsonb_build_object('type', 'part', 'part', pg_temp.ref('PV'), 'imports', '{"document.version":"v_zz3"}'::jsonb))))$$, 'READ: a fill-in form links a policy that prints its own details');
+select pg_temp.sg('UV', 'publish', '{"audiences":["student"]}');
+select pg_temp.be(3);
+create temp table uvh as select f #>> '{policies,0,html}' h, f #>> '{policies,0,number}' n from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UV');
+select ok((select n = pg_temp.num('PV') and h like '%ZZ College v' || pg_temp.num('PV') || ' approved ' || to_char(now() at time zone 'Australia/Melbourne', 'FMDD Mon YYYY') || ', next review .%' and h like '<h2>ZZ%</h2>%' from uvh),
+  'READ: the person gets the exact published policy version, with its name, version, approval day and the organisation filled in (the next review is not known yet)');
+select throws_ok($$select pg_temp.sendk('UV', '{"x_zz_ok":"Yes"}')$$, '23514', 'Tick that you have read the policies of this form.', 'READ: a form with policies is not sent without the tick');
+select is(public.my_form_submit((select id from zz where k = 'UV'), '{"x_zz_ok":"Yes"}', '{}'::jsonb, pg_temp.lv('UV'), null, true) ->> 'sent', 'true', 'READ: sent with the tick');
+reset role; select pg_temp.be(1);
+select ok((select policies #>> '{0,number}' = pg_temp.num('PV') and policies #>> '{0,name}' like 'ZZ%' and policies_read_at is not null from public.studio_form_responses where item_id = (select id from zz where k = 'UV')), 'READ: the answer keeps which policy version was read, and when');
+select is(pg_temp.sg('UV', 'responses') #>> '{rows,0,policies,0,number}', pg_temp.num('PV'), 'READ: the Admin reads it with the answer');
+select ok((select bool_and(policies = '[]'::jsonb and policies_read_at is null) from public.studio_form_responses where item_id = (select id from zz where k = 'UG')), 'READ: a form without policies asks for no tick and records none');
+-- the next review comes from the Compliance register once the policy is linked there, and both read one function
+select pg_temp.cps('link', jsonb_build_object('policy', (select a from cp), 'item', (select id from zz where k = 'PV')));
+select pg_temp.be(3);
+select ok((select f #>> '{policies,0,html}' like '%next review ' || to_char(((now() at time zone 'Australia/Melbourne')::date + interval '12 months'), 'FMDD Mon YYYY') || '.%' and f #>> '{policies,0,html}' not like '%{{%' from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UV')),
+  'READ: linked in the Compliance register, the policy shows its next review');
+select pg_temp.be(1);
+select is(pg_temp.cps('state') #>> array['by_item', (select id::text from zz where k = 'PV'), 'next_review'], ((now() at time zone 'Australia/Melbourne')::date + interval '12 months')::date::text, 'READ: the register shows the same next review (one function works it out)');
+select is(public.application_form_policies('5e000000-0000-0000-0000-000000000004') -> 0 ->> 'number', '1.0.0.0', 'READ: the application form still gets the policies of its own version');
+reset role;
+select ok(not has_function_privilege(r, 'skyline_private.version_policies(uuid)', 'execute') and not has_function_privilege(r, 'skyline_private.policy_token_value(uuid, text)', 'execute'), 'ACCESS: the policy readers are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 
 select * from finish();
 rollback;

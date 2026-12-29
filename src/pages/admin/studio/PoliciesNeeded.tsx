@@ -4,15 +4,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { versionInUse, type StudioItem, type StudioVersion } from "@/lib/studioApi";
-import { POLICIES_NEEDED, type Need } from "@/lib/policiesNeeded";
+import { POLICIES_NEEDED, ALL_NEEDED, type Need } from "@/lib/policiesNeeded";
 
 // POLICIES-PAGE (owner 2026-12-28: "copy logo table view here for each policy its tree, edit and delete"; "Make it on the right side"):
 // one Policies page: the count and Make another on top, the policy table (tree, edit, delete) from Document Studio, then what is still missing.
-export default function PoliciesNeeded({ items, versions, table, onMake, onOpen }: { items: StudioItem[]; versions: StudioVersion[]; table: ReactNode; onMake: (name: string) => void; onOpen?: (id: string) => void }) {
+export default function PoliciesNeeded({ items, versions, table, onMake, onOpen, query = "", onQuery }: { items: StudioItem[]; versions: StudioVersion[]; table: ReactNode; onMake: (name: string) => void; onOpen?: (id: string) => void; query?: string; onQuery?: (q: string) => void }) {
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
   const policies = useMemo(() => items.filter((i) => i.kind === "policy" && i.status === "active"), [items]);
   const found = (n: Need) => policies.find((p) => p.name.trim().toLowerCase() === n.name.toLowerCase()) ?? policies.find((p) => n.match.some((m) => p.name.toLowerCase().includes(m)));
-  const all = POLICIES_NEEDED.flatMap((g) => g.list);
+  // rule-policy: technical policy-catalogue 2026-12-29 owner (POLICY-CATALOGUE): conditional policies (department I) are not counted as needed until the college offers that service; display only.
+  const all = ALL_NEEDED.filter((n) => !n.only);
+  const q = query.trim().toLowerCase();
+  const hit = (n: Need) => !q || `${n.name} ${n.dept} ${n.why} ${n.forms.join(" ")}`.toLowerCase().includes(q);
   const [other, setOther] = useState("");
   const taken = policies.some((p) => p.name.trim().toLowerCase() === other.trim().toLowerCase());
   // rule-policy: technical studio-organised 2026-12-29 owner (STUDIO-ORGANISED): a needed policy counts only by where its Studio version stands: missing, draft, in review or published (fixed rule STUDIO-ORGANISED); display only.
@@ -24,13 +27,16 @@ export default function PoliciesNeeded({ items, versions, table, onMake, onOpen 
     return { state: versionInUse(versions, p.id) ? "Published" as const : mine.some((v) => v.state === "in_review") ? "In review" as const : "Draft" as const, item: p, exact }; };
   const rows = all.map((n) => ({ n, ...standing(n) }));
   const have = rows.filter((r) => r.state !== "Missing").length, published = rows.filter((r) => r.state === "Published").length, review = rows.filter((r) => r.state === "In review").length;
-  const unfinished = rows.filter((r) => r.state === "Draft" || r.state === "In review" || (r.state === "Published" && !r.exact));
-  const missing = POLICIES_NEEDED.map((g) => ({ group: g.group, list: g.list.filter((n) => !found(n)) })).filter((g) => g.list.length);
+  const unfinished = rows.filter((r) => (r.state === "Draft" || r.state === "In review" || (r.state === "Published" && !r.exact)) && hit(r.n));
+  // rule-policy: technical policy-catalogue 2026-12-29 owner (POLICY-CATALOGUE): missing policies listed by department with the forms that go with each; display only.
+  const missing = POLICIES_NEEDED.filter((g) => g.code !== "I").map((g) => ({ code: g.code, group: g.group, list: g.list.filter((n) => !found(n) && hit(n)) })).filter((g) => g.list.length);
+  const conditional = (POLICIES_NEEDED.find((g) => g.code === "I")?.list ?? []).filter((n) => !found(n) && hit(n));
   return <div className="space-y-4" data-testid="policies-needed">
     <div className="flex flex-wrap items-center gap-3">
       {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
       <p className="flex-1 text-sm text-foreground-700" data-testid="policies-count"><strong>{published} of {all.length}</strong> policies the college needs are published. {have - published - review} more {have - published - review === 1 ? "is a draft" : "are drafts"}, {review} in review, {all.length - have} missing. <span className="text-foreground-500">Published means an approved version is in use; checking each against the regulations is done under Compliance.</span></p>
       {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
+      {onQuery ? <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search policies and forms…" value={query} onChange={(e) => onQuery(e.target.value)} data-testid="policy-search" /> : null}
       <div className="flex items-center gap-2" data-testid="policy-other">
         {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
         <input className="w-64 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={other} maxLength={120} placeholder="Another policy, e.g. Social Media Policy" onChange={(e) => setOther(e.target.value)} />
@@ -47,14 +53,23 @@ export default function PoliciesNeeded({ items, versions, table, onMake, onOpen 
         {r.item && onOpen ? <Button size="sm" variant="outline" onClick={() => onOpen(r.item!.id)}>Open</Button> : null}</li>)}</ul></div> : null}
     {missing.length ? <div className="space-y-3"><h3 className="text-sm font-semibold text-foreground-900">Missing ({all.length - have})</h3>
       {missing.map((g) => <section key={g.group}>
-        <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">{g.group}</h4>
+        <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">{g.code}. {g.group} ({g.list.length})</h4>
         {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
         <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm">{g.list.map((n) => <li key={n.name} className="flex items-center gap-3 px-3 py-2" data-testid="policy-needed-row">
+          {/* // rule-policy: technical policy-catalogue 2026-12-29 owner (POLICY-CATALOGUE): catalogue rows; display only. */}
           <i className="ri-error-warning-line text-amber-600" aria-hidden="true" />
-          <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">{n.why}</span></span>
+          <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">{n.why}</span>{n.forms.length ? <span className="block text-xs text-foreground-400" data-testid="policy-needed-forms">Forms: {n.forms.join(", ")}</span> : null}</span>
           {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
           <Button size="sm" icon="ri-add-line" onClick={() => onMake(n.name)} data-testid="policy-make">Make it</Button>
         {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
         </li>)}</ul></section>)}</div> : <p className="text-sm text-green-800">{published === all.length ? "Every policy the college needs is published." : "Every policy the college needs has been started: finish the ones above."}</p>}
+    {/* // rule-policy: technical policy-catalogue 2026-12-29 owner (POLICY-CATALOGUE): conditional policies are listed apart and never counted as missing; display only. */}
+    {conditional.length ? <div className="space-y-1" data-testid="policies-conditional"><h3 className="text-sm font-semibold text-foreground-900">Only if the college offers it ({conditional.length})</h3>
+      {/* // rule-policy: technical policy-catalogue 2026-12-29 owner (POLICY-CATALOGUE): catalogue rows; display only. */}
+      <p className="text-xs text-foreground-500">These are not counted as missing. Make one only when the college offers that service.</p>
+      <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm">{conditional.map((n) => <li key={n.name} className="flex items-center gap-3 px-3 py-2" data-testid="policy-conditional-row">
+        <i className="ri-question-line text-foreground-400" aria-hidden="true" />
+        <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">Needed when {n.only}.</span></span>
+        <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => onMake(n.name)}>Make it</Button></li>)}</ul></div> : null}
   </div>;
 }

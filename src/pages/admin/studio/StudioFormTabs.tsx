@@ -3,14 +3,15 @@
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
 import { suggestQuestions } from "@/lib/catalogueForm";
 import { aiWrite } from "@/lib/studioAi";
-import { audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
+import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
+import { FORMS_NEEDED, audienceOfDepartment, audienceOfPolicy } from "@/lib/formsNeeded";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import FormQuestionList from "@/pages/admin/components/signing/FormQuestionList";
 import OnlineFormPreview from "@/pages/admin/components/signing/OnlineFormPreview";
 import { createdField, questionByHand } from "@/lib/formQuestions";
-import { formPdf, liveQuestions, questionReasons, specOfContent, takesForm, workflowName } from "@/lib/studioForms";
+import { fillInSections, formPdf, liveQuestions, questionReasons, specOfContent, takesForm, workflowName } from "@/lib/studioForms";
 import { WORKFLOWS, composedTokens, isFillInForm, isQuestionForm, keyFrom, loadCatalogue, newId, type TemplateContent, type Variable } from "@/lib/studioTemplates";
 import { readBlankDocument } from "@/lib/documentFile";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -118,29 +119,100 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
 // what happens next), kept as one text section after the policies it includes; written by hand or with the AI writer.
 const bodyText = (html: string) => html.replace(/<\/p>\s*/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
 const bodyHtml = (text: string) => text.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => `<p>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`).join("");
+// what the wording of a form must follow, by who fills it in (the AI is told; it never invents facts)
+// rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the rules the AI wording follows for each audience; display only.
+const RULES_FOR: Record<string, string> = {
+  student: "Follow the Standards for RTOs 2025, ASQA guidance, the ESOS Act and National Code 2018 where the student may be international, and USI and AVETMISS reporting where personal details are asked.",
+  staff: "Follow the Fair Work Act 2009, the Standards for RTOs 2025 for trainer and assessor credentials, state Working with Children rules where relevant, and the Privacy Act 1988 for employee records.",
+  agent: "Follow the ESOS Act and National Code 2018 Standard 4 (education agents) and the Standards for RTOs 2025.",
+  management: "Follow the Standards for RTOs 2025, ASQA guidance and the Privacy Act 1988.",
+};
+// the organisation's details the AI may use; each is read from SLIT's settings when the form is used
+const ORG_TOKENS = ["organisation_name", "organisation_legal_name", "organisation_rto_code", "organisation_cricos_code", "organisation_email", "organisation_phone", "organisation_website", "organisation_address"];
+const tokensOf = (t: string) => [...new Set([...t.matchAll(/\{\{\s*([a-z0-9_.]+)\s*\}\}/gi)].map((m) => keyFrom(m[1])))];
 // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): a form's own wording, printed after its policies; display only.
-export function FormBodyTab({ content, editing, onChange }: { content: TemplateContent; editing: boolean; onChange: (c: TemplateContent) => void }) {
+export function FormBodyTab({ item, content, items, versions, editing, onChange }: { item: StudioItem; content: TemplateContent; items: StudioItem[]; versions: StudioVersion[]; editing: boolean; onChange: (c: TemplateContent) => void }) {
   const blocks = content.blocks ?? [];
   const html = blocks.filter((b) => b.type === "text").map((b) => (b as { html: string }).html).join("");
   const [text, setText] = useState(() => bodyText(html));
   const [ask, setAsk] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const keep = (t: string) => { setText(t); const h = bodyHtml(t); onChange({ ...content, blocks: [...blocks.filter((b) => b.type !== "text"), ...(h ? [{ type: "text" as const, html: h }] : [])] }); };
-  const write = () => { setBusy(true); setError("");
-    void aiWrite("form_component", `The wording of the "${content.title ?? "form"}" form, printed after its questions and policies: ${ask || "a short introduction, what the person must do and what happens next"}. Plain paragraphs, no headings for the college, no questions, no signature block.`.slice(0, 1000), bodyHtml(text))
-      .then((o) => { if (o[0]?.html) keep(bodyText(o[0].html)); else setError("Nothing was written: try other words."); }, (e: Error) => setError(e.message)).finally(() => setBusy(false)); };
+  const [note, setNote] = useState("");
+  const [cat, setCat] = useState<Awaited<ReturnType<typeof loadCatalogue>>>([]);
+  useEffect(() => { void loadCatalogue().then(setCat, () => undefined); }, []);
+  // the body's text, with a variable for each {{key}} it uses
+  const withBody = (c: TemplateContent, t: string): TemplateContent => { const h = bodyHtml(t), vars = [...(c.variables ?? [])];
+    for (const k of tokensOf(t)) if (!vars.some((v) => v.key === k)) vars.push(variableFor(k, cat));
+    return { ...c, variables: vars, blocks: [...(c.blocks ?? []).filter((b) => b.type !== "text"), ...(h ? [{ type: "text" as const, html: h }] : [])] }; };
+  const keep = (t: string) => { setText(t); onChange(withBody(content, t)); };
+  const policies = (c: TemplateContent) => (c.blocks ?? []).flatMap((b) => (b.type === "part" ? [b.label ?? items.find((i) => i.id === b.part.item)?.name ?? ""] : [])).filter(Boolean);
+  const writeBody = async (c: TemplateContent) => {
+    const qs = (c.form ?? EMPTY_FORM).added.map((f) => f.label).slice(0, 30).join("; ");
+    const o = await aiWrite("form_component", `The wording of the "${c.title ?? item.name}" form of an Australian RTO, printed after its questions${policies(c).length ? ` and these policies: ${policies(c).join(", ")}` : ""}. Its questions: ${qs || "none yet"}. ${ask || "A short introduction, what the person must have ready, a privacy collection notice (Australian Privacy Principle 5: why the information is collected, who it may be shared with, how to see or correct it) and what happens next."} ${RULES_FOR[audienceOfDepartment(item.department)] ?? RULES_FOR.student} Plain English; never promise outcomes or invent fees, dates or legal facts. Use only these variables where needed: ${ORG_TOKENS.map((t) => `{{${t}}}`).join(", ")}. Plain paragraphs, no headings for the college, no questions, no signature block.`.slice(0, 1800), bodyHtml(text));
+    return bodyText(o[0]?.html ?? "");
+  };
+  const write = () => { setBusy("body"); setError(""); setNote("");
+    void writeBody(content).then((t) => { if (t) keep(t); else setError("Nothing was written: try other words."); }, (e: Error) => setError(e.message)).finally(() => setBusy("")); };
+  // FORM-BUILD-AI (owner 2026-12-29: "create full form with Form builder, Policy and remaining thing with AI"): questions when it has none,
+  // the policy the catalogue names for it when that policy is published, then the body; a person checks it all before Save and publish.
+  // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the AI drafts; nothing is published until a person presses Save and publish; display only.
+  const buildAll = () => { setBusy("all"); setError(""); setNote("");
+    void (async () => {
+      let c = content; const done: string[] = [];
+      if (!(c.form ?? EMPTY_FORM).added.length) { const f = await suggestQuestions(c.title ?? item.name, "a form people fill in", versions, c.form ?? EMPTY_FORM); if (f.added.length) { c = { ...c, form: f }; done.push(`${f.added.length} questions`); } }
+      const need = FORMS_NEEDED.find((n) => n.name.trim().toLowerCase() === item.name.trim().toLowerCase());
+      // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): only the policy the catalogue names for the form, and only when it is published; display only.
+      const policy = need ? items.find((i) => i.kind === "policy" && i.status === "active" && i.name.trim().toLowerCase() === need.policy.trim().toLowerCase() && versionInUse(versions, i.id)) : undefined;
+      // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the AI drafts questions, the policy and the body; a person checks them before Save and publish; display only.
+      if (policy && !(c.blocks ?? []).some((b) => b.type === "part" && b.part.item === policy.id)) { c = await withPolicy(c, policy.id, items, versions); done.push(`the ${policy.name}`); }
+      const t = await writeBody(c); if (t) { c = withBody(c, t); setText(t); done.push("the body"); }
+      onChange(c);
+      // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the AI drafts questions, the policy and the body; a person checks them before Save and publish; display only.
+      setNote(done.length ? `Added ${done.join(", ")}. Check the Form Builder, Policies and Body, then press Save and publish.${need && !policy ? ` The ${need.policy} is not published yet, so it is not included.` : ""}` : "Nothing could be added: try again.");
+    })().catch((e: Error) => setError(e.message)).finally(() => setBusy("")); };
+  const used = tokensOf(text);
   return <div className="space-y-3 text-sm" data-testid="studio-form-body">
     <p className="text-foreground-600">The form's own wording, printed after the policies it includes: an introduction, instructions or what happens next.</p>
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : null}
-    <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={10} value={text} disabled={!editing || busy} placeholder="Type the wording here. Each line is a paragraph."
+    {/* // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the AI drafts questions, the policy and the body; a person checks them before Save and publish; display only. */}
+    {note ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-green-900" data-testid="form-body-note">{note}</p> : null}
+    {editing ? <Button size="sm" icon="ri-magic-line" disabled={!!busy} onClick={buildAll} data-testid="form-build-all">{busy === "all" ? "Building the form…" : "Build the whole form with AI"}</Button> : null}
+    <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={10} value={text} disabled={!editing || !!busy} placeholder="Type the wording here. Each line is a paragraph. Use {{organisation_name}} and the like for details SLIT knows."
       title={editing ? undefined : "Press Edit to change it"} onChange={(e) => keep(e.target.value)} data-testid="form-body-text" />
+    {used.length ? <div data-testid="form-body-variables"><p className="font-medium text-foreground-800">Variables in the body</p>
+      <ul className="mt-1 flex flex-wrap gap-2">{used.map((k) => { const v = (content.variables ?? []).find((x) => x.key === k), rec = v?.source && (v.source as { kind: string }).kind === "record";
+        return <li key={k} className={`rounded-full border px-2.5 py-0.5 text-xs ${rec ? "border-green-300 bg-green-50 text-green-900" : "border-amber-300 bg-amber-50 text-amber-900"}`} title={rec ? "Filled in from SLIT's records" : "Not in SLIT's records: typed in when the form is used"}>
+          {v?.label ?? k} · {rec ? "from the record" : "typed in"}</li>; })}</ul></div> : null}
     {editing ? <div className="flex flex-wrap items-center gap-2">
       <input className="min-w-64 flex-1 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask the AI, e.g. a short welcome and what to have ready" data-testid="form-body-ask" />
-      <Button size="sm" icon="ri-sparkling-line" disabled={busy} onClick={write} data-testid="form-body-write">{busy ? "Writing…" : text.trim() ? "Rewrite with AI" : "Write with AI"}</Button>
+      <Button size="sm" variant="outline" icon="ri-sparkling-line" disabled={!!busy} onClick={write} data-testid="form-body-write">{busy === "body" ? "Writing…" : text.trim() ? "Rewrite with AI" : "Write with AI"}</Button>
     </div> : null}
   </div>;
 }
+
+/** Links a published policy, clause or signature section into a form (followed, not copied); its {{variables}} become the form's own. */
+// rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): a form links published policies; the server checks the form when it is published; display only.
+async function withPolicy(c: TemplateContent, pick: string, items: StudioItem[], versions: StudioVersion[]): Promise<TemplateContent> {
+  const v = versionInUse(versions, pick); if (!v) return c;
+  const blocks = c.blocks ?? [];
+  const ref = { item: pick, version: v.id, mode: "follow" as const };
+  const cat = await loadCatalogue().catch(() => []);
+  const vars = [...(c.variables ?? [])];
+  const imports: Record<string, string> = {};
+  for (const t of composedTokens(versions, ref)) {
+    const key = keyFrom(t);
+    let own = vars.find((x) => x.key === key);
+    if (!own) { own = variableFor(key, cat); vars.push(own); }
+    imports[t] = own.id;
+  }
+  // the body stays after the policies
+  return { ...c, variables: vars, blocks: [...blocks.filter((b) => b.type !== "text"), { type: "part", part: ref, imports, label: items.find((i) => i.id === pick)?.name }, ...blocks.filter((b) => b.type === "text")] };
+}
+/** A form variable for a {{key}}: from the record when the list of data fields has it, else typed in when the form is used. */
+// rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): a variable is read from the record where SLIT has the field, else typed in; display only.
+const variableFor = (key: string, cat: Awaited<ReturnType<typeof loadCatalogue>>): Variable => { const field = cat.find((d) => keyFrom(d.key) === key);
+  return { id: newId(), key, label: field?.label ?? key.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase()), type: field?.type ?? "text", source: field ? { kind: "record", field: field.key } : { kind: "manual" }, required: true, missing: "block" } as Variable; };
 
 export function FormPoliciesTab({ item, content, items, versions, editing, onOpen, onChange }: { item: StudioItem; content: StudioContent; items: StudioItem[]; versions: StudioVersion[]; editing: boolean; onOpen?: (id: string, version?: string) => void; onChange: (c: TemplateContent) => void }) {
   // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): a form links published policies and clauses; the server checks the form when it is published; display only.
@@ -157,28 +229,11 @@ export function FormPoliciesTab({ item, content, items, versions, editing, onOpe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const include = async () => {
-    const v = versionInUse(versions, pick); if (!v) return;
     setBusy(true); setError("");
-    try {
-      const ref = { item: pick, version: v.id, mode: "follow" as const };
-      const cat = await loadCatalogue().catch(() => []);
-      const vars = [...(c.variables ?? [])];
-      const imports: Record<string, string> = {};
-      for (const t of composedTokens(versions, ref)) {
-        const key = keyFrom(t);
-        let own = vars.find((x) => x.key === key);
-        if (!own) {
-          const field = cat.find((d) => keyFrom(d.key) === key);
-          // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step.
-          own = { id: newId(), key, label: field?.label ?? key.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase()), type: field?.type ?? "text", source: field ? { kind: "record", field: field.key } : { kind: "manual" }, required: true, missing: "block" } as Variable;
-          vars.push(own);
-        }
-        imports[t] = own.id;
-      }
-      onChange({ ...c, variables: vars, blocks: [...blocks.filter((b) => b.type !== "text"), { type: "part", part: ref, imports, label: items.find((i) => i.id === pick)?.name }, ...blocks.filter((b) => b.type === "text")] }); // the body stays after the policies
-      setPick("");
-    } catch (e) { setError(e instanceof Error ? e.message : "It could not be included."); } finally { setBusy(false); }
+    // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the AI drafts questions, the policy and the body; a person checks them before Save and publish; display only.
+    try { onChange(await withPolicy(c, pick, items, versions)); setPick(""); } catch (e) { setError(e instanceof Error ? e.message : "It could not be included."); } finally { setBusy(false); }
   };
+
   const remove = (id: string) => onChange({ ...c, blocks: blocks.filter((b) => !(b.type === "part" && b.part.item === id)) });
   return <div className="space-y-3 text-sm" data-testid="studio-form-policies">
     {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): how a linked policy reaches the form; display only. */}
@@ -218,6 +273,9 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
     const timer = setTimeout(() => { setError(""); void formPdf(item, content, versions, answers, items).then((b) => { if (live) setPdf(b); }, (e: Error) => { if (live) { setPdf(null); setError(e.message); } }); }, 600);
     return () => { live = false; clearTimeout(timer); };
   }, [content, versions, answers]); // eslint-disable-line react-hooks/exhaustive-deps -- the item's name only titles it
+  // FORM-BODY: the policies and the form's own wording, shown with the questions as the person reads them
+  const [sections, setSections] = useState("");
+  useEffect(() => { let live = true; if (isFillInForm(content.form_kind)) void fillInSections(content, versions).then((h) => { if (live) setSections(sanitizeRichHtml(h)); }); return () => { live = false; }; }, [content, versions]);
   const lh = letterheadLink(item.kind, content);
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const parts = madeOf(content, items, versions, item.id).filter((r) => (r.item === lh?.item && r.depth === 1) || r.kind === "policy");
@@ -227,7 +285,9 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
       <section className="space-y-2"><div className="flex items-center justify-between"><h3 className="font-heading font-semibold">The online form</h3>
         <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
         {!content.form ? <p className="text-amber-900">The questions are not managed here yet: this is Skyline's own form.</p> : null}
-        {spec ? <OnlineFormPreview all spec={spec} form={form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}</section>
+        {spec ? <OnlineFormPreview all spec={spec} form={form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}
+        {/* // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the policies and the form's own wording follow the questions; display only. */}
+        {sections ? <div className="prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-sections" dangerouslySetInnerHTML={{ __html: sections }} /> : null}</section>
       <section className="space-y-2"><h3 className="font-heading font-semibold">The PDF</h3>
         {/* // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions, shown as people see them (fixed rules STUDIO-FORMS-REST); no configurable value. */}
         {online ? <p className="text-foreground-600" data-testid="studio-form-online">This form is filled in online. This is how one person's answers print, on the letterhead in use.</p> : null}

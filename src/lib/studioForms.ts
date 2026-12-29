@@ -6,7 +6,8 @@ import { signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { formSpecOf, type FormSpec } from "@/lib/documentForms";
 import { formPreview } from "@/lib/documentPreview";
 import { isStudentLetterCategory } from "@/lib/offerLetters";
-import { WORKFLOWS, isFillInForm, isQuestionForm, ofWorkflow, assembleForApplicationForm, applicationFormParts, renderPdf, type TemplateContent } from "@/lib/studioTemplates";
+import { WORKFLOWS, isFillInForm, isQuestionForm, ofWorkflow, assemble, assembleForApplicationForm, applicationFormParts, renderPdf, type TemplateContent } from "@/lib/studioTemplates";
+import { loadBrand } from "@/lib/letterheadDesigner";
 import type { StudioItem, StudioVersion } from "@/lib/studioApi";
 import { withPrinted } from "@/lib/agentFormSpots";
 import { EMPTY_FORM, currentFields, readForm, type FormDelta } from "../../supabase/functions/_shared/document-form";
@@ -48,6 +49,18 @@ export async function liveQuestions(workflow: string): Promise<{ form: FormDelta
   return { form: readForm(tpl.form) ?? EMPTY_FORM, form_kind: workflow };
 }
 /** The PDF this draft prints, with the questions and made-up answers, made by the live form's own PDF code. Nothing is saved. */
+/** FORM-BODY (owner 2026-12-29: "preview should be a combination of body, policy and form"): a fill-in form's policies and own wording,
+ *  in their order, with SLIT's organisation details filled in and any other variable shown as [its name]. */
+// rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): how a fill-in form's policies and body read in the preview; display only.
+export async function fillInSections(c: TemplateContent, versions: StudioVersion[]): Promise<string> {
+  if (!(c.blocks ?? []).some((b) => b.type === "part" || b.type === "text")) return "";
+  const org = await loadBrand().then((b) => b as unknown as Record<string, string | null>, () => ({} as Record<string, string | null>));
+  const FROM: Record<string, string> = { name: "name", legal_name: "legal_name", address: "address", phone: "phone", email: "email", website: "website", rto_code: "rto", cricos_code: "cricos", abn: "abn" };
+  const vals: Record<string, string> = {};
+  for (const v of c.variables ?? []) { const f = v.source.kind === "record" ? String((v.source as { field?: string }).field ?? "") : "", m = /^organisation\.(.+)$/.exec(f);
+    vals[v.key] = (m && org[FROM[m[1]] ?? m[1]]) || `[${v.label}]`; }
+  try { return assemble({ ...c, blocks: (c.blocks ?? []).filter((b) => b.type === "part" || b.type === "text") }, versions, vals).body; } catch { return ""; }
+}
 export async function formPdf(item: StudioItem, c: TemplateContent, versions: StudioVersion[], answers: Record<string, string>, items?: StudioItem[]): Promise<Uint8Array> {
   const kind = c.form_kind ?? "application_form";
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the printed staff registration form (fixed rules STUDIO-FORMS-REST); display only, no configurable value.
@@ -60,7 +73,7 @@ export async function formPdf(item: StudioItem, c: TemplateContent, versions: St
   if (isFillInForm(kind)) {
     const { answersHtml, staffFormPdf } = await import("@/lib/staffFormPdf");
     // the policies, clauses and signature sections it includes, as printed on the letterhead
-    let policies = ""; try { policies = (c.blocks ?? []).some((b) => b.type === "part" || b.type === "text") ? applicationFormParts(c, versions, c.title || item.name, kind).body_html : ""; } catch { policies = ""; }
+    const policies = await fillInSections(c, versions);
     return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers", null, policies, new Date().toLocaleDateString("en-AU")), items ? { items, versions } : undefined, c.title || item.name);
   }
   if (isQuestionForm(kind)) {

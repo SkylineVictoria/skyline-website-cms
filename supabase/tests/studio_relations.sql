@@ -985,5 +985,19 @@ select is(public.application_form_policies('5e000000-0000-0000-0000-000000000004
 reset role;
 select ok(not has_function_privilege(r, 'skyline_private.version_policies(uuid)', 'execute') and not has_function_privilege(r, 'skyline_private.policy_token_value(uuid, text)', 'execute'), 'ACCESS: the policy readers are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 
+-- FORM-WORDING-SHOWN: the person gets the form's own wording, with the organisation's details filled in
+select pg_temp.be(1);
+select lives_ok($$select pg_temp.pub('UW', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ug() -> 0)) || jsonb_build_object(
+  'variables', jsonb_build_array(jsonb_build_object('id', 'v_zzc', 'key', 'college', 'label', 'College', 'type', 'text', 'source', '{"kind":"record","field":"organisation.name"}'::jsonb, 'missing', 'blank', 'required', false),
+    jsonb_build_object('id', 'v_zzs', 'key', 'student_name', 'label', 'Student name', 'type', 'text', 'source', '{"kind":"manual"}'::jsonb, 'missing', 'blank', 'required', false)),
+  'blocks', jsonb_build_array(jsonb_build_object('type', 'text', 'html', '<h3>ZZ about this form</h3><p>{{college}} asks [{{student_name}}] to answer.</p>'), jsonb_build_object('type', 'text', 'html', '<p>ZZ second part.</p>'))))$$, 'WORDING: a fill-in form carries its own wording');
+select pg_temp.sg('UW', 'publish', '{"audiences":["student"]}');
+select pg_temp.be(3);
+select is((select f ->> 'intro' from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UW')), '<h3>ZZ about this form</h3><p>ZZ College asks [] to answer.</p><p>ZZ second part.</p>',
+  'WORDING: the person gets it in order, the organisation named, a detail with no value left out');
+select is((select f ->> 'intro' from jsonb_array_elements(public.my_forms()) f where f ->> 'item' = (select id::text from zz where k = 'UV')), '', 'WORDING: a form without wording gives none');
+reset role;
+select ok(not has_function_privilege(r, 'skyline_private.version_wording(uuid)', 'execute'), 'ACCESS: the wording reader is closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+
 select * from finish();
 rollback;

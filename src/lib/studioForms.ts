@@ -52,14 +52,16 @@ export async function liveQuestions(workflow: string): Promise<{ form: FormDelta
 /** FORM-BODY (owner 2026-12-29: "preview should be a combination of body, policy and form"): a fill-in form's policies and own wording,
  *  in their order, with SLIT's organisation details filled in and any other variable shown as [its name]. */
 // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): how a fill-in form's policies and body read in the preview; display only.
-export async function fillInSections(c: TemplateContent, versions: StudioVersion[]): Promise<string> {
-  if (!(c.blocks ?? []).some((b) => b.type === "part" || b.type === "text")) return "";
+export async function fillInSections(c: TemplateContent, versions: StudioVersion[]): Promise<{ intro: string; policies: string }> {
+  if (!(c.blocks ?? []).some((b) => b.type === "part" || b.type === "text")) return { intro: "", policies: "" };
   const org = await loadBrand().then((b) => b as unknown as Record<string, string | null>, () => ({} as Record<string, string | null>));
   const FROM: Record<string, string> = { name: "name", legal_name: "legal_name", address: "address", phone: "phone", email: "email", website: "website", rto_code: "rto", cricos_code: "cricos", abn: "abn" };
   const vals: Record<string, string> = {};
   for (const v of c.variables ?? []) { const f = v.source.kind === "record" ? String((v.source as { field?: string }).field ?? "") : "", m = /^organisation\.(.+)$/.exec(f);
     vals[v.key] = (m && org[FROM[m[1]] ?? m[1]]) || `[${v.label}]`; }
-  try { return assemble({ ...c, blocks: (c.blocks ?? []).filter((b) => b.type === "part" || b.type === "text") }, versions, vals).body; } catch { return ""; }
+  // FULL-FORM: the form's wording opens it; the policies follow the questions
+  const of = (type: "part" | "text") => { try { return assemble({ ...c, blocks: (c.blocks ?? []).filter((b) => b.type === type) }, versions, vals).body; } catch { return ""; } };
+  return { intro: of("text"), policies: of("part") };
 }
 export async function formPdf(item: StudioItem, c: TemplateContent, versions: StudioVersion[], answers: Record<string, string>, items?: StudioItem[]): Promise<Uint8Array> {
   const kind = c.form_kind ?? "application_form";
@@ -74,7 +76,7 @@ export async function formPdf(item: StudioItem, c: TemplateContent, versions: St
     const { answersHtml, staffFormPdf } = await import("@/lib/staffFormPdf");
     // the policies, clauses and signature sections it includes, as printed on the letterhead
     const policies = await fillInSections(c, versions);
-    return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers", null, policies, new Date().toLocaleDateString("en-AU")), items ? { items, versions } : undefined, c.title || item.name);
+    return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers", null, policies.policies, new Date().toLocaleDateString("en-AU"), policies.intro), items ? { items, versions } : undefined, c.title || item.name);
   }
   if (isQuestionForm(kind)) {
     const live = await liveTemplate(kind);

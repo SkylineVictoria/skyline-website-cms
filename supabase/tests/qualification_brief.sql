@@ -10,7 +10,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(313);
+select plan(316);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 -- SLIT's day is Melbourne's: from 13:00 UTC it is already tomorrow there, so the dates below never come from the server's own clock (current_date).
@@ -200,8 +200,8 @@ select lives_ok(format($$select public.qualification_undo('%s', '%s')$$, pg_temp
 select is((select status || '|' || coalesce(actual_completion_date::text, '-') from public.intake_enrolments where id = pg_temp.v('q1')), 'active|-', 'UNDO back to In Progress, the actual completion date cleared');
 select is((select count(*)::int from public.intake_enrolment_status_history where enrolment_id = pg_temp.v('q1') and reason is distinct from 'Dates changed'), 6, 'HISTORY every change recorded (created, deferred, resumed, suspended, cancelled, undone)');
 select ok(exists (select 1 from public.intake_enrolment_status_history where enrolment_id = pg_temp.v('q1') and reason like 'Undo:%'), 'HISTORY the undo names its reason');
-select ok(pg_temp.probe(format($$select public.qualification_task_close('%s', '')$$, (select id from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open' order by created_at limit 1))) like 'refused:%', 'PRISMS closing a task needs the PRISMS reference');
-select lives_ok(format($$select public.qualification_task_close('%s', 'PRISMS-REF-1')$$, (select id from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open' order by created_at limit 1)), 'PRISMS closed with the reference');
+select ok(pg_temp.probe(format($$select public.qualification_task_close('%s', '')$$, (select id from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open' order by created_at, id limit 1))) like 'refused:%', 'PRISMS closing a task needs the PRISMS reference');
+select lives_ok(format($$select public.qualification_task_close('%s', 'PRISMS-REF-1')$$, (select id from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open' order by created_at, id limit 1)), 'PRISMS closed with the reference');
 select ok(pg_temp.probe(format($$select public.qualification_set_dates('%s', pg_temp.today() + 20, pg_temp.today() + 5)$$, pg_temp.v('q1'))) like 'refused:%', 'DATES expected completion before commencement is refused');
 select lives_ok(format($$select public.qualification_set_dates('%s', pg_temp.today() + 12, pg_temp.today() + 210, 'Late arrival agreed')$$, pg_temp.v('q1')), 'DATES an Admin edits commencement and expected completion');
 select is((select (course_start_date = pg_temp.today() + 12)::text || '|' || (course_end_date = pg_temp.today() + 210)::text from public.intake_enrolments where id = pg_temp.v('q1')), 'true|true', 'DATES stored');
@@ -285,8 +285,10 @@ trailer<<>>
 ', 'UTF8'), 'base64'), '', false)$$,
   'ONE STEP the Admin records the CoE');
 select is((select status from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000003'), 'awaiting_induction', 'ONE STEP recording the CoE makes the application Awaiting induction (AWAITING-INDUCTION 20261207220000)');
-select is((select string_agg(new_status || ':' || coalesce(action_key, ''), '>' order by created_at) from public.enrollment_application_status_history where application_id = 'b8000000-0000-0000-0000-000000000003'),
-  'coe_issued:issue_coe>awaiting_induction:enrol', 'ONE STEP the history reads CoE / VoE issued, then Awaiting induction');
+-- both lines are written at the same moment, so the order is what follows what (the screens order them the same way: src/lib/historyOrder.ts)
+select is((select string_agg(h.previous_status || '>' || h.new_status || ':' || coalesce(h.action_key, ''), ' then ' order by h.created_at, s.sort)
+   from public.enrollment_application_status_history h join public.application_statuses s on s.value = h.new_status where h.application_id = 'b8000000-0000-0000-0000-000000000003'),
+  'offer_accepted>coe_issued:issue_coe then coe_issued>awaiting_induction:enrol', 'ONE STEP the history reads CoE / VoE issued, then Awaiting induction');
 select is((select enrolled_on from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000003' limit 1), pg_temp.today() + 10, 'ONE STEP the enrolment date is the issue date, never before its intake starts (QB later starts in 10 days)');
 select ok(exists (select 1 from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000003'), 'ONE STEP and creates its Qualification');
 select ok(pg_temp.probe($$select public.change_application_status('b8000000-0000-0000-0000-000000000003', 'enrol', '{}')$$) like 'refused:%', 'ONE STEP "Mark as enrolled" cannot be chosen any more');
@@ -576,10 +578,31 @@ select pg_temp.as_user('a8000000-0000-0000-0000-000000000016');
 select is((select (f->>'canSign') || '|' || (f->>'domestic') || '|' || (f->>'initials') || '|' || (f->'details'->>'studentId') from (select public.induction_form('b8000000-0000-0000-0000-000000000006') f) x),
   'true|false|ZAS|ZZQB0006', 'ONLINE the student opens it: can sign, international, initials from the name, details from the record');
 select ok(public.induction_mine() @> '[{"applicationId": "b8000000-0000-0000-0000-000000000006", "todo": true}]'::jsonb, 'ONLINE the portal home lists "Complete your induction"');
-select ok(pg_temp.probe($$select pg_temp.sign_with('b8000000-0000-0000-0000-000000000006', 'Zz Anna Six', null)$$) like 'refused: Inductions are completed on campus. Scan the QR code on the screen during your induction session.%',
-  'SESSIONS no session: signing is refused ("Inductions are completed on campus")');
-select ok(pg_temp.probe($$select pg_temp.sign_with('b8000000-0000-0000-0000-000000000006', 'Zz Anna Six', ('{"sessionId": "' || (select v from t where k = 's1') || '", "pass": "made-up"}')::jsonb)$$) like 'refused: Inductions are completed on campus%',
-  'SESSIONS a made-up pass is refused');
+-- INDUCTION-SIGN-NOT-JOINED (owner 2026-12-17, 20261217290000; replaces "Inductions are completed on campus. Scan the QR code ..."): a student
+-- on a running session's list signs without a code and is joined by it; not on the list, with a made-up pass or with no running session
+-- signing is refused. Each try changes the list or the session first, signs as the student, and is taken back whole.
+create function pg_temp.sign_try(p_setup text, p_session jsonb) returns text language plpgsql as $$
+declare v text; begin
+ begin
+  perform set_config('role', 'postgres', true);
+  if p_setup is not null then execute p_setup; end if;
+  perform pg_temp.as_user('a8000000-0000-0000-0000-000000000016');
+  perform pg_temp.sign_with('b8000000-0000-0000-0000-000000000006', 'Zz Anna Six', p_session);
+  perform set_config('role', 'postgres', true);
+  select x.session_id = pg_temp.v('s1') and x.status = 'confirmed' and x.submission_id is not null into v from public.induction_session_students x where x.application_id = 'b8000000-0000-0000-0000-000000000006' order by x.last_scan_at desc nulls last limit 1;
+  raise exception 'QBRIEF_SIGNED%', coalesce(v, 'nowhere');
+ exception when others then return case when sqlerrm like 'QBRIEF_SIGNED%' then 'signed, in the session: ' || substr(sqlerrm, 14) else sqlstate || ': ' || sqlerrm end; end;
+end $$;
+select is(pg_temp.sign_try(null, null), 'signed, in the session: true', 'SESSIONS a student on the running session''s list signs without a code and is joined to it');
+select is(pg_temp.sign_try('delete from public.induction_session_expected', null),
+  '42501: You''re not on a running induction session. Your induction opens when staff start your session at college.', 'SESSIONS a student who is not on a running session cannot sign');
+select is(pg_temp.sign_try('delete from public.induction_session_expected', ('{"sessionId": "' || (select v from t where k = 's1') || '", "pass": "made-up"}')::jsonb),
+  '42501: You''re not on a running induction session. Your induction opens when staff start your session at college.', 'SESSIONS a made-up pass is refused');
+select is(pg_temp.sign_try('update public.induction_sessions set ended_at = now()', null),
+  '42501: Your induction session has ended. Ask staff to add you to a new one.', 'SESSIONS no running session: a student on the ended one''s list cannot sign');
+select is(pg_temp.sign_try('update public.induction_sessions set ended_at = now()', ('{"sessionId": "' || (select v from t where k = 's1') || '", "pass": "made-up"}')::jsonb),
+  '42501: Your induction session has ended. Ask staff to add you to a new one.', 'SESSIONS no running session: a made-up pass is refused too');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000016');
 -- tokens: expired (two windows back) and wrong ones refused, and each try logged
 select pg_temp.as_postgres();
 select pg_temp.put('old', pg_temp.tok(pg_temp.v('s1'), 2));

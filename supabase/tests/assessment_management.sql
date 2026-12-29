@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(877);
+select plan(888);
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -1825,6 +1825,8 @@ update public.unit_delivery_settings set active_from = now() - interval '1 day';
 alter table public.cms_course_units disable trigger cms_course_units_hours_choice;
 update public.cms_course_units set slit_hours = 8, theory_hours = 6, practical_hours = 2, assessment_hours = 0 where id = (select unit_id from public.asm_assessments where id = pg_temp.v('assessment'));
 alter table public.cms_course_units enable trigger cms_course_units_hours_choice;
+-- as in the app (asm_office_use_confirm): office use and the result are one change; what follows from them is checked at its end
+set constraints public.zzz_batch_leave_when_finished deferred;
 do $q$ declare v uuid; begin
   insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
    values ('e5000000-0000-0000-0000-000000000020', (select unit_id from public.asm_assessments where id = pg_temp.v('assessment')), 'C', 'a5000000-0000-0000-0000-000000000001', 'admin', 'ZZ Admin', 'f5000000-0000-0000-0000-000000000011') returning id into v;
@@ -1834,10 +1836,23 @@ end $q$;
 select is(public.asm_outcome_apply(pg_temp.v('qo'), true), 'waiting_hours', 'QUAL+DELIVERY Competent with office use done but RTO hours not delivered: the unit waits');
 select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000020' and unit_id = (select unit_id from public.asm_assessments where id = pg_temp.v('assessment')) and outcome_code in ('20', '30'))
   and exists (select 1 from public.unit_delivery_waits where outcome_id = pg_temp.v('qo') and released_at is null), 'QUAL+DELIVERY no AVETMISS final outcome until the hours are delivered (and so no "Already competent" elsewhere)');
+-- UNIT-WAITS-FOR-HOURS (20261229060000): the unit waiting for its hours is not finished for the Qualification, the certificate or the batches either
+set constraints public.zzz_batch_leave_when_finished immediate;
+select is((select status from public.intake_enrolments where student_id = 'e5000000-0000-0000-0000-000000000020' and intake_id = 'f5000000-0000-0000-0000-000000000011'), 'active',
+  'UNIT-WAITS-FOR-HOURS the Qualification stays In Progress while its last unit waits for RTO hours');
+select is((select count(*)::int from public.intake_enrolments e, jsonb_array_elements(public.course_completion_units(e.id)) u
+   where e.student_id = 'e5000000-0000-0000-0000-000000000020' and e.intake_id = 'f5000000-0000-0000-0000-000000000011' and u->>'outcome' = 'C'), 0,
+  'UNIT-WAITS-FOR-HOURS the unit is not achieved on the certificate list yet');
+select ok(not public.student_unit_satisfied('e5000000-0000-0000-0000-000000000020', 'course-asm-test', (select unit_id from public.asm_assessments where id = pg_temp.v('assessment'))),
+  'UNIT-WAITS-FOR-HOURS the unit is not finished for planning: its missing classes can still be given');
+select is((select string_agg(q.has_result::text, ',') from public.intake_enrolments e, public.qualification_units(e.id) q where e.student_id = 'e5000000-0000-0000-0000-000000000020' and e.intake_id = 'f5000000-0000-0000-0000-000000000011'), 'false',
+  'UNIT-WAITS-FOR-HOURS staff cannot complete the Qualification by hand either (the unit has no result yet)');
 update public.unit_delivery_settings set active_from = 'infinity';
 -- ASM-DATES-PLACEMENT (owner, 2026-12-04): assessment dates follow the student drawer (placement -> unit row -> master calendar -> waiting);
 -- a batch week's date change moves the assessment (and, under the AVETMISS conditions, the unit row), only for that week's students.
+-- ASM-DUE-DEFAULT-ONLY (owner 2026-12-17: "Default only, never moves"): only while the assessment has not opened, so the unit is still to come here.
 select pg_temp.as_postgres();
+update public.intake_units set start_date = current_date + 80, end_date = current_date + 100 where intake_id = 'f5000000-0000-0000-0000-000000000011' and unit_id = 'unit-asm-1';
 select set_config('asm.qual_sync', 'on', true);
 do $f$
 declare v_conn uuid; v uuid;
@@ -1983,7 +1998,17 @@ select throws_ok(format($$select public.asm_qual_override_clear('{"assessmentId"
 select throws_ok(format($$select public.asm_qual_override_clear('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000022", "reason": "Back to unit dates"}')$$, pg_temp.v('assessment')), '22023', null, 'OVERRIDE nothing to clear without an override');
 select lives_ok(format($$select public.asm_qual_override_clear('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "reason": "Back to unit dates"}')$$, pg_temp.v('assessment')), 'OVERRIDE an admin clears the override with a reason');
 select pg_temp.as_postgres();
-select is(pg_temp.win('e5000000-0000-0000-0000-000000000020'), pg_temp.day(-2, '00:00') || '|' || pg_temp.day(6, '23:59'), 'OVERRIDE cleared: the student is back on the week''s dates');
+-- ASM-DUE-DEFAULT-ONLY (2026-12-17): this assessment opened before the student was placed, so without the override it has the dates it opened with
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000020'), '2026-01-05 00:00|2026-12-18 23:59', 'OVERRIDE cleared: an assessment that had opened is back on the dates it opened with, not the week''s');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.asm_qual_override('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000023", "availableFrom": "%s", "dueAt": "%s", "reason": "Approved extension"}')$$, pg_temp.v('assessment'),
+  to_char(current_date + 60, 'YYYY-MM-DD') || 'T00:00:00+11:00', to_char(current_date + 70, 'YYYY-MM-DD') || 'T23:59:00+11:00'), 'OVERRIDE a student whose assessment has not opened gets their own dates');
+select pg_temp.as_postgres();
+select isnt(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(57, '23:59'), 'OVERRIDE ...the override wins over their week');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.asm_qual_override_clear('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000023", "reason": "Back to unit dates"}')$$, pg_temp.v('assessment')), 'OVERRIDE ...cleared with a reason');
+select pg_temp.as_postgres();
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(57, '23:59'), 'OVERRIDE ...cleared: a student whose assessment has not opened is back on the week''s dates');
 select ok(exists (select 1 from public.asm_audit_log where action = 'student_dates_override_cleared' and detail->>'reason' = 'Back to unit dates' and detail ? 'old' and detail ? 'new'), 'OVERRIDE clearing is logged with the old and new dates');
 -- MY-LEARNING: the portal's unit dates are the drawer's (the active placement); a suspended placement shows no week, as in the drawer
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000022');

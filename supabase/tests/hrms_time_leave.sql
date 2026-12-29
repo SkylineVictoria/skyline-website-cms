@@ -123,7 +123,7 @@ select pg_temp.punch('c0000000-0000-0000-0000-000000000002', 'punch_in', now() -
 select pg_temp.punch('c0000000-0000-0000-0000-000000000002', 'punch_out', now() - interval '1 hour');
 insert into t select 'mary_out', id::text from hr.time_events where profile_id = 'c0000000-0000-0000-0000-000000000002' and kind = 'punch_out' order by at desc limit 1;
 insert into t select 'dee_last', id::text from hr.time_events where profile_id = 'c0000000-0000-0000-0000-000000000006' order by at desc limit 1;
-insert into t select 'fn_now', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('fn') and current_date between p.start_date and p.end_date;
+insert into t select 'fn_now', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('fn') and hr.local_date(now()) between p.start_date and p.end_date;
 select pg_temp.as('b0000000-0000-0000-0000-000000000005');
 select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', now(), 'nope')$$, 'Only HR or the person''s manager can do this.', 'an unrelated employee cannot correct');
 select pg_temp.as('b0000000-0000-0000-0000-000000000002');
@@ -157,7 +157,7 @@ select is((select count(*) from hr.pay_periods where schedule_id = pg_temp.v('fn
 select is((select count(*) from hr.pay_periods where schedule_id = pg_temp.v('mo') and (extract(day from start_date) <> 1 or end_date <> (start_date + interval '1 month - 1 day')::date)), 0::bigint, 'monthly periods cover each month exactly');
 select is((select count(*) from (select start_date, lag(end_date) over (order by start_date) prev from hr.pay_periods where schedule_id = pg_temp.v('mo')) x where prev is not null and start_date <> prev + 1), 0::bigint, 'monthly periods are contiguous');
 select is((select count(*) from hr.pay_periods where schedule_id = pg_temp.v('mo') and start_date between '2026-01-01' and '2026-12-31'), 12::bigint, '12 monthly periods in 2026');
-select cmp_ok((select max(start_date) from hr.pay_periods where schedule_id = pg_temp.v('fn')), '>=', (current_date + interval '11 months')::date, 'periods exist about a year ahead');
+select cmp_ok((select max(start_date) from hr.pay_periods where schedule_id = pg_temp.v('fn')), '>=', (hr.local_date(now()) + interval '11 months')::date, 'periods exist about a year ahead');
 select is((select count(*) from hr.pay_periods where schedule_id in (select id from hr.pay_schedules where name = 'Fortnightly') and start_date = '2026-11-16'), 1::bigint, 'the seeded Fortnightly schedule starts 2026-11-16');
 select is((select count(*) from hr.pay_periods where schedule_id in (select id from hr.pay_schedules where name = 'Monthly') and start_date = '2026-12-01'), 1::bigint, 'the seeded Monthly schedule starts 2026-12-01');
 
@@ -208,30 +208,35 @@ insert into t select 'personal', id::text from hr.leave_types where code = 'pers
 insert into t select 'lsl', id::text from hr.leave_types where code = 'long_service';
 insert into t select 'compassionate', id::text from hr.leave_types where code = 'compassionate';
 insert into t select 'unpaid', id::text from hr.leave_types where code = 'unpaid';
+-- The requests are for coming days, so the dates never expire: Monday to Wednesday of the first week at least two weeks away in which
+-- those days and the next Monday are no public holidays (Melbourne's date, as the system uses).
+insert into t select 'leave_mon', min(d)::date::text from generate_series(hr.local_date(now()) + 14, hr.local_date(now()) + 120, interval '1 day') d
+ where extract(isodow from d) = 1 and not exists (select 1 from hr.public_holidays h where h.holiday_date in (d::date, d::date + 1, d::date + 2, d::date + 7));
 select is((select count(*) from hr.leave_types where is_active), 8::bigint, 'eight leave types seeded');
-select is((hr.policy_for(pg_temp.v('annual'), current_date)).hours_per_year, 152::numeric, 'annual leave policy: 152 hours a year');
+select is((hr.policy_for(pg_temp.v('annual'), hr.local_date(now()))).hours_per_year, 152::numeric, 'annual leave policy: 152 hours a year');
 select pg_temp.as('b0000000-0000-0000-0000-000000000003');
 select is((select (b->>'balanceHours')::numeric from jsonb_array_elements((public.hr_leave_my())->'balances') b where b->>'code' = 'annual'), 0::numeric, 'annual balance starts at zero');
 select is((select (b->>'availableHours')::numeric from jsonb_array_elements((public.hr_leave_my())->'balances') b where b->>'code' = 'fdv'), 76::numeric, 'family and domestic violence leave: 10 days available in full');
 select is((select (b->>'availableHours')::numeric from jsonb_array_elements((public.hr_leave_my())->'balances') b where b->>'code' = 'long_service'), 0::numeric, 'long service leave: nothing available before 7 years');
-select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('annual'), 'startDate', '2026-12-07', 'endDate', '2026-12-08', 'unit', 'days', 'quantity', 2))$$,
+select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('annual'), 'startDate', pg_temp.d('leave_mon'), 'endDate', pg_temp.d('leave_mon') + 1, 'unit', 'days', 'quantity', 2))$$,
  'Not enough annual leave available (0 hours left).', 'paid leave needs a balance');
-select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('compassionate'), 'startDate', '2026-12-07', 'endDate', '2026-12-09', 'unit', 'days', 'quantity', 3))$$,
+select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('compassionate'), 'startDate', pg_temp.d('leave_mon'), 'endDate', pg_temp.d('leave_mon') + 2, 'unit', 'days', 'quantity', 3))$$,
  'Compassionate leave allows up to 2.00 days per occasion.', 'compassionate leave: 2 days per occasion');
-select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('lsl'), 'startDate', '2026-12-07', 'unit', 'days', 'quantity', 1))$$,
+select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('lsl'), 'startDate', pg_temp.d('leave_mon'), 'unit', 'days', 'quantity', 1))$$,
  'Long service leave can be taken after 7.0 years of service.', 'long service leave waits for 7 years');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.hr_admin_leave_adjust('c0000000-0000-0000-0000-000000000003', pg_temp.v('annual'), 40, 'Opening balance from the old HRMS', 'opening')$$, 'HR enters an opening balance');
 select throws_ok($$select public.hr_admin_leave_adjust('c0000000-0000-0000-0000-000000000003', pg_temp.v('annual'), 5, '')$$, 'Write a reason of at least 5 characters.', 'an adjustment needs a reason');
 select pg_temp.as('b0000000-0000-0000-0000-000000000003');
-insert into t select 'lr1', (public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('annual'), 'startDate', '2026-12-07', 'endDate', '2026-12-08', 'unit', 'days', 'quantity', 2, 'note', 'Short break')))->>'id';
+insert into t select 'lr1', (public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('annual'), 'startDate', pg_temp.d('leave_mon'), 'endDate', pg_temp.d('leave_mon') + 1, 'unit', 'days', 'quantity', 2, 'note', 'Short break')))->>'id';
 select is((select r->>'status' from jsonb_array_elements((public.hr_leave_my())->'requests') r where r->>'id' = pg_temp.v('lr1')::text), 'pending', 'an employee request is pending');
 select is((select (r->>'hours')::numeric from jsonb_array_elements((public.hr_leave_my())->'requests') r where r->>'id' = pg_temp.v('lr1')::text), 15.20::numeric, '2 days = 15.2 hours at 7.6 a day');
-select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('unpaid'), 'startDate', '2026-12-08', 'unit', 'days', 'quantity', 1))$$,
+select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('unpaid'), 'startDate', pg_temp.d('leave_mon') + 1, 'unit', 'days', 'quantity', 1))$$,
  'There is already a leave request covering one of those days.', 'overlapping requests are refused');
-select throws_ok($$select public.hr_leave_decide(pg_temp.v('lr1'), 'approved')$$, 'You cannot approve your own record.', 'the employee cannot approve their own request');
+-- LEAVE-AU (owner 2026-12-06): leave is decided by CMS staff or the person's manager, never their own (hr.require_leave_decider)
+select throws_ok($$select public.hr_leave_decide(pg_temp.v('lr1'), 'approved')$$, '42501', 'You cannot approve your own leave.', 'the employee cannot approve their own request');
 select pg_temp.as('b0000000-0000-0000-0000-000000000005');
-select throws_ok($$select public.hr_leave_decide(pg_temp.v('lr1'), 'approved')$$, 'Only HR or the person''s manager can do this.', 'an unrelated employee cannot approve');
+select throws_ok($$select public.hr_leave_decide(pg_temp.v('lr1'), 'approved')$$, '42501', 'Only staff with CMS access or the person''s manager can do this.', 'an unrelated employee cannot approve');
 select throws_ok($$select public.hr_leave_list()$$, 'Only HR or a manager can see this.', 'an unrelated employee sees no team list');
 select pg_temp.as('b0000000-0000-0000-0000-000000000002');
 select is(jsonb_array_length((public.hr_leave_list('pending'))->'requests'), 1, 'the manager sees the pending request of a report');
@@ -244,8 +249,8 @@ select pg_temp.su();
 select is(hr.leave_balance('c0000000-0000-0000-0000-000000000003', pg_temp.v('annual')), 40.00::numeric, 'cancelling gives the hours back');
 -- The manager's own leave: the manager cannot approve it; HR can.
 select pg_temp.as('b0000000-0000-0000-0000-000000000002');
-insert into t select 'lr2', (public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('unpaid'), 'startDate', '2026-12-14', 'unit', 'days', 'quantity', 1)))->>'id';
-select throws_ok($$select public.hr_leave_decide(pg_temp.v('lr2'), 'approved')$$, 'You cannot approve your own record.', 'a manager cannot approve their own leave');
+insert into t select 'lr2', (public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('unpaid'), 'startDate', pg_temp.d('leave_mon') + 7, 'unit', 'days', 'quantity', 1)))->>'id';
+select throws_ok($$select public.hr_leave_decide(pg_temp.v('lr2'), 'approved')$$, '42501', 'You cannot approve your own leave.', 'a manager cannot approve their own leave');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select is((public.hr_leave_decide(pg_temp.v('lr2'), 'rejected', 'Busy week'))->>'status', 'rejected', 'HR rejects the manager''s request');
 select is((public.hr_admin_leave_add('c0000000-0000-0000-0000-000000000004', jsonb_build_object('leaveTypeId', pg_temp.v('unpaid'), 'startDate', '2026-09-07', 'unit', 'days', 'quantity', 1)))->>'status', 'approved', 'an HR entry is approved at once');
@@ -289,7 +294,8 @@ select pg_temp.su();
 delete from hr.leave_ledger where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000002';
 delete from hr.timesheet_approvals where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000002';
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
-select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', null, 'punch_in', pg_temp.mel(pg_temp.d('p_oct_start') || ' 08:00'), 'late')$$, 'That day is in a locked or exported pay period.', 'corrections refused once locked');
+-- ATTENDANCE-APPROVALS (2026-12-24): a reason has at least 5 characters, checked first
+select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', null, 'punch_in', pg_temp.mel(pg_temp.d('p_oct_start') || ' 08:00'), 'Came in late')$$, '22023', 'That day is in a locked or exported pay period.', 'corrections refused once locked');
 select throws_ok($$select public.hr_admin_xero_export(pg_temp.v('p_oct'))$$, 'Not yet approved: Mary Manager.', 'export refused until everyone on the schedule is approved');
 select is((public.hr_admin_period_set_status(pg_temp.v('p_oct'), 'open'))->>'status', 'open', 'HR unlocks the period');
 select pg_temp.su();

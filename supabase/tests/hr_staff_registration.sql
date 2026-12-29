@@ -696,8 +696,8 @@ select is((select count(*)::int from information_schema.columns where table_sche
  'job applications no longer point at staff documents');
 select is((select string_agg(id, ',' order by sort_order) from public.admin_menu_items where parent_id = 'staff' and is_enabled) || ' | '
   || (select string_agg(id, ',' order by sort_order) from public.admin_menu_items where parent_id = 'website' and id in ('agency_jobs', 'staff_candidates') and is_enabled),
- 'agency_staff,staff_timesheets,staff_leave,staff_pay_schedules,staff_locations,staff_holidays,staff_xero,staff_templates | agency_jobs,staff_candidates',
- 'HRMS holds Employees, the HRMS pages, Locations and Templates; Jobs and Candidates are under Website (20261110200000 / 210000, 20261111100000, 20261113090000)');
+ 'agency_staff,staff_trainer_hours,staff_timesheets,staff_leave,staff_pay_schedules,staff_locations,staff_holidays,staff_xero,staff_templates | agency_jobs,staff_candidates',
+ 'HRMS holds Employees, the HRMS pages, Locations and Templates; Jobs and Candidates are under Website (20261110200000 / 210000, 20261111100000, 20261113090000; Trainer hours: TRAINER-HOURS, owner 2026-12-06, 20261206110000)');
 select is((select count(*)::int from public.admin_menu_items where id in ('agency_candidates', 'agency_employees') and is_enabled), 0, 'the Master Data copies of Candidates and Employees are disabled');
 
 -- ---------------------------------------------------------------- org chart (20261110100000)

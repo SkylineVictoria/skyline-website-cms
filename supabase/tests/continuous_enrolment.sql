@@ -126,9 +126,9 @@ begin
 
  -- an empty run holds nothing
  r3 := public.prereq_run_ensure(pq, t3);
- perform pg_temp.chk('no-sharing', 'PREREQ-MASTER-RUNS (owner 2026-12-16, replaces "an empty block is booked"): an empty PreReq run holds nothing (its classes have no room or trainer)',
-  exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid)
-  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and (room_id is not null or trainer_id is not null)), r3::text);
+ perform pg_temp.chk('no-sharing', 'LAZY-PREREQ-RUNS (owner 2026-12-17, replaces PREREQ-MASTER-RUNS'' empty classes): an empty PreReq run is planned and holds nothing: no class until its first student joins',
+  exists (select 1 from public.intake_batch_units where id = (r3->'units'->0->>'id')::uuid and status <> 'cancelled')
+  and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid), r3::text);
 
  -- NO-AUTO-ALLOCATION (owner 2026-12-09): the automatic picks below run only with lms.auto_allocation on (off by default)
  create temp table if not exists na_def on commit drop as select pg_get_functiondef('public.auto_allocation_on()'::regprocedure) d;
@@ -174,9 +174,18 @@ begin
  perform public.batch_soft_sync(pq);
  perform pg_temp.chk('resources-follow-students', 'a manual choice is not overwritten by the automatic assigner',
   (select resources_manual and trainer_id = v_trn and not soft from public.class_sessions where id = v_cls), r::text);
+ -- LAZY-PREREQ-RUNS: an empty run has no class of its own; one put in by hand is refused a room as before, and so is the run as a whole
+ begin
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, unit_batch_id, intake_id, batch_id)
+   select x.start_date, '06:00', '07:00', 'theory', x.unit_id, 'scheduled', x.id, (select b.intake_id from public.intake_batches b where b.id = pq), pq from public.intake_batch_units x where x.id = (r3->'units'->0->>'id')::uuid;
+  begin perform public.batch_resources_set(pq, v_r2, null, 'class', null, (select id from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid limit 1));
+   t := 'accepted'; exception when others then t := sqlstate || ': ' || sqlerrm; end;
+  raise exception 'CE_UNDO';
+ exception when others then if sqlerrm <> 'CE_UNDO' then t := 'fixture: ' || sqlerrm; end if; end;
+ perform pg_temp.chk('no-sharing', 'PREREQ-MASTER-RUNS: a class of an empty PreReq run gets no room by itself (Book now holds one on purpose)', t like '23514: This class has no students: use Book now%', t);
  begin perform public.batch_resources_set(pq, v_r2, null, 'class', null, (select id from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid limit 1));
-  t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('no-sharing', 'PREREQ-MASTER-RUNS: a class of an empty PreReq run gets no room by itself (Book now holds one on purpose)', t like 'refused: This class has no students: use Book now%', t);
+  t := 'accepted'; exception when others then t := sqlstate || ': ' || sqlerrm; end;
+ perform pg_temp.chk('no-sharing', 'LAZY-PREREQ-RUNS: an empty PreReq run has no class to give a room to', t like '23514: No future class with students to change: use Book now%', t);
  perform pg_temp.chk('resources-follow-students', 'the change dialog lists rooms and trainers with what is busy',
   jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'rooms') >= 2
   and jsonb_array_length(public.batch_resources_options(pq, 'batch', null, null)->'trainers') >= 2, left(public.batch_resources_options(pq, 'batch', null, null)::text, 300));
@@ -212,8 +221,9 @@ begin
  -- a leave releases: student A leaves the run, nobody is left in it (PREREQ-CHAIN: leaving the PreReq batch takes the Regular batch with it)
  perform public.cohort_remove_member(pq, ea, 'OD test: left');
  perform public.batch_soft_sync(pq);
- perform pg_temp.chk('no-sharing', 'PREREQ-MASTER-RUNS: when the last student leaves a PreReq run, its room and trainer are released (an empty run holds nothing)',
-  exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today)
+ perform pg_temp.chk('no-sharing', 'LAZY-PREREQ-RUNS (replaces PREREQ-MASTER-RUNS'' empty classes): when the last student leaves a PreReq run, its future classes go and nothing keeps its room or trainer',
+  exists (select 1 from public.intake_batch_units where id = v_ub)
+  and not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date > v_today and status = 'scheduled')
   and not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (room_id is not null or trainer_id is not null)),
   (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft, ',') from public.class_sessions where unit_batch_id = v_ub));
  perform set_config('request.jwt.claims', '', true);
@@ -232,7 +242,7 @@ do $naback$ begin execute (select d from na_def); end $naback$; -- NO-AUTO-ALLOC
 -- the room / trainer chosen in the dialog is kept by the automatic assigner; reopened, the dialog moves the student's PreReq.
 do $pl$
 declare
- v_today date := public.course_intake_today(); cP text := 'zz-ce-pl'; uP text := 'zz-ce-pl-p'; uQ text := 'zz-ce-pl-q';
+ p2 jsonb;  v_today date := public.course_intake_today(); cP text := 'zz-ce-pl'; uP text := 'zz-ce-pl-p'; uQ text := 'zz-ce-pl-q';
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; ip uuid; gp uuid; rp uuid; pp uuid; t1 date; t2 date; t3 date;
  sa uuid; sb uuid; ea uuid; eb uuid; p jsonb; s jsonb; v_ub uuid; v_ub2 uuid; t text; v_ctx text; v_start date; v_app uuid;
 begin
@@ -287,9 +297,20 @@ begin
   and (p->'prereq'->>'hours')::numeric = 20 and (p->'prereq'->>'days')::int = 5 and extract(isodow from (p->'prereq'->>'start')::date) = 1
   and coalesce((p->'prereq'->'existing'->>'students')::int, 0) = 0 and (p->'regular'->>'first')::date = t1 -- PREREQ-MASTER-RUNS: the run laid before the unit start, empty and (p->'regular'->>'chosen')::date = t1
   and exists (select 1 from jsonb_array_elements(p->'timeline') i where i->>'kind' = 'waiting'), left(p::text, 600));
- perform pg_temp.chk('placement-dialog', 'a room and a trainer are proposed for the PreReq run and the Regular batch, with the busy ones listed',
-  (p->'prereq'->'resources'->>'proposedTrainer') is not null and (p->'prereq'->'resources'->>'proposedRoom') is not null
-  and jsonb_array_length(p->'prereq'->'resources'->'trainers') >= 2, left((p->'prereq'->'resources')::text, 400));
+ -- LAZY-PREREQ-RUNS (owner 2026-12-17): the empty run has no classes yet, so nothing is proposed for it; with a student in it, both are proposed
+ perform pg_temp.chk('placement-dialog', 'an empty PreReq run has no class to propose a room or trainer for; the course''s rooms and trainers are listed',
+  (p->'prereq'->'resources'->>'classes')::int = 0 and (p->'prereq'->'resources'->>'proposedTrainer') is null and (p->'prereq'->'resources'->>'proposedRoom') is null
+  and jsonb_array_length(p->'prereq'->'resources'->'trainers') >= 2 and jsonb_array_length(p->'prereq'->'resources'->'rooms') >= 2, left((p->'prereq'->'resources')::text, 400));
+ p2 := null;
+ begin
+  perform public.placement_save(gp, sb, null, null, rp, pp, null, null, null, null, 'PL test');
+  p2 := public.placement_plan(gp, sa);
+  raise exception 'CE_UNDO';
+ exception when others then if sqlerrm <> 'CE_UNDO' then p2 := jsonb_build_object('error', sqlerrm); end if; end;
+ perform pg_temp.chk('placement-dialog', 'a room and a trainer are proposed for a PreReq run with a student in it; the course''s rooms and trainers are listed for it and for the Regular batch',
+  (p2->'prereq'->'resources'->>'classes')::int > 0 and (p2->'prereq'->'resources'->>'proposedTrainer') is not null and (p2->'prereq'->'resources'->>'proposedRoom') is not null
+  and jsonb_array_length(p2->'regular'->'resources'->'trainers') >= 2 and jsonb_array_length(p2->'regular'->'resources'->'rooms') >= 2
+  and jsonb_array_length(p2->'prereq'->'resources'->'trainers') >= 2, coalesce(p2->>'error', '') || ' PreReq ' || ((p2->'prereq'->'resources') - 'rooms' - 'trainers')::text || ' Regular ' || ((p2->'regular'->'resources') - 'rooms' - 'trainers')::text);
 
  -- 4. the room / trainer chosen in the dialog is kept (second trainer, second room)
  s := public.placement_save(gp, sa, null, null, rp, pp, v_r2, tr2, null, null, 'PL test');
@@ -1040,23 +1061,28 @@ begin
  perform pg_temp.chk('DEFER', 'fixture: the student is back in progress', t = 'active', t);
  -- IMPORTED-UNIT-STATUS: a Qualification staff enrolled in Skyline gets aXcelerate results only: the outcome on its unit enrolment, a unit
  -- done in aXcelerate on aXcelerate's actual dates, and its later place released; Skyline's cohort and batches stay
- -- IMPORT-STOPS-ON-MISSING-UNITS (owner 2026-12-05: "aXcelerate is the boss ... if that unit is not in Skyline stop and ask admin"): a unit
- -- missing from the Skyline course stops the Qualification's results: nothing written, the unit kept under Units outside the course
+ -- AXCELERATE-UNITS-PLACE (owner 2026-12-19, 20261219020000, replaces IMPORT-STOPS-ON-MISSING-UNITS of 5 Dec): a unit missing from the Skyline
+ -- course no longer stops the import: it is kept under Units outside the course for an Admin, named in a warning, and the other units are written
  select outcome_code into t from public.lms_unit_students where student_id = s7 and unit_id = a1;
  r := public.axcelerate_import_unit_results(v_conn, null, null, e7, jsonb_build_array(
    jsonb_build_object('CODE', 'ZZA1', 'OUTCOMECODE', '20', 'COMMENCEDDATE', to_char(base + 10, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(base + 20, 'YYYY-MM-DD')),
    jsonb_build_object('CODE', 'ZZA2'), jsonb_build_object('CODE', 'ZZNOPE', 'OUTCOMECODE', '20')));
- perform pg_temp.chk('AXSTOP', 'a unit not in the Skyline course stops the import: the answer is stopped, names the unit and says to add it',
-   (r->>'stopped')::boolean and jsonb_array_length(r->'units') = 1 and r->'units'->0->>'code' = 'ZZNOPE' and r->'units'->0->>'action' = 'stopped'
-   and r->'warnings'->>0 like 'Stopped: aXcelerate lists 1 unit that is not in % in Skyline (ZZNOPE).%import the student again.', r::text);
- perform pg_temp.chk('AXSTOP', 'nothing is written: the known unit keeps its result', (select outcome_code from public.lms_unit_students where student_id = s7 and unit_id = a1) is not distinct from t,
-   (select coalesce(outcome_code, 'none') from public.lms_unit_students where student_id = s7 and unit_id = a1));
+ perform pg_temp.chk('AXSTOP', 'a unit not in the Skyline course does not stop the import: it is kept outside the course and a warning names it',
+   r->>'stopped' is null and jsonb_array_length(r->'units') = 3
+   and exists (select 1 from jsonb_array_elements(r->'units') x where x->>'code' = 'ZZNOPE' and x->>'action' = 'outside')
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') x where x like '1 unit from aXcelerate is not in % in Skyline (ZZNOPE): kept under Units outside the course for a decision%'), r::text);
+ perform pg_temp.chk('AXSTOP', 'the units of the course are written (the known unit had no result before); the unit outside it gets no unit enrolment',
+   t is distinct from '20' and (select outcome_code from public.lms_unit_students where student_id = s7 and unit_id = a1) = '20'
+   and not exists (select 1 from public.lms_unit_students l join public.cms_course_units cu on cu.id = l.unit_id where l.student_id = s7 and cu.code = 'ZZNOPE'),
+   coalesce(t, 'none') || ' -> ' || (select coalesce(outcome_code, 'none') from public.lms_unit_students where student_id = s7 and unit_id = a1));
+ perform pg_temp.chk('AXRES', 'results only: the done unit is updated, an open one stays open',
+   exists (select 1 from jsonb_array_elements(r->'units') x where x->>'code' = 'ZZA1' and x->>'action' = 'updated') and exists (select 1 from jsonb_array_elements(r->'units') x where x->>'code' = 'ZZA2' and x->>'action' = 'open'), r::text);
  perform pg_temp.chk('AXSTOP', 'the missing unit waits for the admin under Units outside the course', exists (select 1 from public.enrolment_outside_units where enrolment_id = e7 and code = 'ZZNOPE' and decision = 'pending'));
  r := public.axcelerate_import_unit_results(v_conn, null, null, e7, jsonb_build_array(
    jsonb_build_object('CODE', 'ZZA1', 'OUTCOMECODE', '20', 'COMMENCEDDATE', to_char(base + 10, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(base + 20, 'YYYY-MM-DD')),
    jsonb_build_object('CODE', 'ZZA2')));
- perform pg_temp.chk('AXRES', 'results only: the done unit is updated, an open one stays open',
-   r->'units'->0->>'action' = 'updated' and r->'units'->1->>'action' = 'open' and r->>'stopped' is null, r::text);
+ perform pg_temp.chk('AXRES', 'the same results brought in again change nothing',
+   r->'units'->0->>'action' = 'unchanged' and r->'units'->1->>'action' = 'open' and r->>'stopped' is null, r::text);
  perform pg_temp.chk('AXRES', 'the unit enrolment has outcome 20 on aXcelerate''s actual dates (Skyline''s automatic status gives way)',
    (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1) = '20|' || (base + 10) || '|' || (base + 20),
    (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1));
@@ -1492,10 +1518,10 @@ begin
    update public.batch_students set archived_at = now() where batch_id = ob and archived_at is null;
    set constraints public.batch_students_off_when_empty immediate;
    set constraints public.batch_students_off_when_empty deferred;
-   -- OFF-BATCH-KEEPS-ROOMS (20261215200000): the classes stay on the timetable (none on hold); EMPTY-BATCH-SOFT (220000): holding nothing
-   perform pg_temp.chk('batch-off-when-empty', 'the last student gone: the batch is deactivated, its future classes stay on the timetable (audit batch_deactivated)',
-    (select not is_active from public.intake_batches where id = ob)
-    and (select count(*) from public.class_sessions where batch_id = ob) = 2 and (select count(*) from public.class_sessions_on_hold where batch_id = ob) = 0
+   -- INACTIVE-IS-BARE (owner 2026-12-17, 20261217220000; replaces OFF-BATCH-KEEPS-ROOMS): an inactive batch has no future classes, class times, trainer or room
+   perform pg_temp.chk('batch-off-when-empty', 'the last student gone: the batch is deactivated and left bare: no future classes, class times, trainer or room (audit batch_deactivated)',
+    (select not is_active and default_trainer_id is null and room_id is null from public.intake_batches where id = ob)
+    and (select count(*) from public.class_sessions where batch_id = ob) = 0 and (select count(*) from public.batch_week_times where batch_id = ob) = 0 and (select count(*) from public.class_sessions_on_hold where batch_id = ob) = 0
     and exists (select 1 from public.lms_audit_log where action = 'batch_deactivated' and entity_id = ob::text),
     (select is_active::text from public.intake_batches where id = ob) || ' / held ' || (select count(*) from public.class_sessions_on_hold where batch_id = ob)::text
     || coalesce(' / ' || (select after->>'reason' from public.lms_audit_log where action = 'batch_off_when_empty_failed' and entity_id = ob::text limit 1), ''));
@@ -1756,11 +1782,12 @@ begin
     update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = eb2 and unit_id = bp and allocation_status = 'active';
     insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (eb2, bp, ua, 'busy trainer test');
    end;
-   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
-    values (v_today + 22 + ((wd - extract(isodow from v_today + 22)::int + 7) % 7), '18:00', '20:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa);
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id, resources_manual)
+    values (v_today + 22 + ((wd - extract(isodow from v_today + 22)::int + 7) % 7), '18:00', '20:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa, true); -- NO-AUTO-ALLOCATION: an Admin's pick
+   if not exists (select 1 from public.class_sessions where unit_batch_id = ua and trainer_id = v_tr and session_date > v_today and not soft) then raise exception 'fixture: the busy class has no trainer'; end if;
    -- the new time: the same weekday, 18:30 to 20:30 (the unit's own classes are at 06:00 now, so the busy class above does not touch them)
-   begin perform public.catch_up_unit_edit(uc, v_today - 1, null, jsonb_set(jsonb_set(v_wk, '{0,start}', '"18:30"'), '{0,end}', '"20:30"')); v_e := 'none'; exception when others then v_e := sqlerrm; end;
-   perform pg_temp.chk('catch-up-edit', 'a busy trainer is refused', v_e like 'A trainer is already teaching%', v_e);
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, null, jsonb_set(jsonb_set(v_wk, '{0,start}', '"18:30"'), '{0,end}', '"20:30"')); v_e := 'none'; exception when others then v_e := sqlstate || ': ' || sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'a busy trainer is refused', v_e like '23514: A trainer is already teaching%', v_e);
    perform set_config('request.jwt.claims', '', true);
    begin perform public.catch_up_unit_edit(uc, v_today - 1, null, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
    perform pg_temp.chk('catch-up-edit', 'only an Admin or RTO Manager edits', v_e like 'Only an Admin or RTO Manager%', v_e);
@@ -1808,6 +1835,10 @@ begin
    perform pg_temp.chk('catch-up-delivery', 'office use done but hours short: the result waits (AVETMISS not final)',
     t = 'waiting_hours' and exists (select 1 from public.unit_delivery_waits where outcome_id = od and released_at is null)
     and coalesce((select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1), '') not in ('20', '30'), t);
+   -- UNIT-WAITS-FOR-HOURS (20261229060000): the unit waiting for its hours is not finished anywhere else either
+   perform pg_temp.chk('catch-up-delivery', 'UNIT-WAITS-FOR-HOURS: the waiting unit is not finished and not achieved on the certificate list',
+    not public.student_unit_satisfied(sd, cB, bq) and not exists (select 1 from jsonb_array_elements(public.course_completion_units(ed)) u where u->>'code' = (select code from public.cms_course_units where id = bq) and u->>'outcome' = 'C'),
+    public.course_completion_units(ed)::text);
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
    -- CLASS-NEVER-CANCELLED (owner 2026-12-06, 20261206090000): no Class done / Undo any more; delivery is automatic
    begin perform public.class_done(c1); v_e := 'none'; exception when others then v_e := sqlerrm; end;
@@ -1829,6 +1860,9 @@ begin
     and (select done_name = 'Automatic (class ended)' from public.class_session_delivery where session_id = c2)
     and (select released_at is not null and result = '20' from public.unit_delivery_waits where outcome_id = od)
     and (select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1) = '20', r::text);
+   perform pg_temp.chk('catch-up-delivery', 'UNIT-WAITS-FOR-HOURS: with the hours delivered the unit is finished, dated with its AVETMISS end date',
+    public.student_unit_satisfied(sd, cB, bq) and exists (select 1 from jsonb_array_elements(public.course_completion_units(ed)) u where u->>'code' = (select code from public.cms_course_units where id = bq) and u->>'outcome' = 'C'
+     and (u->>'date')::date = (select actual_end_date from public.lms_unit_students where student_id = sd and unit_id = bq limit 1)), public.course_completion_units(ed)::text);
    perform pg_temp.chk('catch-up-delivery', 'the trainer sees the unit''s class days and the student''s delivered hours',
     (public.delivery_unit(ud)->>'delivered')::numeric = 8 and jsonb_array_length(public.delivery_unit(ud)->'classes') = 3
     and (public.delivery_unit(ud)->'students'->0->>'delivered')::numeric = 8 and exists (select 1 from jsonb_array_elements(public.delivery_overview()) c, jsonb_array_elements(c->'batches') b where (b->>'id')::uuid = kd), left(public.delivery_unit(ud)::text, 300));
@@ -2235,6 +2269,8 @@ end $rs$;
 do $mb$ declare c text := 'zz-ce-blk'; s0 date; r jsonb; rows jsonb; v_e text; i uuid; b uuid; x record; y record; z record; begin
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
  s0 := public.course_intake_today() + 15 - extract(isodow from public.course_intake_today() + 14)::integer;
+ -- the layout below counts plain weeks: the CLOSED-DAYS fixture's break lies in one of them (which one depends on the weekday the suite runs)
+ delete from public.academic_breaks where label = 'ZZ CE closed' and course_id is null;
  insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZBLK1', 'ZZ CE blocks', 'Draft');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
   ('zz-blk-x', c, 'ZZBX', 'Block X', 40, '080301', true), ('zz-blk-y', c, 'ZZBY', 'Block Y', 20, '080301', true), ('zz-blk-z', c, 'ZZBZ1', 'After Z', 20, '080301', true);
@@ -2649,8 +2685,10 @@ begin
  perform pg_temp.chk('axpre', 'a contact with problems is Blocked, with its name and aXcelerate id', r->>'status' = 'blocked' and r->>'name' like 'Zz%Precheck' and r->>'contactId' = '880100', r::text);
  perform pg_temp.chk('axpre', 'missing AVETMISS details are named, with the fix (correct in aXcelerate; never guessed)',
    exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'avetmiss' and x->>'problem' like 'AVETMISS details missing or invalid:%' and x->>'fix' like '%never guessed%'), r::text);
- perform pg_temp.chk('axpre', 'a unit of the student missing from the Skyline course is named (the one there is not)',
-   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'units' and x->>'problem' like '%ZZPREMISS%' and x->>'problem' not like '%ZZPREU1%' and x->>'fix' like 'Add these units to ZZAXPRE%'), r::text);
+ -- AXCELERATE-UNITS-PLACE (owner 2026-12-19): it is a warning now, not a problem that blocks the student
+ perform pg_temp.chk('axpre', 'a unit of the student missing from the Skyline course is named (the one there is not) as a warning; it does not block',
+   exists (select 1 from jsonb_array_elements_text(r->'warnings') x where x like '%ZZPREMISS%' and x not like '%ZZPREU1%' and x like '%kept under Units outside the course for a decision%')
+   and not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'units' or x::text like '%ZZPREMISS%'), r::text);
  -- AXCELERATE-SIDE-FROM-STUDENT (owner 2026-12-06, 20261206030000; replaces AXCELERATE-COURSE-SIDES' class-name side): the side is the
  -- student's own (their visa); the class name is never read, so a class name without CoE / VoE is no problem
  perform pg_temp.chk('axpre', 'the side is the student''s own: a class name without CoE / VoE is not a problem',
@@ -4742,7 +4780,7 @@ declare
  v_today date := public.course_intake_today(); cP text := 'zz-ce-uwh'; u1 text := 'zz-ce-uwh-1'; u2 text := 'zz-ce-uwh-2'; u3 text := 'zz-ce-uwh-3'; uQ text := 'zz-ce-uwh-q';
  cV text := 'zz-ce-uwv'; v1 text := 'zz-ce-uwv-1'; v2 text := 'zz-ce-uwv-2'; v3 text := 'zz-ce-uwv-3'; vQ text := 'zz-ce-uwv-q';
  v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; g uuid; sa uuid; v_app uuid; s0 date; v_start date; p jsonb; r jsonb; s jsonb;
- v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; bP uuid; v_h numeric; v_txt text; t text; v_m date; iq uuid; gq uuid; pq uuid; v_units jsonb := '[]'::jsonb; rr record; v_ub uuid;
+ v_wk jsonb; v_pwk jsonb; v_run0 date; v_hol date; bP uuid; v_h numeric; v_txt text; t text; v_m date; iq uuid; gq uuid; pq uuid; v_units jsonb := '[]'::jsonb; rr record; v_ub uuid; sv uuid; ev uuid;
 begin
  perform set_config('rto.carry_over_planning', 'on', true);
  perform set_config('axcelerate.importing', '', true);
@@ -4830,7 +4868,7 @@ begin
   v_late date := v_run0 + 8;
   v_blocked date := v_late;
   v_later date := v_run0 + 42;
-  v_later_run jsonb;
+  v_later_run jsonb; v_lazy boolean; v_got boolean; sl uuid; el uuid;
   v_attended public.class_sessions;
   v_regular public.class_sessions;
  begin
@@ -4879,10 +4917,23 @@ begin
   perform set_config('lms.prereq_week_batch', bP::text, true);
   v_later_run := public.prereq_run_ensure_from_core(bP, v_later);
   perform set_config('lms.prereq_week_batch', '', true);
-  perform pg_temp.chk('continuous-backups', 'later run on an existing batch inherits the saved Saturday rule',
-    (v_later_run->>'made')::int = 3 and exists (select 1 from public.class_sessions c where c.batch_id = bP and c.unit_id = u1
-      and c.session_date = v_later + 5 and c.is_manual and c.status = 'scheduled' and c.start_time = '09:00' and c.end_time = '13:00'),
-    v_later_run::text);
+  -- LAZY-PREREQ-RUNS (owner 2026-12-17): the run is laid empty; its classes and backups come with its first student (undone after the check)
+  v_lazy := (v_later_run->>'made')::int = 3 and not exists (select 1 from public.class_sessions c where c.batch_id = bP and c.session_date >= v_later);
+  begin
+   sl := pg_temp.mk_student(v_ag, 'ZZ UWH Later');
+   perform set_config('lms.no_default_batch', 'on', true); -- INDUCTION-NO-AUTO-BATCH: placed by hand below
+   insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+    select sl, b.intake_id, cP, 'active', 'CoE', '01', v_today, v_today from public.intake_batches b where b.id = bP returning id into el;
+   perform set_config('lms.no_default_batch', '', true);
+   update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = el and unit_id = u1 and allocation_status = 'active';
+   insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason)
+    select el, u1, x.id, 'later run test' from public.intake_batch_units x where x.batch_id = bP and x.unit_id = u1 and x.start_date = v_later and x.status <> 'cancelled';
+   v_got := exists (select 1 from public.class_sessions c where c.batch_id = bP and c.unit_id = u1
+      and c.session_date = v_later + 5 and c.is_manual and c.status = 'scheduled' and c.start_time = '09:00' and c.end_time = '13:00');
+   select string_agg(c.session_date || ' ' || c.start_time || case when c.is_manual then ' B' else '' end, ', ' order by c.session_date) into v_txt from public.class_sessions c where c.batch_id = bP and c.session_date >= v_later;
+   raise exception 'CE_UNDO';
+  exception when others then if sqlerrm <> 'CE_UNDO' then v_got := false; v_txt := sqlerrm; end if; end;
+  perform pg_temp.chk('continuous-backups', 'later run on an existing batch: laid empty, and with its first student it inherits the saved Saturday rule', v_lazy and v_got, coalesce(v_txt, 'no classes') || v_later_run::text);
   update public.intake_batches set backup_rule = v_saved where id = bP;
   select c.* into strict v_attended from public.class_sessions c
    where c.batch_id = bP and c.unit_id = u3 and c.session_date = v_run0 + 16 and c.status = 'scheduled';
@@ -4959,6 +5010,12 @@ begin
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles) values (cV, 'voe', v_today, 1)
   on conflict (course_id, calendar) do update set start_date = excluded.start_date;
  insert into public.course_intakes(course_id, start_date, study_load) values (cV, v_today, 'voe') returning id into iq;
+ insert into public.course_prereq_source(course_id, voe_source) values (cV, 'voe') on conflict (course_id) do update set voe_source = 'voe'; -- PREREQ-SOURCE: this course's VoE students take the VoE PreReq
+ sv := pg_temp.mk_student(v_ag, 'ZZ UWV Student');
+ perform set_config('lms.no_default_batch', 'on', true); -- INDUCTION-NO-AUTO-BATCH: the student is placed below, by hand
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+  values (sv, iq, cV, 'active', 'Domestic', '01', v_today, v_today) returning id into ev;
+ perform set_config('lms.no_default_batch', '', true);
  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cV, 'voe', 'ZZ UWV intake', v_today) returning id into gq;
  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
   values (iq, 'ZZUWVP', 'ZZ UWV PreReq', cV, 'prerequisite', 'voe', gq, 'planned', v_m) returning id into pq;
@@ -4985,6 +5042,11 @@ begin
  -- the rule: two Saturday blocks (one per unit)
  update public.intake_batches set backup_rule = jsonb_build_object('slots', jsonb_build_array(
    jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'), jsonb_build_object('weekday', 6, 'start', '13:30', 'end', '17:30'))) where id = pq;
+ -- LAZY-PREREQ-RUNS (owner 2026-12-17): backups are laid only for the runs a student is in: none yet, then one student joins the three units
+ v_h := public.prereq_run_backup_add(pq, v_units);
+ perform pg_temp.chk('unit-week-hours', 'LAZY-PREREQ-RUNS: a run without a student gets no backup classes', v_h = 0 and not exists (select 1 from public.class_sessions c where c.batch_id = pq and c.is_manual), v_h::text);
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ev and unit_id in (v1, v2, v3) and allocation_status = 'active';
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) select ev, x.unit_id, x.id, 'VoE backup test' from public.intake_batch_units x where x.batch_id = pq;
  perform public.prereq_run_backup_add(pq, v_units);
  perform set_config('lms.prereq_week_batch', '', true);
  select string_agg(cu.code || ' ' || to_char(c.session_date, 'Dy DD') || ' ' || to_char(c.start_time, 'HH24:MI') || '-' || to_char(c.end_time, 'HH24:MI'), ', ' order by c.session_date, c.start_time)

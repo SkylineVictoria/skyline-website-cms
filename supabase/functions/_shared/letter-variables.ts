@@ -169,7 +169,8 @@ const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "");
 export function suggestVariable(name: string, registry: readonly LetterVariable[]): LetterVariable | undefined {
   const n = norm(name);
   if (!n) return undefined;
-  return registry.find((v) => norm(v.key) === n || norm(v.key.split(".")[1]) === n || norm(v.label) === n || v.aliases.some((a) => norm(a) === n))
+  // LETTER-UNKNOWN-VARIABLE (2026-12-29): a staff variable has no group in its key (first_name, current_date), so the last part is the key itself.
+  return registry.find((v) => norm(v.key) === n || norm(v.key.split(".").pop() ?? "") === n || norm(v.label) === n || v.aliases.some((a) => norm(a) === n))
     ?? registry.find((v) => norm(`${v.group}${v.label}`) === n);
 }
 

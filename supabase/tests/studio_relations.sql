@@ -857,7 +857,8 @@ create function pg_temp.act(p_action text, p_drop text default '') returns jsonb
 create function pg_temp.lv(p_key text) returns uuid language sql as $f$ select version_id from public.studio_form_live where item_id = (select id from zz where k = p_key) $f$;
 create function pg_temp.sendk(p_key text, p jsonb, p_send uuid default null) returns jsonb language sql as $f$ select public.my_form_submit((select id from zz where k = p_key), p, '{}'::jsonb, pg_temp.lv(p_key), p_send) $f$;
 create function pg_temp.day(n int) returns text language sql as $f$ select ((now() at time zone 'Australia/Melbourne')::date + n)::text $f$;
-select is(jsonb_array_length(public.studio_form_actions()), 3, 'ACTIONS: leave, letter and deferral requests can be sent from a form');
+-- FORM-REQUESTS-MORE (2026-12-29, 20261229050000) added five to the three of FORM-REQUESTS.
+select is((select string_agg(x ->> 'key', ', ' order by x ->> 'key') from jsonb_array_elements(public.studio_form_actions()) x), 'appeal_request, complaint_request, deferral_request, incident_report, leave_request, letter_request, refund_request, transfer_request', 'ACTIONS: exactly these requests can be sent from a form');
 select pg_temp.pub('UL', 'form_template', pg_temp.act('leave_request'));
 select pg_temp.pub('ULbad', 'form_template', pg_temp.act('leave_request', 'x_leave_to'));
 select throws_like($$select pg_temp.sg('ULbad', 'publish', '{"audiences":["student"]}')$$, '%needs the question "Last day of leave"%', 'ACTIONS: a form without a question its request needs is not published');

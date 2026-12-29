@@ -249,7 +249,8 @@ async function verifyAction(caller: SupabaseClient, service: SupabaseClient, bod
 }
 
 /** Bulk verify (Admin / RTO Manager, USI-ADMIN-ONLY 2026-12-01): each application is checked like a single Verify, with the USI already on
- *  the application; usi_access refuses everyone else and Switch view for each item, and the run stops at the first rate limit. */
+ *  the application; usi_access refuses everyone else for each item (in Switch view a person works as the student or agent viewed,
+ *  who has no Bulk verify: USI-SWITCH-VIEW 2026-12-11), and the run stops at the first rate limit. */
 async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient, body: Record<string, unknown>) {
   const ids = Array.isArray(body.applicationIds) ? [...new Set(body.applicationIds.map(String))] : [];
   if (!ids.length || ids.length > 25 || ids.some((id) => !uuidRe.test(id))) return json({ error: 'Choose between 1 and 25 applications.' }, 400);

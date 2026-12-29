@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(462);
+select plan(464);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -74,6 +74,12 @@ update public.enrollment_applications set student_email = s.email from public.en
 create function pg_temp.as_user(p uuid) returns void language sql as $$
   select set_config('request.jwt.claim.sub', p::text, true), set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated')::text, true), set_config('role', 'authenticated', true);
 $$;
+-- Runs a call as the signed-in person, reads p_check as the database, and takes both back: "allowed: <answer>" or "refused <code>: <message>".
+create function pg_temp.undone(p_sql text, p_check text) returns text language plpgsql as $$
+declare v text; begin
+ begin execute p_sql; perform set_config('role', 'postgres', true); execute p_check into v; raise exception 'UNDONE%', coalesce(v, 'nothing recorded');
+ exception when others then return case when sqlerrm like 'UNDONE%' then 'allowed: ' || substr(sqlerrm, 7) else 'refused ' || sqlstate || ': ' || sqlerrm end; end;
+end $$;
 create function pg_temp.tok(n int) returns text language sql as $$ select rpad('Tok' || n, 43, 'x') $$;
 create function pg_temp.hash(t text) returns text language sql as $$ select encode(sha256(convert_to(t, 'UTF8')), 'hex') $$;
 create function pg_temp.decl() returns jsonb language sql security definer as $$
@@ -605,7 +611,9 @@ select lives_ok($$select public.portal_submit_v2('e5100000-0000-0000-0000-000000
 reset role;
 select is(pg_temp.status('e5100000-0000-0000-0000-0000000000f1'), 'submitted', 'PHONE-REQUIRED submitted with a phone only');
 select is(public.application_phone('e5100000-0000-0000-0000-000000000002'), '0400000001', 'PHONE-REQUIRED the adult (section 8) submitted with a mobile');
--- USI-ADMIN-ONLY (owner 2026-12-01): manual Verify / Locate / Create for an Admin or RTO Manager only, never in Switch view
+-- USI-ADMIN-ONLY (owner 2026-12-01): manual Verify / Locate / Create for an Admin or RTO Manager only. Switch view: USI-SWITCH-VIEW (owner
+-- 2026-12-11, "don't use separate logic", 20261211190000) replaced its Switch view block: it works as for the person viewed, and every
+-- call and change keeps the admin's name. The bulk check stays outside Switch view.
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI an agent cannot verify a signed application (USI-WIZARD-LOCATE: only one they can edit)');
 select ok(not coalesce((public.usi_state('e5100000-0000-0000-0000-000000000002')->>'canVerify')::boolean, false), 'USI the agent''s panel on a signed application has no Verify');
@@ -619,7 +627,10 @@ reset role;
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type) values ('b5100000-0000-0000-0000-000000000006', 'Other Admin', 'staff', 'b5100000-0000-0000-0000-000000000004', 'Staff Signs', 'staff');
 insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e510000-0000-4000-8000-000000000001', 'b5100000-0000-0000-0000-000000000004', now(), now());
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
-select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI refused in Switch view');
+select is(pg_temp.undone($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, $$select actor_name from public.usi_calls where application_id = 'e5100000-0000-0000-0000-000000000002' order by id desc limit 1$$),
+ 'allowed: Staff Signs (Switch view by Other Admin)', 'USI-SWITCH-VIEW a check in Switch view works as for the person viewed and keeps the admin''s name');
+select ok(not public.usi_staff_can_use(), 'USI-SWITCH-VIEW the bulk check is not offered in Switch view');
+select throws_ok($$select * from public.usi_bulk_candidates(25)$$, '42501', 'Only an Admin or an RTO Manager can check USIs (never in Switch view).', 'USI-SWITCH-VIEW the bulk check is refused in Switch view');
 reset role;
 -- USI-WIZARD-LOCATE (owner 2026-12-08): the student and the agent Locate / Verify their own application from the wizard; Create stays staff;
 -- a found USI waits for "Yes, use this USI" (masked for the agent) and is used only with the student's permission.
@@ -668,7 +679,8 @@ reset role;
 select is(public.usi_record((select v from usi_t where k = 'staff_locate'), '{"outcome":"exact","usi":"QFJEGFSBC4","environment":"test","locateResult":"Exact","pending":true}')->>'pending', 'true', 'USI-WIZARD-LOCATE staff searching from the wizard also get Is this yours?');
 select is((select located_usi from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), 'QFJEGFSBC4', 'USI-WIZARD-LOCATE staff see it in full');
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
-select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '42501', null, 'USI-WIZARD-LOCATE Yes is refused in Switch view');
+select is(pg_temp.undone($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, $$select u.usi || '|' || (select string_agg(l.actor_name, ',') from public.portal_audit_log l where l.application_id = u.application_id and l.action = 'usi_locate_confirmed' and l.actor_name like '%Switch view%') from public.application_usi u where u.application_id = 'e5100000-0000-0000-0000-0000000000c1'$$),
+ 'allowed: QFJEGFSBC4|Staff Signs (Switch view by Other Admin)', 'USI-SWITCH-VIEW Yes, use this USI works in Switch view and keeps the admin''s name');
 reset role;
 -- USI-MISMATCH-DETAIL (owner 2026-12-08, 20261208200000): each check keeps the values sent and the per-field results; "Details changed"
 -- compares with the values sent. public.usi_sent_values gives what usiVerifySent gives (scripts/test-document-extraction.ts, same answers).
@@ -808,7 +820,8 @@ update public.enrollment_students set details = details || '{"first_name":"Adult
 select pg_temp.as_system(false);
 select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c3'), 'valid', 'REGISTRY-NAME a passport name change does not make a check with the USI name stale');
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
-select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'A', 'B', null)$$, '42501', null, 'REGISTRY-NAME refused in Switch view');
+select is(pg_temp.undone($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'A', 'B', null)$$, $$select usi_first_name || ' ' || usi_family_name || '|' || usi_name_by_name || '|' || (select string_agg(l.actor_name, ',') from public.portal_audit_log l where l.application_id = u.application_id and l.action = 'usi_name_set' and l.actor_name like '%Switch view%') from public.application_usi u where u.application_id = 'e5100000-0000-0000-0000-0000000000c3'$$),
+ 'allowed: A B|Staff Signs (Switch view by Other Admin)|Staff Signs (Switch view by Other Admin)', 'USI-SWITCH-VIEW the name on the USI account changes in Switch view and keeps the admin''s name');
 reset role;
 -- STUDENT-NAME-CORRECT (owner 2026-12-08, 20261208230000): Admin / RTO Manager correct the name of a submitted (signed) student with a
 -- reason; the student record (where the applications keep their name answers) changes, the signed application itself is not written,

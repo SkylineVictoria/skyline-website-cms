@@ -129,6 +129,8 @@ const bodyHtml = (text: string) => { const esc = (l: string) => l.replace(/&/g, 
     if (inList && !/[.!?]$/.test(l) && l.length < 140) return `- ${l}`;
     inList = false; return l; });
   return marked.map((l) => (l.startsWith("## ") ? `<h3>${esc(l.slice(3))}</h3>` : l.startsWith("- ") ? `<li>${esc(l.slice(2))}</li>` : `<p>${esc(l)}</p>`)).join("").replace(/(<li>.*?<\/li>)+/g, (m) => `<ul>${m}</ul>`); };
+/** A declaration as one plain statement per line: no heading of its own (the signature section is the heading). */
+const declarationText = (t: string) => t.split(/\n+|\s+-\s+/).map((l) => l.replace(/^(##\s*|-\s*)/, "").trim()).filter((l) => l && !/^declaration$/i.test(l)).join("\n");
 /** How the wording reads: headings, paragraphs and lists. */
 const WORDING = "space-y-2 text-foreground-800 [&_h3]:mt-4 [&_h3]:font-semibold [&_h3]:text-foreground-900 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-5";
 // what the wording of a form must follow, by who fills it in (the AI is told; it never invents facts)
@@ -203,7 +205,7 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       // the questions, the declaration and the wording are written side by side; nothing is shown until all are back
       const [f, decl] = await Promise.all([
         fullFormQuestions(name, sections, versions),
-        aiWrite("declaration", `The declaration the person signs at the end of the "${name}" form of an Australian RTO: the information is true and correct, they understand what happens if it is not, and they consent to it being used as the privacy notice says. ${RULES_FOR[audience] ?? ""}`.slice(0, 1000), "").then((o) => bodyText(o[0]?.html ?? "").replace(/\n+/g, " "), () => ""),
+        aiWrite("declaration", `The declaration the person signs at the end of the "${name}" form of an Australian RTO: the information is true and correct, they understand what happens if it is not, and they consent to it being used as the privacy notice says. ${RULES_FOR[audience] ?? ""}`.slice(0, 1000), "").then((o) => declarationText(bodyText(o[0]?.html ?? "")), () => ""),
       ]);
       if (!f.added.length) throw new Error("The form could not be written: try again.");
       const spec = specOfContent({ ...content, form: f }, versions);
@@ -242,7 +244,7 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
         {form.added.length ? <div className="border-t border-background-200 pt-3"><FieldsLook fields={form.added} />
           {onOpenTab ? <button type="button" className="text-xs text-primary-700 underline" onClick={() => onOpenTab("questions")}>Change the questions in Form Builder</button> : null}</div> : null}
         {policies(content).length ? <p className="border-t border-background-200 pt-3 text-foreground-700">Includes: {policies(content).join(", ")} (printed in full in Preview).</p> : null}
-        {sig ? <div className="border-t border-background-200 pt-3"><p>{sig.help}</p><p className="mt-6 border-b border-foreground-400 pb-1 text-xs text-foreground-500">Signature · Date</p></div> : null}
+        {sig ? <div className="border-t border-background-200 pt-3"><h3 className="font-semibold text-foreground-900">Declaration and signature</h3>{sig.help ? <ul className="mt-1 list-disc space-y-1 pl-5">{declarationText(sig.help).split("\n").map((l) => <li key={l}>{l}</li>)}</ul> : null}<p className="mt-6 border-b border-foreground-400 pb-1 text-xs text-foreground-500">Signature · Date</p></div> : null}
       </article>}
     {used.length ? <div data-testid="form-body-variables"><p className="font-medium text-foreground-800">Details filled in</p>
       <ul className="mt-1 flex flex-wrap gap-2">{used.map((k) => { const v = (content.variables ?? []).find((x) => x.key === k), rec = v?.source && (v.source as { kind: string }).kind === "record";
@@ -346,9 +348,17 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
         <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
         {!content.form ? <p className="text-amber-900">The questions are not managed here yet: this is Skyline's own form.</p> : null}
         {sections.intro ? <div className="prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-intro" dangerouslySetInnerHTML={{ __html: sections.intro }} /> : null}
-        {spec ? <OnlineFormPreview all spec={spec} form={form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}
+        {spec ? <OnlineFormPreview all spec={spec} form={isFillInForm(content.form_kind) ? { ...form, added: form.added.filter((f) => f.type !== "signature") } : form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}
         {/* // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the policies and the form's own wording follow the questions; display only. */}
-        {sections.policies ? <div className="prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-sections" dangerouslySetInnerHTML={{ __html: sections.policies }} /> : null}</section>
+        {sections.policies ? <div className="prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-sections" dangerouslySetInnerHTML={{ __html: sections.policies }} /> : null}
+        {/* // rule-policy: technical form-signature 2026-12-29 owner (FORM-SIGNATURE): the signature comes last, after the policies, under its declaration; display only. */}
+        {isFillInForm(content.form_kind) ? form.added.filter((f) => f.type === "signature").map((f) => <div key={f.key} className="space-y-2 rounded-md border border-background-200 bg-white p-4" data-testid="studio-form-signature">
+          <h4 className="font-semibold text-foreground-900">Declaration and signature</h4>
+          {f.help ? <ul className="list-disc space-y-1 pl-5 text-foreground-800">{declarationText(f.help).split("\n").map((l) => <li key={l}>{l}</li>)}</ul> : null}
+          {/* // rule-policy: technical form-signature 2026-12-29 owner (FORM-SIGNATURE): the signature comes last, after the policies, under its declaration; display only. */}
+          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]"><div><p className="text-xs font-medium text-foreground-800">{f.label}{f.required ? <span className="text-red-600"> *</span> : null}</p><div className="mt-1 h-14 rounded border border-background-300 bg-background-50" /></div>
+            <div><p className="text-xs font-medium text-foreground-800">Date</p><div className="mt-1 flex h-8 items-center rounded border border-background-300 bg-background-50 px-2 text-xs text-foreground-500">Filled in when signed</div></div></div>
+        </div>) : null}</section>
       <section className="space-y-2"><h3 className="font-heading font-semibold">The PDF</h3>
         {/* // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions, shown as people see them (fixed rules STUDIO-FORMS-REST); no configurable value. */}
         {online ? <p className="text-foreground-600" data-testid="studio-form-online">This form is filled in online. This is how one person's answers print, on the letterhead in use.</p> : null}

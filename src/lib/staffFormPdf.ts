@@ -53,6 +53,7 @@ export function answersHtml(title: string, added: readonly AddedField[], answers
   const rows = shown.filter((f) => f.type !== "signature").map((f) => { const a = answerText(f, answers[f.key] ?? ""); return `<tr><td style="width:45%">${cell(f.label)}</td><td>${a.trim() ? cell(a) : "&mdash;"}</td></tr>`; });
   const signs = shown.filter((f) => f.type === "signature").map((f) => { const v = answers[f.key] ?? "";
     const mark = /^data:image\/(png|jpeg);base64,/.test(v) ? `<img src="${v}" alt="Signature" style="height:60px">` : `<div style="height:48px;border-bottom:1px solid #333;width:60%"></div>`;
-    return `<section style="margin-top:18px">${f.help ? `<p>${cell(f.help)}</p>` : ""}${mark}<p style="font-size:11px">${cell(f.label)}${signedOn ? ` &middot; Date: ${cell(signedOn)}` : " &middot; Date:"}</p></section>`; });
+    const said = (f.help ?? "").split(/\n+|\s+-\s+/).map((l) => l.replace(/^(##\s*|-\s*)/, "").trim()).filter((l) => l && !/^declaration$/i.test(l));
+    return `<section style="margin-top:18px"><h3>Declaration and signature</h3>${said.length ? `<ul>${said.map((l) => `<li>${cell(l)}</li>`).join("")}</ul>` : ""}${mark}<p style="font-size:11px">${cell(f.label)}${signedOn ? ` \u00b7 Date: ${cell(signedOn)}` : " \u00b7 Date:"}</p></section>`; });
   return `<h1>${cell(title)}</h1><p>${cell(who)}${label ? `, form version ${cell(label)}` : ""}</p>${intro ? `<section style="margin-bottom:12px">${intro}</section>` : ""}<table>${rows.join("")}</table>${policies ? `<section style="margin-top:18px">${policies}</section>` : ""}${signs.join("")}`;
 }

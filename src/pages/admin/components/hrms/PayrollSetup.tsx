@@ -47,7 +47,7 @@ export default function PayrollSetup({ periodId, onClose }: { periodId: string; 
   const body = () => {
     if (!s) return error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="list" rows={6} label="Loading Payroll setup" />;
     const connected = xeroConnected(s), waiting = !!busy, used = new Set(s.staff.map((x) => x.xeroEmployeeId).filter(Boolean));
-    const canSettings = !s.access || s.access.includes("payroll.settings");
+    const canSettings = !s.access || s.access.includes("payroll.settings"), canAll = canSettings && (!s.access || ["payroll.payruns", "payroll.payslip.read"].every((x) => s.access!.includes(x)));
     const groups = XERO_GROUPS.map((g) => ({ ...g, count: s.staff.filter((p) => g.of.includes(p.status)).length })), shown = group ? s.staff.filter((p) => XERO_GROUPS.find((g) => g.key === group)?.of.includes(p.status)) : [...s.staff].sort((a, b) => at(a) - at(b));
     /** The one next step of a person. */
     const step = (p: XeroPerson) => {
@@ -71,7 +71,7 @@ export default function PayrollSetup({ periodId, onClose }: { periodId: string; 
         {/* // rule-policy: technical xero-sign-in-read 2026-12-28 owner (XERO-SIGN-IN-READ): screen only; the access is read from the Xero sign-in on the server; no configurable value. */}
         {connected && s.canAdd === false ? <div className={`mt-3 ${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-sign-in"><p className="min-w-0 flex-1 basis-64">Sign in to Xero again to allow adding employees. Everything else keeps working.</p>
           <Button size="sm" disabled={waiting} onClick={() => void signIn()} data-testid="xero-sign-in-button">{busy === "signin" ? "Opening Xero…" : "Sign in to Xero"}</Button></div> : null}
-        {!canSettings && s.canAdd !== false ? <div className={`mt-3 ${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-reconnect"><p className="min-w-0 flex-1 basis-64"><b>Reconnect Xero once to use this:</b> adding a super fund that is not in Xero yet, and creating a payroll calendar. Matches and settings stay, and everything else keeps working.</p>
+        {!canAll && s.canAdd !== false ? <div className={`mt-3 ${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-reconnect"><p className="min-w-0 flex-1 basis-64"><b>Reconnect Xero once to use this:</b> {canSettings ? "" : "adding a super fund that is not in Xero yet, creating a payroll calendar, and "}preparing and checking the pay run. Matches and settings stay, and everything else keeps working.</p>
           <Button size="sm" disabled={waiting} onClick={() => void signIn()} data-testid="xero-reconnect-button">{busy === "signin" ? "Opening Xero…" : "Reconnect Xero"}</Button></div> : null}
         {s.organisations.length > 1 ? <div className="mt-3 max-w-sm"><Field label="Organisation"><Select value={s.tenantId ?? ""} disabled={waiting} onChange={(e) => e.target.value && e.target.value !== s.tenantId && setSwitchTo(e.target.value)} data-testid="xero-tenant">{s.organisations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field></div> : null}
       </section>

@@ -372,8 +372,14 @@ export interface XeroHoursPerson { profileId: string; name: string; email: strin
   leave: XeroHoursLeave[]; /** Every line that does not go to Xero, with the reason. */ notSent: { item: string; hours: number; reason: string }[]; warnings: { field: string; label: string }[]; demoOk: boolean;
   time: { state: "none" | "ready" | "draft" | "sending" | "approved" | "check" | "failed"; reason: string | null; xeroStatus: string | null; xeroHours: number | null } }
 export interface XeroHours { period: PayPeriod & { ended: boolean }; /** The period has not ended, or somebody needs a look first. */ wait: string | null; readAt: string | null; holidayRateId: string | null;
-  /** Cancelled here after Xero got it. */ remove: { requestId: string; profileId: string; name: string; type: string; from: string; to: string; hours: number }[]; /** In no pay period. */ noSchedule: { profileId: string; name: string }[]; tenantName: string | null; isDemo: boolean; calendar: { name: string; ok?: boolean; from?: string; to?: string } | null; earningsRateId: string | null; overtimeRateId: string | null;
-  /** What stops the whole period. */ block: string[]; staff: XeroHoursPerson[]; ready: number; left: number }
+  /** Cancelled here after Xero got it. */ remove: { requestId: string; profileId: string; name: string; type: string; from: string; to: string; hours: number }[]; /** In no pay period. */ noSchedule: { profileId: string; name: string }[]; tenantName: string | null; isDemo: boolean; calendar: { id?: string; name: string; ok?: boolean; from?: string; to?: string } | null; earningsRateId: string | null; overtimeRateId: string | null;
+  /** What stops the whole period. */ block: string[]; staff: XeroHoursPerson[]; ready: number; left: number;
+  /** The pay run in Xero: never an amount. */ payRun: { status: "creating" | "draft" | "posted" | "failed"; payDate: string | null; madeAt: string; postedAt: string | null; error: string | null; changed: { profileId: string; name: string; what: "hours" | "details" }[] } | null;
+  /** Inactive here, still active in Xero. */ leavers: { profileId: string; name: string }[]; payChangePercent: number }
+/** PAYROLL-ONE-PLACE: read from Xero for the screen; nothing of it is stored. */
+export interface PayRunPerson { payslipId: string; xeroEmployeeId: string; profileId: string | null; name: string; gross: number; tax: number; super: number; net: number; warnings: string[] }
+export interface PayRunAnswer { run: { status: "DRAFT" | "POSTED"; payDate: string | null; totals: { gross: number; tax: number; super: number; net: number } } | null; people?: PayRunPerson[]; missing?: { profileId: string; name: string }[]; comparedWith?: { from: string; to: string } | null; hours: XeroHours }
+export interface PayslipHours { payslipId: string; hours: number; skyline: number | null; differs: boolean }
 export interface XeroAddResult { profileId: string; name: string; outcome: string; reason: string; candidates?: XeroPerson["candidates"]; /** Read back from Xero after adding. */ checklist?: XeroArrived[]; /** What Xero refused; the person is in Xero without it. */ left?: string[] }
 
 /** A change of the link: the other open screens load again. */
@@ -405,8 +411,9 @@ export const xeroHours = (periodId: string) => rpc<XeroHours>("hr_xero_hours", {
 
 /** `quiet`: a screen was opened; what was read in the last five minutes is still good. */
 type XeroCall = { action: "sync"; tenantId?: string; quiet?: boolean } | { action: "details"; profileIds: string[]; quiet?: boolean } | { action: "calendar"; scheduleId: string } | { action: "add"; profileIds: string[]; confirmDemo?: boolean; /** For one person; goes to Xero only. */ taxFileNumber?: string }
-  | { action: "update"; profileId: string; fields: string[]; /** What the screen showed as Xero's value, per field. */ seen: Record<string, string>; confirmDemo?: boolean; /** Goes to Xero only. */ taxFileNumber?: string } | { action: "funds"; usi?: string; abn?: string } | { action: "preview"; periodId: string; quiet?: boolean } | { action: "push"; periodId: string; profileIds?: string[]; confirmDemo?: boolean };
-/** The Xero function (HR admins only): 'sync' reads Xero, 'add' / 'update' send employee details, 'preview' / 'push' check and send hours and leave, 'calendar' makes a payroll calendar. */
+  | { action: "update"; profileId: string; fields: string[]; /** What the screen showed as Xero's value, per field. */ seen: Record<string, string>; confirmDemo?: boolean; /** Goes to Xero only. */ taxFileNumber?: string } | { action: "funds"; usi?: string; abn?: string } | { action: "preview"; periodId: string; quiet?: boolean } | { action: "push"; periodId: string; profileIds?: string[]; confirmDemo?: boolean }
+  | { action: "payrun"; periodId: string; /** Make the draft when there is none. */ prepare?: boolean } | { action: "payslips"; periodId: string; payslipIds: string[] };
+/** The Xero function (HR admins only): 'sync' reads Xero, 'add' / 'update' send employee details, 'preview' / 'push' check and send hours and leave, 'calendar' makes a payroll calendar, 'payrun' / 'payslips' read the pay run and make its draft. */
 export async function xeroCall<T = Record<string, unknown>>(body: XeroCall): Promise<T> {
   const { data, error } = await supabase.functions.invoke("xero-push", { body });
   if (error) {

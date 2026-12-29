@@ -10,7 +10,7 @@ import { fmtRange, hoursLabel } from "@/lib/hrTime";
 import { showName } from "@/lib/personName";
 import { DemoTick } from "./DemoTick";
 
-interface Sent { sent: number; failed: number; final: boolean; waiting?: string[]; more?: boolean; again?: string[]; waitSeconds?: number; hours: XeroHours }
+interface Sent { sent: number; failed: number; waiting?: string[]; more?: boolean; again?: string[]; waitSeconds?: number; hours: XeroHours }
 const names = (list: { name: string }[]) => list.map((p) => showName(p.name)).join(", ");
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 const timeOf = (p: XeroHoursPerson) => (p.payBasis === "salary" ? 0 : Number(p.ordinary) + Number(p.overtime) + Number(p.holiday));
@@ -35,7 +35,7 @@ export default function PayrollSend({ hours: h, ids, onClose, onDone }: { hours:
         r = await xeroCall<Sent>({ action: "push", periodId: h.period.id, profileIds: r.again?.length ? [...new Set([...r.again, ...r.hours.staff.filter((p) => ids.includes(p.profileId) && p.state === "ready").map((p) => p.profileId)])] : ids });
       }
       const of = (state: XeroHoursPerson["state"]) => r.hours.staff.filter((p) => ids.includes(p.profileId) && p.state === state).length, done = of("done"), failed = of("failed");
-      onDone([done ? `${people(done)} sent and approved in Xero.` : "", failed ? `${people(failed)} not sent: the reason is beside each name.` : "", others.length ? `${others.map(showName).join(", ")}: waits for another Admin.` : "", r.final ? "The period is finished in Skyline." : ""].filter(Boolean).join(" ") || "There was nothing left to send.", r.hours);
+      onDone([done ? `${people(done)} sent and approved in Xero.` : "", failed ? `${people(failed)} not sent: the reason is beside each name.` : "", others.length ? `${others.map(showName).join(", ")}: waits for another Admin.` : ""].filter(Boolean).join(" ") || "There was nothing left to send.", r.hours);
     } catch (e) { if (live.current) setError(e instanceof Error ? e.message : "Something went wrong."); }
     finally { if (live.current) { setBusy(false); setStep(""); } }
   };

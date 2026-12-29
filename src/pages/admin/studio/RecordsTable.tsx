@@ -4,6 +4,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
+import { loadPolicyStudio, type PolicyStudioState } from "@/lib/policyStudio";
 import { WORKFLOWS, isQuestionForm, type Connection } from "@/lib/studioTemplates";
 import { numberOf, versionInUse, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { lacksLetterhead, letterheadLink, linksOf, madeOf, STATUS_TONE, statusOf, usersOf, type LinkRow } from "@/lib/studioRecords";
@@ -34,7 +35,11 @@ export default function RecordsTable({ rows, items, versions, connections, revie
   const [fills, setFills] = useState<Record<string, LiveForm>>({});
   const isForms = rows[0]?.kind === "form_template";
   // a failed read leaves the columns empty; the table still works
-  const loadLive = useCallback(() => { if (isForms) void supabase.rpc("studio_forms_live").then(({ data, error }) => { if (!error && data) setFills(data as Record<string, LiveForm>); }); }, [isForms]);
+  const [register, setRegister] = useState<PolicyStudioState | null>(null);
+  // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); no configurable value.
+  const isPolicies = rows[0]?.kind === "policy";
+  // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); no configurable value.
+  const loadLive = useCallback(() => { if (isPolicies) void loadPolicyStudio().then(setRegister, () => setRegister(null)); if (isForms) void supabase.rpc("studio_forms_live").then(({ data, error }) => { if (!error && data) setFills(data as Record<string, LiveForm>); }); }, [isForms, isPolicies]);
   useEffect(() => { loadLive(); }, [loadLive]);
   useDataChanged(loadLive);
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
@@ -54,7 +59,8 @@ export default function RecordsTable({ rows, items, versions, connections, revie
   const departments = [...new Set([...DEPARTMENTS, ...items.map((i) => i.department ?? "").filter(Boolean)])];
   const shown = rows.filter((i) => (!audience || audiencesOf(i).includes(audience)) && (!department || (department === "none" ? !i.department : i.department === department)));
   const ordered = grouped ? [...shown].sort((a, b) => (a.department || "\uffff").localeCompare(b.department || "\uffff") || a.name.localeCompare(b.name)) : shown;
-  const columns = 7 + (email ? 0 : 1) + (form ? 3 : 0) + 1;
+  // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); no configurable value.
+  const columns = 7 + (email ? 0 : 1) + (form ? 3 : 0) + (policy ? 2 : 0) + 1;
   return <><div className="mb-2 flex flex-wrap items-center gap-2 text-sm" data-testid="studio-organise">
     {form ? <div className="flex flex-wrap gap-1" role="group" aria-label="Who it is for">{[["", "Everyone"], ...AUDIENCE].map(([id, label]) => <button key={id || "all"} type="button" aria-pressed={audience === id} onClick={() => setAudience(id)} data-testid={`studio-audience-${id || "all"}`}
       className={`rounded-full border px-3 py-1 text-xs font-medium ${audience === id ? "border-primary-600 bg-primary-50 text-primary-900" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>{label}</button>)}</div> : null}
@@ -66,7 +72,7 @@ export default function RecordsTable({ rows, items, versions, connections, revie
   <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-list">
     <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">{(kind && NAME[kind]) ?? "Name"}</th><th className="px-3 py-2">Department</th>{form ? <th className="px-3 py-2">Completed by</th> : null}<th className="px-3 py-2">Current version</th>{email ? null : <th className="px-3 py-2">Letterhead</th>}
       {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
-      <th className="px-3 py-2">{policy ? "Uses" : form ? "Policies used" : "Dependencies"}</th>{form ? <><th className="px-3 py-2">Workflow or workspace</th><th className="px-3 py-2">PDF</th></> : null}<th className="px-3 py-2">{policy || form ? "Used by" : "Workflow"}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Actions</th></tr></thead>
+      {policy ? <><th className="px-3 py-2">Owner</th><th className="px-3 py-2">Next review</th></> : null}<th className="px-3 py-2">{policy ? "Uses" : form ? "Policies used" : "Dependencies"}</th>{form ? <><th className="px-3 py-2">Workflow or workspace</th><th className="px-3 py-2">PDF</th></> : null}<th className="px-3 py-2">{policy || form ? "Used by" : "Workflow"}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Actions</th></tr></thead>
     <tbody className="divide-y divide-background-200">{ordered.map((i, index) => {
       const fill = fills[i.id]; const fillIn = ((versionInUse(versions, i.id) ?? versions.find((v) => v.item_id === i.id))?.content as { form_kind?: string } | undefined)?.form_kind === "custom_form";
       const header = grouped && (index === 0 || (ordered[index - 1].department ?? "") !== (i.department ?? ""));
@@ -84,7 +90,9 @@ export default function RecordsTable({ rows, items, versions, connections, revie
       // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
       // rule-policy: technical studio-organised 2026-12-29 owner (STUDIO-ORGANISED): the Forms and Policies tables by audience and department, from what Studio already holds (fixed rule STUDIO-ORGANISED); display only, no configurable value.
       /* What is still missing before it does its job: shown in the row, so nothing has to be opened to find out. */
-      const missing = i.status === "retired" ? [] : [!cur ? "not published" : "", !i.department ? "no department" : "", form && fillIn && cur && !fill?.open ? "not in a workspace" : "", form && !fillIn && cur && !live.length ? "not connected to its workflow" : "",
+      const reg = register?.by_item[i.id] ?? null;
+      // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); no configurable value.
+      const missing = i.status === "retired" ? [] : [!cur ? "not published" : "", !i.department ? "no department" : "", policy && register && !reg ? "not in the Compliance register (no owner or review date)" : "", policy && reg && !reg.owner ? "no owner" : "", form && fillIn && cur && !fill?.open ? "not in a workspace" : "", form && !fillIn && cur && !live.length ? "not connected to its workflow" : "",
         !email && cur && lacksLetterhead(i.kind, cur.content) && !fillIn ? "no letterhead" : ""].filter(Boolean);
       return <Fragment key={i.id}>{header ? <tr className="bg-background-100" data-testid="studio-group"><td colSpan={columns} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-700">{i.department || "No department yet"}</td></tr> : null}
       {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
@@ -96,6 +104,9 @@ export default function RecordsTable({ rows, items, versions, connections, revie
         {email ? null : <td className="px-3 py-1.5" data-testid="studio-row-letterhead">{lh && lhv ? <button type="button" className={LINK} onClick={(e) => { e.stopPropagation(); onOpen(lh.item, lh.version); }}>{items.find((x) => x.id === lh.item)?.name ?? "Letterhead"} <span className="font-mono text-xs">{numberOf(lhv)}</span></button>
           : fillIn ? <span className="text-foreground-600">The one in use</span> : cur && lacksLetterhead(i.kind, cur.content) ? <span className="text-red-700">Not connected</span> : cur && linksOf(cur.content).some((l) => l.role === "header") ? "Its own header" : "—"}</td>}
         {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
+        {/* // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); display only, the server decides. */}
+        {policy ? <><td className="px-3 py-1.5" data-testid="studio-row-owner">{reg ? reg.owner ?? <span className="text-foreground-400">No owner</span> : <span className="text-foreground-400">—</span>}</td>
+          <td className="whitespace-nowrap px-3 py-1.5" data-testid="studio-row-review">{reg?.next_review ? new Date(`${reg.next_review}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : <span className="text-foreground-400">—</span>}{reg?.on_website ? <span className="block text-xs text-foreground-500">on the website</span> : null}</td></> : null}
         <td className="px-3 py-1.5">{show(`${i.name}: ${form ? "policies used" : "uses"}`, uses, form ? "It uses no policy" : "It uses no other component")}</td>
         {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
         {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value. */}

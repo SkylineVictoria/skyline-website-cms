@@ -4,6 +4,18 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 POLICY-LINK: a Compliance policy points to its Document Studio policy: one wording, one version history (migration 20261229040000, no Edge Function)
+Owner specification of 29 Dec, sections 13, 14 and 22 ("Make Studio the single authoritative policy content and version source"; conflicts go to a person and are never merged).
+- Compliance › Policies: each policy has "Wording (Document Studio)". An Admin or RTO Manager links it to its Studio policy (the one with the same name is listed first; a person chooses, nothing is matched by name). The table shows the Studio policy and its version in use.
+- The register keeps owner, review cycle, approval record, standards and website. Linking changes neither the Studio policy nor any uploaded file or approval. One Studio policy is the wording of one register entry.
+- Conflict: where the register has an approved file and Studio has a published version, both are shown and a person records which is the approved wording, with the reason. Neither is changed; the decision is on the policy's history.
+- Document Studio › Policies: Owner and Next review come from the register; "not in the Compliance register" and "no owner" show as missing.
+- Hosted today: 14 register policies, none with an approved file, and 3 Studio policies (Admissions and Enrolment, Complaints and Appeals, Fees and Refund): no conflict exists; the links are for a person to make.
+- Not done: the public /policies page and the website list still serve the register's uploaded file, not the Studio version; the register's own file approval flow is unchanged; nothing was linked for the owner.
+- Released: rolled-back trial on hosted with the real policies, 9 checks passed, nothing left behind; migration applied with its history row; one push.
+- Checks: type-check, lint, build, 19 offline tests, deno check on 64 functions, AVETMISS gate, business rules: pass. Fresh lab (1379 versions), all 34 SQL suites: studio_relations 431/431 (18 new cases); every other suite fails exactly the cases it fails on main c3432d54, compared by name. Browser: POLICY-LINK and the 20 other Studio, form and wizard tests pass.
+- rules-register: POLICY-LINK (2 fixed rules added, topic Documents)
+
 ## 2026-12-29 FORM-REQUESTS and STUDIO-ORGANISED: a Studio form sends a leave, letter or deferral request into its existing workflow; repeat sends, drafts, references, status; the tables by audience and department (migration 20261229030000, no Edge Function)
 Owner "Finish all remaining and then release", against the specification "Complete Universal Form Builder, Policy Management and Workflow Integration" of 29 Dec and its addition "Organised Forms and Policies UI". This is the part that needs no decision from the owner; the rest is listed in chat and below.
 - Operational forms: under Questions, "What sending this form does": it keeps the answers, or it sends a leave of absence, letter or deferral request. The request goes through the function the student screens already call, so that workflow's rules decide, it makes the one record in its own register, and a refusal is shown to the student in the workflow's words with nothing kept. The list is fixed in the database; nothing is typed in as code. Not one line of the three workflows changed.

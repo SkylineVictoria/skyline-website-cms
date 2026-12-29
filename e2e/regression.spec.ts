@@ -5537,6 +5537,55 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
 });
 
+test("POLICY-LINK: a Compliance policy is linked to its Document Studio policy, shows that version, and Studio shows its owner and next review", async ({ page }) => {
+  test.setTimeout(180_000);
+  const admin = await createAdmin("policy-link");
+  const client = await signedInClient(admin.email);
+  const tag = person("wf-pl").local.slice(-6), title = `ZZ Linked policy ${tag}`;
+  const create = async (kind: string, name: string, content: Record<string, unknown>) => {
+    const r = await client.rpc("studio", { p_action: "create", p_args: { kind, name, content } }); expect(r.error?.message ?? "").toBe(""); const id = (r.data as { item: string }).item;
+    for (const action of ["submit", "approve"]) expect((await client.rpc("studio", { p_action: action, p_args: { item: id } })).error?.message ?? "").toBe("");
+    return id;
+  };
+  // a policy is published on a letterhead
+  const footer = await create("footer", `ZZ Link footer ${tag}`, { html: "<p>ZZ link footer</p>" });
+  const lh = await create("letterhead", `ZZ Link letterhead ${tag}`, { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: footer, version: sql(`select public.studio_latest_published('${footer}')`), mode: "follow" } });
+  const item = await create("policy", title, { html: "<h2>ZZ purpose</h2><p>ZZ wording.</p>", parts: [{ role: "letterhead", item: lh, version: sql(`select public.studio_latest_published('${lh}')`), mode: "follow" }] });
+  const number = sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_current_version('${item}')`);
+  const saved = await client.rpc("compliance_policy_save", { p: { title, area: "", ownerUser: null, ownerName: "Zz Owner", reviewMonths: 12, websiteUrl: "", standards: [] } });
+  expect(saved.error?.message ?? "").toBe(""); const policy = String(saved.data);
+  const slug = sql(`select slug from public.compliance_policies where id = '${policy}'`), before = sql(`select count(*) from public.studio_versions where item_id = '${item}'`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/compliance?tab=policies");
+  const row = page.getByTestId(`policy-row-${slug}`);
+  await expect(row.getByTestId("policy-row-studio")).toHaveText("Not linked", { timeout: 40_000 });
+  await row.click();
+  const link = page.getByTestId("policy-studio");
+  await expect(link.getByTestId("policy-studio-none")).toBeVisible({ timeout: 30_000 });
+  await expect(link.getByTestId("policy-studio-link")).toBeDisabled();  // choose the policy first
+  await link.getByTestId("policy-studio-pick").selectOption(item);
+  await link.getByTestId("policy-studio-link").click();
+  await expect(link.getByTestId("policy-studio-linked")).toContainText(`${title} in Document Studio, version ${number} in use`, { timeout: 30_000 });
+  await expect(row.getByTestId("policy-row-studio")).toContainText(number);
+  await expect(page.getByTestId("policy-history")).toContainText("Wording linked");
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${item}'`), "linking changes nothing in Studio").toBe(before);
+  await shot(page, "policy-link");
+  // Document Studio shows what the register knows
+  await page.goto("/admin/studio?s=needed");
+  const listed = page.getByTestId("studio-row").filter({ hasText: title });
+  await expect(listed.getByTestId("studio-row-owner")).toHaveText("Zz Owner", { timeout: 40_000 });
+  await expect(listed.getByTestId("studio-row-review")).toContainText(String(new Date().getFullYear() + 1));
+  // unlinked with its reason
+  await page.goto(`/admin/compliance?tab=policies`);
+  await page.getByTestId(`policy-row-${slug}`).click();
+  await expect(link.getByTestId("policy-studio-unlink")).toBeDisabled({ timeout: 30_000 });
+  await link.getByTestId("policy-studio-unlink-why").fill("ZZ linked to the wrong policy");
+  await link.getByTestId("policy-studio-unlink").click();
+  await expect(link.getByTestId("policy-studio-none")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select coalesce(studio_item_id::text, 'none') from public.compliance_policies where id = '${policy}'`)).toBe("none");
+});
+
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
   const admin = await createAdmin("studio-wizard");
   const tag = Date.now().toString(36);

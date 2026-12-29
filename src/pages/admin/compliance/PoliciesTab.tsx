@@ -3,6 +3,8 @@
  * drawers in the address: ?open=policy:new (Add policy) and ?open=policy:<id> (details, the current file shown inline, versions, history and
  * the next step for its state). Admins and RTO Managers keep the register; Admins and the CEO approve (with a signature) or return it.
  */
+import PolicyStudioLink from "./PolicyStudioLink";
+import { loadPolicyStudio, type PolicyStudioState } from "@/lib/policyStudio";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -21,7 +23,7 @@ const fmt = (d: string | null) => d ? new Date(d.length === 10 ? `${d}T00:00:00`
 const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
 const areaName = (id: string | null) => POLICY_AREAS.find(([k]) => k === id)?.[1] ?? "Not set";
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): words for each step in a policy's history; no configurable value.
-const ACTION: Record<string, string> = { created: "Added", details: "Details changed", file: "File added", sent: "Sent for approval", returned: "Returned", approved: "Approved", superseded: "Superseded", review_started: "Review started", retired: "Retired", seeded: "Added from the website list" };
+const ACTION: Record<string, string> = { created: "Added", details: "Details changed", file: "File added", sent: "Sent for approval", returned: "Returned", approved: "Approved", superseded: "Superseded", review_started: "Review started", retired: "Retired", seeded: "Added from the website list", studio_linked: "Wording linked", studio_unlinked: "Wording unlinked", studio_authority: "Approved wording decided" };
 const input = "min-h-[44px] w-full rounded-lg border border-background-300 bg-white px-3 text-sm";
 const btn = "min-h-[44px] rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed";
 const primary = `${btn} bg-primary-600 text-white hover:bg-primary-700 disabled:bg-primary-200`;
@@ -35,13 +37,14 @@ export default function PoliciesTab({ access, open, onOpen, onClose }: { access:
   const [rows, setRows] = useState<PolicyRow[] | null>(null);
   const [events, setEvents] = useState<PolicyEvent[]>([]);
   const [unpublished, setUnpublished] = useState<string[]>([]);
+  const [studio, setStudio] = useState<PolicyStudioState | null>(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [state, setState] = useState("all");
   const [owner, setOwner] = useState("all");
   const [area, setArea] = useState("all");
   const load = useCallback(async () => {
-    try { const [r, u] = await Promise.all([loadPolicies(access.dueSoonDays), unpublishedPolicies()]); setRows(r.rows); setEvents(r.events); setUnpublished(u); setError(""); }
+    try { const [r, u] = await Promise.all([loadPolicies(access.dueSoonDays), unpublishedPolicies()]); setRows(r.rows); setEvents(r.events); setUnpublished(u); setError(""); void loadPolicyStudio().then(setStudio, () => setStudio(null)); }
     catch (e) { setError(e instanceof Error ? e.message : "The policies could not be loaded."); }
   }, [access.dueSoonDays]);
   useEffect(() => { void load(); }, [load]);
@@ -88,12 +91,16 @@ export default function PoliciesTab({ access, open, onOpen, onClose }: { access:
           <div className="hidden overflow-x-auto rounded-xl border border-background-200 bg-white md:block">
             <table className="w-full text-left text-sm" data-testid="policy-table">
               <thead className="bg-background-50 text-xs uppercase tracking-wide text-foreground-600"><tr>
-                {["Policy", "Version", "Owner", "Approved", "Next review", "On website", "State"].map((h) => <th key={h} scope="col" className="px-4 py-3">{h}</th>)}
+                {/* // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); no configurable value. */}
+                {["Policy", "Version", "Wording in Studio", "Owner", "Approved", "Next review", "On website", "State"].map((h) => <th key={h} scope="col" className="px-4 py-3">{h}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-background-100">
                 {shown.map((r) => <tr key={r.id} className="cursor-pointer hover:bg-background-50" onClick={() => onOpen(`policy:${r.id}`)} data-testid={`policy-row-${r.slug}`}>
                   <th scope="row" className="px-4 py-3 font-medium text-foreground-950">{r.title}<span className="block text-xs font-normal text-foreground-600">{areaName(r.area)}</span></th>
                   <td className="px-4 py-3">{r.current ? r.current.version_no : "—"}{r.open && r.current ? <span className="block text-xs text-foreground-500">v{r.open.version_no} {r.open.state === "awaiting" ? "awaiting" : "draft"}</span> : null}</td>
+                  {/* // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); display only, the server decides. */}
+                  <td className="px-4 py-3" data-testid="policy-row-studio">{studio?.by_policy[r.id] ? <>{studio.by_policy[r.id].name}{studio.by_policy[r.id].number ? <span className="ml-1 font-mono text-xs">{studio.by_policy[r.id].number}</span> : null}
+                    {studio.by_policy[r.id].conflict ? <span className="block text-xs font-medium text-amber-800">Two approved wordings: choose</span> : null}</> : <span className="text-foreground-500">Not linked</span>}</td>
                   <td className="px-4 py-3">{r.owner_name ?? <span className="text-foreground-500">Not set</span>}</td>
                   <td className="px-4 py-3">{fmt(r.current?.approved_on ?? null)}</td>
                   <td className="px-4 py-3">{fmt(r.nextReview)}</td>
@@ -107,7 +114,7 @@ export default function PoliciesTab({ access, open, onOpen, onClose }: { access:
       </>}
       {kind === "policy" && id === "new" ? <PolicyForm access={access} onClose={onClose} onSaved={(newId) => { void load(); onOpen(`policy:${newId}`); }} /> : null}
       {kind === "policy" && id && id !== "new" && rows ? (selected
-        ? <PolicyDrawer row={selected} rows={rows} unpublished={unpublished.includes(selected.id)} events={events.filter((e) => e.policy_id === selected.id)} access={access} onClose={onClose} onChanged={load} />
+        ? <PolicyDrawer studio={studio} row={selected} rows={rows} unpublished={unpublished.includes(selected.id)} events={events.filter((e) => e.policy_id === selected.id)} access={access} onClose={onClose} onChanged={load} />
         : <Drawer title="Policy" onClose={onClose} width="narrow" testId="policy-drawer"><p className="text-sm text-foreground-700">This policy is not in the register.</p></Drawer>) : null}
     </section>
   );
@@ -178,7 +185,7 @@ function PolicyForm({ row, access, onClose, onSaved, inline }: { row?: PolicyRow
   return <Drawer title="Add policy" onClose={tryClose} width="narrow" testId="policy-new-drawer">{body}</Drawer>;
 }
 
-function PolicyDrawer({ row, rows, unpublished, events, access, onClose, onChanged }: { row: PolicyRow; rows: PolicyRow[]; unpublished: boolean; events: PolicyEvent[]; access: Access; onClose: () => void; onChanged: () => unknown }) {
+function PolicyDrawer({ row, rows, unpublished, events, access, onClose, onChanged, studio }: { studio: PolicyStudioState | null; row: PolicyRow; rows: PolicyRow[]; unpublished: boolean; events: PolicyEvent[]; access: Access; onClose: () => void; onChanged: () => unknown }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -228,6 +235,8 @@ function PolicyDrawer({ row, rows, unpublished, events, access, onClose, onChang
         </div> : null}
         {row.retired_at ? <p className="rounded-lg bg-background-100 p-3 text-foreground-800" data-testid="policy-retired">Retired on {fmt(row.retired_at)}: {row.retired_reason}{replacement ? ` Replaced by ${replacement.title}.` : ""} The website shows it as no longer in use.</p> : null}
 
+        {/* // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); display only, the server decides. */}
+        {row.retired_at ? null : <PolicyStudioLink policy={row.id} title={row.title} hasFile={Boolean(row.current?.file_path)} state={studio} canEdit={canEdit} noRights={noRights} onChanged={onChanged} />}
         <section>
           <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-foreground-950">Details</h3>
             {!editing && !row.retired_at ? <button type="button" className="text-sm font-semibold text-primary-700 disabled:text-foreground-400" disabled={!canEdit} title={canEdit ? undefined : noRights} onClick={() => setEditing(true)} data-testid="policy-edit">Edit details</button> : null}</div>

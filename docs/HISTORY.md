@@ -4,6 +4,28 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 PAYROLL-ADDRESS-TFN: the home address is searched, and no employee without a tax file number (live: migrations 20261229160000 and 20261229170000, xero-push 25)
+Owner task "PAYROLL-ADDRESS-TFN". rules-register: PAYROLL-ADDRESS-TFN, HR-SCREENS-COMPACT
+- Payroll form: the typed home address is replaced by the shared address search (AddressFields with AddressAutocomplete, function address-search, Australia only). A pick fills street, unit, suburb, state and postcode; it shows as one line with Change; the boxes to type in appear only when the search is not available. A saved address shows as it is, a partly saved one is named under the search, and "Use Xero's" works as before.
+- Other HR forms with a home address: the staff onboarding link has the same search already, with the fields under it open for correcting (not changed). HR settings and the employee page only show the address. The Payroll form was the only one where it was typed by hand.
+- New business rule "A tax file number is required before somebody is added to payroll" (hrms.tfn_required, on). The choices applied for, not given, under 18 and pensioner are gone; switched off, they come back. Without a number somebody is not added to Xero and not ready to be paid, and the form, their page and the Payroll page say so. Enforced on the form, in the database and in xero-push. If Xero refuses the number, the person is not added.
+- Somebody who is in Xero already without a number is not changed and is still paid; "Tax file number missing" is a warning until it is typed. The number is still never kept in Skyline, and its check digits are still checked. Subcontractors are not asked.
+- Prepared for the next task (HR-SCREENS-COMPACT), so the SQL suites run once: `hr_admin_emergency_save`, with which an HR admin adds or changes an employee's emergency contact (migration 20261229170000). No screen uses it yet.
+- Rules: 1 business rule new, fixedRules.ts 2 new and 3 changed. AVETMISS: no reportable data touched.
+- Tests: xero_exchange.sql 27 new cases (437) and the function's own tests; hrms.spec.ts: address picked, changed, saved and typed when the search is down, a missing number refused, the rule switched off, somebody without a number still paid with a warning, desktop and phone (6 of 6 pass, mock address service and mock Xero). Fresh lab, 34 SQL suites: 33 pass in full, phase2_authorization_red has its one known case.
+
+## 2026-12-29 PAYROLL-LIVE-TEST: the last test is posted, and the go-live list for SLIT's real Xero
+All four made-up people were paid in the Demo Company (AU), the owner posted each pay run, and Skyline shows "Pay run posted" with the periods locked. Salary: no timesheet, paid once, 12% super. Overtime: 80 ordinary and 2 overtime hours on their own pay items, no super on the overtime. The four ZZ test people are inactive and the three demo schedules are switched off; nothing was deleted.
+Go-live list for Payroll setup with SLIT's real Xero (owner and payroll, in this order):
+1. In Xero first: super registered (automatic super or a clearing house), Single Touch Payroll set up, a payroll calendar for each pay schedule, pay items for ordinary hours, overtime (exempt from super), public holidays and each leave type, and a neutral paid leave type for family and domestic violence leave.
+2. HR › Payroll › Payroll setup: Reconnect Xero, sign in as a Xero user with payroll admin access and choose SLIT's organisation. The page must show SLIT's name and no Demo Company warning. The matches and choices of the Demo Company are cleared by this.
+3. Choose the pay items (ordinary, overtime, public holiday), the payroll calendar of each pay schedule, the leave type matches and the default super fund. The dates of each calendar must match the pay periods.
+4. Match the staff who are in Xero already and check each one: same person, same email. Nobody is added a second time.
+5. For each person open the Payroll form until it says "Ready to be paid": address, pay, bank, tax, super and the tax file number. Their annual, personal and long service leave balances are entered in both places on the same day.
+6. Overtime: check with payroll that the overtime item has the rate of the award that applies. Skyline sends the hours, Xero sets the rate.
+7. First pay run: compare every payslip with the last one made the old way before posting, then post, report to the ATO and pay in Xero.
+8. Do not send the same period twice: a period that was paid the old way is not sent from Skyline. Start with the first period after the last one paid.
+
 ## 2026-12-29 PAYROLL-LIVE-TEST 3: salary and overtime (live: migration 20261229150000)
 Owner task "LAST TEST ... salary and overtime", under the PAYROLL-LIVE-TEST approval. rules-register: PAYROLL-LIVE-TEST
 - Somebody on a salary without punches was "80 h missing" and stopped the whole pay period for everybody. Missing hours of a salary no longer stop anybody once the period has ended. A missing punch-out, an open break or no pay rate still needs a look. Approve hours says "Paid by salary".

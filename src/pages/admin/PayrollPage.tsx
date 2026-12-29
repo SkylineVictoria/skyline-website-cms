@@ -117,6 +117,7 @@ export default function PayrollPage() {
           { key: "leave", label: "Leave", num: true, width: "w-[10%]", sort: (p) => Number(p.leaveHours) + Number(p.unpaidLeaveHours), cell: (p) => <>{hoursOr(Number(p.leaveHours) + Number(p.unpaidLeaveHours))}{Number(p.unpaidLeaveHours) ? <span className="block text-xs text-foreground-600">{Number(p.leaveHours) ? `${hoursLabel(p.unpaidLeaveHours)} unpaid` : "unpaid"}</span> : null}</> },
           { key: "holiday", label: "Public holiday", num: true, width: "w-[12%]", sort: (p) => Number(p.holiday), cell: (p) => hoursOr(p.holiday) },
           { key: "state", label: "Status", sort: (p) => HOURS_ORDER[p.state], testId: (p) => `pay-state-${p.profileId}`, cell: (p) => <><Badge tone={HOURS_STATE[p.state].tone}>{HOURS_STATE[p.state].label}</Badge>{p.reason ? <span className="mt-0.5 block break-words text-xs text-foreground-600">{p.reason}</span> : null}
+            {p.warnings.filter((w) => w.field === "tfn").map((w) => <span key={w.field} className="mt-0.5 block break-words text-xs text-foreground-600" data-testid={`pay-warning-${p.profileId}`}>{w.label}</span>)}
             {p.fix && p.state !== "running" ? <button type="button" className={`${LINK} mt-0.5 text-xs`} onClick={() => (p.fix === "setup" ? setSetup(true) : p.fix === "payroll" ? setPayroll(p.profileId) : put({ open: p.profileId }))} data-testid={`pay-fix-${p.profileId}`}>{p.fix === "hours" ? "Look at the hours" : p.fix === "setup" ? "Open Payroll setup" : "Open their payroll form"}</button> : null}</> },
         ]} />
       </Step>

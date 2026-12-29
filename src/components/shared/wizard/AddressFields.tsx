@@ -8,7 +8,7 @@ import AddressAutocomplete, { type AddressPick, type AddressSearchFn } from "@/c
  * An address: street, line 2, suburb, state, postcode and country. For Australia the state is a list (ACT, NSW, …) and the
  * postcode is four digits; the rules are addressProblems() in the shared validation module.
  */
-export default function AddressFields({ idPrefix, value, errors, onChange, testIdPrefix, onPick, searchOnly, search, searchLabel, placeholder }: {
+export default function AddressFields({ idPrefix, value, errors, onChange, testIdPrefix, onPick, searchOnly, search, searchLabel, placeholder, australiaOnly }: {
   idPrefix: string;
   /** ADDRESS-SEARCH-ONLY (owner, 2026-12-08: "show only the search so there is no confusion; the user can only search"): with onPick, an
    *  Australian address is only searched and picked; the picked address shows as one line with Change. The typed fields come back only
@@ -19,6 +19,8 @@ export default function AddressFields({ idPrefix, value, errors, onChange, testI
   search?: AddressSearchFn;
   searchLabel?: string;
   placeholder?: string;
+  /** PAYROLL-ADDRESS-TFN: only an Australian address is possible, so the typed fields do not ask the country. */
+  australiaOnly?: boolean;
   /** STREET-SEARCH: given, the Street address box searches Australian addresses and a picked result fills the fields. */
   onPick?: (pick: AddressPick) => void;
   value: Address;
@@ -86,8 +88,8 @@ export default function AddressFields({ idPrefix, value, errors, onChange, testI
       )}
       <WizardTextField id={`${idPrefix}postcode`} name="address_postcode" label="Postcode" required={australian} value={value.postcode} error={errors.postcode}
         maxLength={australian ? 4 : 20} inputMode={australian ? "numeric" : undefined} autoComplete="postal-code" testId={testId("address_postcode")} onChange={(v) => onChange("postcode", v)} />
-      <WizardTextField id={`${idPrefix}country`} name="address_country" label="Country" value={value.country} error={errors.country} maxLength={ADDRESS_LINE_MAX}
-        autoComplete="country-name" testId={testId("address_country")} onChange={(v) => onChange("country", v)} />
+      {australiaOnly ? null : <WizardTextField id={`${idPrefix}country`} name="address_country" label="Country" value={value.country} error={errors.country} maxLength={ADDRESS_LINE_MAX}
+        autoComplete="country-name" testId={testId("address_country")} onChange={(v) => onChange("country", v)} />}
     </div>
   );
 }

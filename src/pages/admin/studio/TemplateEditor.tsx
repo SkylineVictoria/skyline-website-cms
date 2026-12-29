@@ -286,11 +286,11 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
         {email ? <div className="space-y-2">
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): an email subject is up to 300 characters; no configurable value. */}
           <label className="block text-sm font-medium">Subject<input className={FIELD} value={value.email?.subject ?? ""} maxLength={300} disabled={readOnly} onChange={(e) => set({ email: { subject: e.target.value, html: value.email?.html ?? "" } })} data-testid="studio-email-subject" /></label>
+          {/* EMAIL-SIMPLE (owner 2026-12-29 "allow me to change variable and recreate with AI"): each detail opens to change where it comes from; the AI rewrites the email */}
+          {!readOnly ? <EmailTools value={value} vars={vars} cat={cat} onChange={onChange} set={set} insert={insert} removeVariable={removeVariable} /> : null}
           {readOnly ? <div className="studio-html rounded-md border border-background-200 bg-white p-3" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.email?.html ?? "") }} />
             // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
             : <RichTextEditor mode="document" value={value.email?.html ?? ""} onChange={(html) => set({ email: { subject: value.email?.subject ?? "", html } })} letterVariables={picker} strictVariables={false} minHeight={200} label="Email text" testId="studio-email-html" />}
-          {/* EMAIL-SIMPLE (owner 2026-12-29 "allow me to change variable and recreate with AI"): each detail opens to change where it comes from; the AI rewrites the email */}
-          {!readOnly ? <EmailTools value={value} vars={vars} cat={cat} onChange={onChange} set={set} insert={insert} removeVariable={removeVariable} /> : null}
         </div> : null}
         {sel === "page" ? <div className="space-y-3 rounded-md border border-background-200 p-3">
           <RefPicker label="Letterhead" kind="letterhead" value={value.letterhead} onChange={(r) => set({ letterhead: r })} items={items} versions={versions} disabled={readOnly} optional />
@@ -412,12 +412,6 @@ function EmailTools({ value, vars, cat, onChange, set, insert, removeVariable }:
   const v = vars.find((x) => x.id === open);
   const chip = "rounded-full border px-3 py-1 text-xs";
   return <div className="space-y-3">
-    <div className="space-y-2" data-testid="email-details">
-      <p className="text-xs font-semibold text-foreground-700">Details in this email <span className="font-normal text-foreground-500">· click one to change it</span></p>
-      <div className="flex flex-wrap gap-1.5">{vars.map((x) => <button key={x.id} type="button" className={`${chip} ${open === x.id ? "border-primary-500 bg-primary-50 font-semibold text-primary-900" : "border-background-300 hover:border-primary-300"}`} onClick={() => setOpen(open === x.id ? "" : x.id)} data-testid="email-detail">{x.label}{x.source.kind === "manual" ? " · typed in" : ""}</button>)}</div>
-      {v ? <VariableCard v={v} all={vars} cat={cat} onChange={(nv) => set({ variables: vars.map((x) => (x.id === v.id ? nv : x)) })} onRemove={() => { removeVariable(v); setOpen(""); }}
-        onRename={(key) => onChange(renameVariable(value, v.key, key))} onInsert={() => insert(v.key)} /> : null}
-    </div>
     <div className="space-y-2 rounded-md border border-purple-200 bg-purple-50/40 p-3" data-testid="email-rewrite">
       <p className="text-xs font-semibold text-purple-900"><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />Rewrite with AI</p>
       <div className="flex gap-2">
@@ -428,6 +422,12 @@ function EmailTools({ value, vars, cat, onChange, set, insert, removeVariable }:
       {options.length ? <div className="flex flex-wrap gap-1.5">{options.map((o, i) => <button key={i} type="button" disabled={writing} className={`${chip} ${o.html === value.email?.html ? "border-purple-500 bg-white font-semibold text-purple-900" : "border-background-300 bg-white hover:border-purple-300"}`} onClick={() => use(o.html)} data-testid="email-rewrite-option">{o.name || `Version ${i + 1}`}</button>)}</div> : null}
       {error ? <p className="text-xs text-red-700">{error}</p> : null}
       <p className="text-[11px] text-foreground-500">The text above changes; pick another version or keep editing. Nothing is published until you press Save and publish.</p>
+    </div>
+    <div className="space-y-2" data-testid="email-details">
+      <p className="text-xs font-semibold text-foreground-700">Details in this email <span className="font-normal text-foreground-500">· click one to change it</span></p>
+      <div className="flex flex-wrap gap-1.5">{vars.map((x) => <button key={x.id} type="button" className={`${chip} ${open === x.id ? "border-primary-500 bg-primary-50 font-semibold text-primary-900" : "border-background-300 hover:border-primary-300"}`} onClick={() => setOpen(open === x.id ? "" : x.id)} data-testid="email-detail">{x.label}{x.source.kind === "manual" ? " · typed in" : ""}</button>)}</div>
+      {v ? <VariableCard v={v} all={vars} cat={cat} onChange={(nv) => set({ variables: vars.map((x) => (x.id === v.id ? nv : x)) })} onRemove={() => { removeVariable(v); setOpen(""); }}
+        onRename={(key) => onChange(renameVariable(value, v.key, key))} onInsert={() => insert(v.key)} /> : null}
     </div>
   </div>;
 }

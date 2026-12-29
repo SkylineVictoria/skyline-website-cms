@@ -647,7 +647,7 @@ function StaffOnboardingDetailScreen() {
       ) : null}
 
       {/* PAYROLL-ONE-PLACE (owner 2026-12-29): active and former staff have the one Payroll card; before that, what the person entered is checked here */}
-      {profile.status === "active" || profile.status === "inactive" ? <><PayrollCard profileId={profile.id} onChanged={() => void load()} /><LeaveBalancesCard profileId={profile.id} /></> : <><BankDetailsCard profileId={profile.id} onChanged={() => void load()} />
+      {profile.status === "active" || profile.status === "inactive" ? <><div className="mt-6"><PayrollCard profileId={profile.id} onChanged={() => void load()} /></div><LeaveBalancesCard className="mt-4" profileId={profile.id} /></> : <><BankDetailsCard profileId={profile.id} onChanged={() => void load()} />
       <Card className="mt-6 p-5"><div data-testid="staff-tax-super">
         <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Tax and super</h2>
         {profile.tax_residency || profile.super_choice ? (

@@ -1,5 +1,5 @@
 import { RejectedDocumentError } from "@/lib/validatedDocumentUpload";
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Button, Select } from "@/pages/admin/components/ui";
 import { megabytes } from "@/lib/hrRules";
 import {
@@ -11,10 +11,11 @@ interface Item { key: string; file: File; category: EmployeeDocCategory; problem
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
 /**
+ * HR-SCREENS-COMPACT (owner 2026-12-29): the list comes first, with a small Upload button; files can still be dropped anywhere on the card.
  * Several documents in one go: choose or drop the files, check the type guessed for each, then Upload all. Each file is uploaded on
  * its own. Rejected files are discarded and temporary failures can be retried.
  */
-export default function EmployeeDocumentsUpload({ employeeId, onUploaded }: { employeeId: string; onUploaded: (message: string) => void }) {
+export default function EmployeeDocumentsUpload({ employeeId, onUploaded, children }: { employeeId: string; onUploaded: (message: string) => void; /** The documents that are there. */ children?: ReactNode }) {
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -70,20 +71,18 @@ export default function EmployeeDocumentsUpload({ employeeId, onUploaded }: { em
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDragging(false); if (!busy && e.dataTransfer.files.length) add(e.dataTransfer.files); };
 
   return (
-    <div className="mb-4" data-testid="employee-upload">
-      <div onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}
-        className={`flex flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-4 py-6 text-center text-sm ${dragging ? "border-primary-500 bg-primary-50" : "border-background-300"}`}>
-        <i className="ri-upload-cloud-2-line text-2xl text-foreground-500" aria-hidden="true" />
-        <p className="text-foreground-700">Drop files here, or</p>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()} icon="ri-folder-open-line">Choose files</Button>
-        <p className="text-xs text-foreground-500">Pick several at once. PDF, JPG, PNG or Word, up to {megabytes(EMPLOYEE_DOC_MAX_BYTES)} each.</p>
+    <div onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={onDrop}
+      className={`rounded-lg transition-shadow ${dragging ? "ring-2 ring-primary-400 ring-offset-8 ring-offset-background-50" : ""}`} data-testid="employee-upload">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 className="font-heading text-base font-semibold text-foreground-950">Documents</h2>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()} icon="ri-upload-2-line" title={`PDF, JPG, PNG or Word, up to ${megabytes(EMPLOYEE_DOC_MAX_BYTES)} each. Several at once.`} data-testid="employee-upload-open">Upload</Button>
         <input ref={input} type="file" multiple accept={EMPLOYEE_DOC_ACCEPT} className="sr-only" tabIndex={-1} aria-label="Choose files"
           onChange={(e) => { if (e.target.files?.length) add(e.target.files); }} data-testid="employee-files" />
       </div>
 
       {pending.length ? (
-        <>
-          <ul className="mt-3 divide-y divide-background-200 rounded-md border border-background-200" data-testid="employee-upload-list">
+        <div className="mb-4">
+          <ul className="divide-y divide-background-200 rounded-md border border-background-200" data-testid="employee-upload-list">
             {pending.map((i) => (
               <li key={i.key} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
                 <span className="min-w-0 flex-1">
@@ -106,9 +105,10 @@ export default function EmployeeDocumentsUpload({ employeeId, onUploaded }: { em
               {busy ? "Uploading…" : `Upload ${pending.length} ${pending.length === 1 ? "file" : "files"}`}</Button>
             <Button variant="ghost" disabled={busy} onClick={() => { setItems([]); setError(""); }}>Clear</Button>
           </div>
-        </>
+        </div>
       ) : null}
-      {error ? <p role="alert" className="mt-2 text-sm text-primary-700">{error}</p> : null}
+      {error ? <p role="alert" className="mb-3 text-sm text-primary-700">{error}</p> : null}
+      {children}
     </div>
   );
 }

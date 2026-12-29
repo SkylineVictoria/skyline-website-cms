@@ -102,7 +102,7 @@ test("deactivate and reactivate an Admin: asked about the admin access, which on
   expect(sql(`select c.status from public.cms_users c join hr.staff_profiles s on s.auth_user_id = c.auth_user_id where s.id = '${p.id}'`)).toBe("Active");
   await signInAsAdmin(page, admin.email);
   await page.goto(`/admin/staff/employees/${p.id}`);
-  await page.getByTestId("employee-onboarding").click();
+  await page.getByRole("button", { name: /^More for / }).click(); await page.getByTestId("employee-onboarding").click();
   await expect(page.getByTestId("staff-detail-status")).toContainText(/^Active/);
   await choose(page.getByTestId(`staff-status-${p.id}`), { value: "inactive" });
   await expect(page.getByTestId("also-admin")).toBeVisible();

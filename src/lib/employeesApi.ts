@@ -41,6 +41,11 @@ export const saveEmployeeBank = (id: string, bank: EmployeeBank) =>
     accountName: bank.accountName.trim(), bsb: bank.bsb.replace(/[\s-]/g, ""), accountNumber: bank.accountNumber.replace(/[\s-]/g, ""), bankName: bank.bankName.trim(), ...(bank.statementText === undefined ? {} : { statementText: bank.statementText.trim() }) } },
   "The bank details could not be saved.");
 
+export interface EmergencyContact { name: string; phone: string; relationship: string }
+/** The emergency contact (Admin only): all three answers together, or all blank to remove it. HR-SCREENS-COMPACT. */
+export const saveEmergencyContact = (id: string, contact: EmergencyContact) =>
+  rpc<{ saved: boolean; errors?: Partial<Record<keyof EmergencyContact, string>> }>("hr_admin_emergency_save", { p_profile: id, p_contact: contact }, "The emergency contact could not be saved.");
+
 /** Uploads the file to the employee's folder, then records it (a failed record removes the file again). */
 export async function uploadEmployeeDocument(employeeId: string, category: EmployeeDocCategory, file: File): Promise<void> {
   const problem = employeeFileProblem(file);

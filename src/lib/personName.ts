@@ -12,3 +12,8 @@ export function showName(name: string | null | undefined): string {
     return w;
   }).join(" ");
 }
+/** Names for a sentence; two people with the same name also show their email. */
+export function sameNames<T extends { profileId: string; name: string }>(people: T[]): Set<string> {
+  const seen = new Map<string, string[]>(); for (const p of people) { const k = p.name.trim().toLowerCase(); seen.set(k, [...(seen.get(k) ?? []), p.profileId]); }
+  return new Set([...seen.values()].filter((ids) => new Set(ids).size > 1).flat());
+}

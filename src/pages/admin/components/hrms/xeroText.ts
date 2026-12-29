@@ -34,9 +34,9 @@ export function statusNote(p: XeroPerson): string {
 }
 
 /** What the form still misses, by name. The database answers for what is saved; what was typed since then does not count as missing, and a blank tax file number does. */
-export function stillMissing(fields: { field: string; label: string }[], form: { bank: Partial<Record<string, string>>; number: "" | "blank" | "given" }): string[] {
+export function stillMissing(fields: { field: string; label: string }[], form: { bank: Partial<Record<string, string>>; number: "" | "blank" | "given" }): { field: string; label: string }[] {
   const left = fields.filter((m) => (m.field === "tfn" ? form.number === "" : !["accountName", "bsb", "accountNumber"].includes(m.field) || !form.bank[m.field]?.trim() || m.label.startsWith("Shorter")));
-  return [...left.map((m) => m.label), ...(form.number === "blank" ? ["Tax file number"] : [])];
+  return [...left, ...(form.number === "blank" ? [{ field: "tfn", label: "Tax file number" }] : [])];
 }
 /** The parts of super that are still blank on the form. */
 export function superMissing(s: NonNullable<PayrollInput["super"]>, accountSaved: boolean): string[] {
@@ -102,3 +102,8 @@ export function likelyLeave(name: string, theirs: { id: string; name: string; is
   const mine = new Set(leaveWords(name)), hits = theirs.map((t) => ({ t, n: leaveWords(t.name).filter((w) => mine.has(w)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n);
   return hits.length && (hits.length === 1 || hits[0].n > hits[1].n) ? hits[0].t : null;
 }
+
+/** One card of an employee: its Edit opens only these boxes, and its Save changes only them. */
+export type PayPart = "personal" | "contact" | "pay" | "bank" | "tax" | "super";
+/** The part a detail in Xero belongs to; everything about the job goes with the pay. */
+export const partOf = (field: string): PayPart => (["firstName", "middleNames", "lastName", "dateOfBirth"].includes(field) ? "personal" : ["email", "phone", "address"].includes(field) ? "contact" : field === "bank" ? "bank" : field === "tax" || field === "tfn" ? "tax" : field === "super" ? "super" : "pay");

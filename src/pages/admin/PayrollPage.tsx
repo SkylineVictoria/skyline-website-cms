@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import HrTable from "@/components/hr/HrTable";
-import { ALERT, Badge, Fold, LINK, Message, PageHeader, Saved, Toolbar, sameNames } from "@/components/hr/HrUi";
+import { ALERT, Badge, Fold, LINK, Message, PageHeader, Saved, Toolbar } from "@/components/hr/HrUi";
 import LoadingState from "@/components/ui/LoadingState";
 import PersonLine from "@/components/hr/PersonLine";
 import { AdminError, Button, Card, EmptyState, Select } from "@/pages/admin/components/ui";
@@ -19,7 +19,7 @@ import { scheduleLabel } from "@/lib/approveHours";
 import { myTeam, xeroCall, xeroChangeSeen, xeroHours, xeroLinkState, type MyTeam, type XeroHours, type XeroHoursPerson, type XeroLinkState } from "@/lib/hrmsApi";
 import { fmtDate, fmtDateTime, fmtRange, hoursLabel, isoToday } from "@/lib/hrTime";
 import { useDataChanged } from "@/lib/liveData";
-import { showName } from "@/lib/personName";
+import { sameNames, showName } from "@/lib/personName";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const PERIOD_CHIP = { open: "Open", locked: "Locked", exported: "Finished" };

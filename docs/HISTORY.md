@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 HR-SCREENS-COMPACT (b): the employee page in cards and the Payroll form in four steps (frontend only)
+Owner task "HR-SCREENS-COMPACT", part 2 of 3. rules-register: HR-SCREENS-COMPACT
+- Employee page: one slim header (avatar, name, status, job title, start date), one main button and the rest in the three-dot menu; the four summary boxes are gone, and the start date is the same everywhere. It opens on Details.
+- Details = cards Personal, Contact and address, Job, Emergency contact; Pay and bank = cards Pay, Bank, Tax, Super, Leave (InfoCard). Each shows its values as text, "Add" for a blank, one short status, and its own Edit in place. Save on a card saves and sends only that part. The emergency contact is saved with hr_admin_emergency_save (migration 20261229170000, live since PAYROLL-ADDRESS-TFN).
+- Documents: the list first and a small Upload button; files can still be dropped there. "Edit employee" keeps only its own fields.
+- Payroll form of a new person: 1 Personal and address, 2 Job and pay, 3 Bank and super, 4 Tax and check. What Skyline has is text with Change; it opens at the first step with something left. Next checks its own step; blanks are marked once and a second Next leaves them for later. A Save that fails opens the right step, and nothing typed is lost between steps. Work days, award and regular extras are under "More options".
+- Kept: one Save, Skyline first and then Xero, Retry, both values when Xero changed, the address search, the required tax file number, which is never stored.
+- Tests: hrms.spec.ts ("Payroll form", "Payroll for somebody new", "Payroll page", "after activating") in the new layout, desktop and phone, and nothing scrolls sideways at 390, 768, 1366, 1440 and 1920 wide; staff-admin.spec.ts (the menu).
+
 ## 2026-12-29 HR-SCREENS-COMPACT (a): labels, messages and loaders on the HR screens (frontend only)
 Owner task "HR-SCREENS-COMPACT", part 1 of 3. Looks only. rules-register: none looks only, no rule changed
 - Status labels: the bottoms of letters such as g and p are no longer cut off (shared Badge, so everywhere in HR).

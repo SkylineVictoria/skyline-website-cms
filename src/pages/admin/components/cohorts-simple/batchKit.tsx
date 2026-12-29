@@ -51,16 +51,16 @@ export function People({ trainer, room }: { trainer: string | null; room: string
 }
 
 /** The 3-step header of a focused drawer. */
-export function Steps({ steps, at, onPick }: { steps: string[]; at: number; onPick?: (n: number) => void }) {
+export function Steps({ steps, at, onPick, done: ticks, compact = false }: { steps: string[]; at: number; onPick?: (n: number) => void; /** Which steps are complete, when they can be opened in any order. */ done?: boolean[]; /** On a phone only the open step shows its name. */ compact?: boolean }) {
   return <ol className="flex items-center gap-2" aria-label="Steps" data-testid="steps">
     {steps.map((s, i) => {
-      const done = i < at, now = i === at;
-      return <li key={s} className="flex min-w-0 flex-1 items-center gap-2">
-        <button type="button" disabled={!onPick || i > at} onClick={() => onPick?.(i)} aria-current={now ? "step" : undefined}
+      const done = ticks ? !!ticks[i] : i < at, now = i === at;
+      return <li key={s} className={`flex min-w-0 items-center gap-2 ${compact ? `${i < steps.length - 1 ? "flex-1" : "shrink-0"} ${now ? "max-sm:shrink-0" : ""}` : "flex-1"}`}>
+        <button type="button" disabled={!onPick || (!ticks && i > at)} onClick={() => onPick?.(i)} aria-current={now ? "step" : undefined}
           className="flex min-w-0 items-center gap-2 text-left disabled:cursor-default">
           <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold transition-colors ${done ? "bg-emerald-600 text-white" : now ? "bg-primary-600 text-white ring-4 ring-primary-100" : "bg-background-200 text-foreground-500"}`}>
             {done ? <i className="ri-check-line" aria-hidden="true" /> : i + 1}</span>
-          <span className={`truncate text-sm ${now ? "font-semibold text-foreground-900" : "text-foreground-500"}`}>{s}</span>
+          <span className={`truncate text-sm ${now ? "font-semibold text-foreground-900" : "text-foreground-500"} ${compact && !now ? "max-sm:sr-only" : ""}`}>{s}</span>
         </button>
         {i < steps.length - 1 ? <span className={`h-px flex-1 ${done ? "bg-emerald-400" : "bg-background-200"}`} aria-hidden="true" /> : null}
       </li>;

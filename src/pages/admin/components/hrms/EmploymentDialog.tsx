@@ -15,9 +15,17 @@ import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
  * Full time, Part time or Contract). The manager is an active employee (searched by name); the joining date is set with the pay
  * details, and for active people on the Payroll form with a reason (PAYROLL-ONE-PLACE). Used on the onboarding page and on Staff > Employees for active people.
  */
-export default function EmploymentDialog({ profileId, employment, active = false, onClose, onSaved }: {
-  profileId: string; /** They work here already: the start date and pay are on the Payroll form. */ active?: boolean; employment: StaffEmployment | null; onClose: () => void; onSaved: (detail: StaffDetail) => void;
-}) {
+interface Props { profileId: string; /** They work here already: the start date and pay are on the Payroll form. */ active?: boolean; employment: StaffEmployment | null; onClose: () => void; onSaved: (detail: StaffDetail) => void }
+export default function EmploymentDialog(props: Props) {
+  const v = useEmployment(props);
+  return <Modal closable={!v.busy} open title="Employment details" onClose={() => { if (!v.busy) props.onClose(); }} footer={v.footer}>{v.body}</Modal>;
+}
+/** The same boxes inside the Job card of an employee (HR-SCREENS-COMPACT). */
+export function EmploymentPart(props: Props) {
+  const v = useEmployment(props, true);
+  return <div>{v.body}<div className="mt-4 flex flex-wrap justify-end gap-2">{v.footer}</div></div>;
+}
+function useEmployment({ profileId, employment, active = false, onClose, onSaved }: Props, small = false) {
   const [form, setForm] = useState<StaffEmploymentForm>({
     department: employment?.department ?? "", jobTitle: employment?.jobTitle ?? "",
     employmentType: employment?.employmentType === "casual" ? "" : (employment?.employmentType ?? ""), managerId: employment?.managerId ?? "", locationId: employment?.locationId ?? "",
@@ -52,11 +60,11 @@ export default function EmploymentDialog({ profileId, employment, active = false
   };
   const currentManager = employment?.managerId && !managers.some((m) => m.id === employment.managerId) ? { id: employment.managerId, name: employment.managerName ?? "Current manager" } : null;
   const choices = (locations ?? []).filter((l) => l.isActive || l.id === form.locationId);
-  return (
-    <Modal closable={!busy} open title="Employment details" onClose={() => { if (!busy) onClose(); }}
-      footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="staff-employment-save">{busy ? "Saving…" : "Save"}</Button></>}>
+  const size = small ? "sm" as const : "md" as const;
+  const footer = <><Button variant="outline" size={size} disabled={busy} onClick={onClose}>Cancel</Button><Button size={size} disabled={busy} onClick={() => void save()} data-testid="staff-employment-save">{busy ? "Saving…" : "Save"}</Button></>;
+  const body = (
       <div className="space-y-3" data-testid="staff-employment-dialog">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Job title"><TextInput maxLength={150} value={form.jobTitle} onChange={(e) => patch({ jobTitle: e.target.value })} data-testid="staff-employment-title" /></Field>
           <Field label="Department"><TextInput maxLength={120} value={form.department} onChange={(e) => patch({ department: e.target.value })} data-testid="staff-employment-department" /></Field>
           <Field label="Job type"><Select value={form.employmentType} onChange={(e) => patch({ employmentType: e.target.value as StaffEmploymentForm["employmentType"] })} data-testid="staff-employment-type">
@@ -80,6 +88,6 @@ export default function EmploymentDialog({ profileId, employment, active = false
         </p>
         {error ? <p role="alert" className={ALERT} data-testid="staff-employment-error">{error}</p> : null}
       </div>
-    </Modal>
   );
+  return { body, footer, busy };
 }

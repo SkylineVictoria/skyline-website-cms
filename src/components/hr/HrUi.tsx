@@ -42,12 +42,7 @@ export function Fold({ label, children, testId, className = "" }: { label: React
 }
 /** "8 details left"; the details open as a small checklist. */
 export function DetailsLeft({ items, testId }: { items: string[]; testId?: string }) {
-  return items.length ? <Fold testId={testId} label={`${items.length} ${items.length === 1 ? "detail" : "details"} left`}><ul className="grid gap-x-4 gap-y-1 text-foreground-800 sm:grid-cols-2">{items.map((t) => <li key={t} className="flex min-w-0 items-start gap-2"><i className="ri-checkbox-blank-circle-line mt-0.5 text-xs text-foreground-500" aria-hidden="true" /><span className="min-w-0 break-words">{t}</span></li>)}</ul></Fold> : null;
-}
-/** Names for a sentence; two people with the same name also show their email. */
-export function sameNames<T extends { profileId: string; name: string }>(people: T[]): Set<string> {
-  const seen = new Map<string, string[]>(); for (const p of people) { const k = p.name.trim().toLowerCase(); seen.set(k, [...(seen.get(k) ?? []), p.profileId]); }
-  return new Set([...seen.values()].filter((ids) => new Set(ids).size > 1).flat());
+  return items.length ? <Fold testId={testId} label={`${items.length} ${items.length === 1 ? "detail" : "details"} left`}><ul className="grid grid-cols-1 gap-x-4 gap-y-1 text-foreground-800 sm:grid-cols-2">{items.map((t) => <li key={t} className="flex min-w-0 items-start gap-2"><i className="ri-checkbox-blank-circle-line mt-0.5 text-xs text-foreground-500" aria-hidden="true" /><span className="min-w-0 break-words">{t}</span></li>)}</ul></Fold> : null;
 }
 /** A file field: its button looks like the other secondary buttons. */
 export const FILE = "block w-full cursor-pointer text-sm text-foreground-700 file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-solid file:border-background-300 file:bg-background-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground-800 hover:file:bg-background-100";

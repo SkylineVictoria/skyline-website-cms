@@ -161,13 +161,13 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           {busy ? "Saving…" : id ? "Save" : mode === "onboard" ? "Save and add offer details" : "Add employee"}</Button></>}>
       {added ? payroll.body : <form id="employee-form" noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
         {!id ? (
-          <fieldset className="grid gap-2 sm:grid-cols-2" data-testid="employee-mode">
+          <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="employee-mode">
             <legend className="mb-1.5 text-label font-medium text-foreground-800">How do you want to add them?</legend>
             {option("onboard", "Send an offer", "Name, email and role, then the offer details. They get the offer letter by email, create their password, accept or decline, then add their documents.")}
             {option("active", "Add as Active now", "No emails. They are Active straight away and you upload their documents yourself.")}
           </fieldset>
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {field("firstName", "First name", { maxLength: 100, autoComplete: "off", autoFocus: true })}
           {field("lastName", "Last name", { maxLength: 100, autoComplete: "off" })}
         </div>
@@ -218,12 +218,10 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           {problems.phone === "Enter the mobile number." ? <p role="alert" className="mt-1 text-xs text-foreground-950">{problems.phone}</p> : null}
         </div>}
         {/* ADD-TRAINER (owner 2026-12-09: "no need for the trainer"): no bank details when a trainer is added from Resources › Trainers. */}
-        {lean ? null :         <fieldset className="rounded-md border border-background-200 p-3" data-testid="employee-bank">
+        {lean || id ? null : <fieldset className="rounded-md border border-background-200 p-3" data-testid="employee-bank">
           <legend className="px-1 text-label font-semibold text-foreground-900">Bank details (for pay) <span className="font-normal text-foreground-500">optional</span></legend>
-          {id ? <p className="text-sm text-foreground-700" data-testid="employee-bank-elsewhere">Saved bank details are shown masked on the employee's page. Change them there with “Edit payroll”, under Pay and bank.</p> : (
-            <BankDetailsFields value={bank} problems={bankIssues} disabled={busy}
-              onChange={(next) => { setBank(next); if (touched) setBankIssues(bankProblems(next)); }} />
-          )}
+          <BankDetailsFields value={bank} problems={bankIssues} disabled={busy}
+            onChange={(next) => { setBank(next); if (touched) setBankIssues(bankProblems(next)); }} />
           <p className="mt-2 text-xs text-foreground-500">Only Admins can see these. Their other documents come from the onboarding link or your uploads.</p>
         </fieldset>}
         </>}

@@ -108,6 +108,8 @@ export default function StudioPage() {
   const [defaultWizard, setDefaultWizard] = useState(false);
   const [flowNotice, setFlowNotice] = useState("");
   const [partWizard, setPartWizard] = useState<StudioKind[] | null>(null);
+  const [formCreate, setFormCreate] = useState<"blank" | "import" | null>(null);
+  const [formCreateError, setFormCreateError] = useState("");
   const [formName, setFormName] = useState("");
   const [makingForm, setMakingForm] = useState(false);
   const [policyName, setPolicyName] = useState("");
@@ -277,7 +279,7 @@ export default function StudioPage() {
               <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" /><button type="button" className="text-primary-700 hover:underline" onClick={() => openAt(u.item, u.version)}>{u.name}</button>
               <span className="text-xs text-foreground-500">{KIND_LABEL[u.kind].one} · <span className="font-mono">{u.number}</span>{u.uses ? ` · uses ${u.uses}` : ""}</span></li>)}</ul>
             : <span className="text-foreground-500">Nothing uses {i.name}.</span>}</td></tr> : null}</Fragment>; })}</tbody></table></div>
-      : <p className="text-sm text-foreground-500">{q ? "Nothing matches the search." : `No ${section.label.toLowerCase()} yet: use New to make the first one.`}</p>;
+      : <p className="text-sm text-foreground-500">{q ? "Nothing matches the search." : `No ${section.label.toLowerCase()} yet: use ${section.id === "forms" ? "Create form" : "New"} to make the first one.`}</p>;
   };
 
   const body = () => {
@@ -286,14 +288,11 @@ export default function StudioPage() {
       <h2 className="flex-1 font-heading text-base font-bold text-foreground-950">{section.label}</h2>
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} />
       {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-      <NewMenu kinds={section.kinds} onWizard={() => (section.kinds!.every((k) => !k.endsWith("_template") && k !== "brand_kit") ? setPartWizard(section.kinds!.includes("letterhead") ? ["letterhead"] : section.kinds!) : section.kinds!.includes("brand_kit") ? setKitWizard(true) : section.kinds!.length === 1 && ["document_template", "form_template", "email_template"].includes(section.kinds![0]) ? (setCertWizard(section.only === "certificates"), setWizard(section.kinds![0] as "document_template")) : setCreating(true))} onUpload={(k) => setUploading(k)} />
+      <NewMenu kinds={section.kinds} label={section.id === "forms" ? "Create form" : "New"}
+        onBlankForm={section.id === "forms" ? () => { setFormName(""); setFormCreateError(""); setFormCreate("blank"); } : undefined}
+        onImportForm={section.id === "forms" ? () => { setFormName(""); setFormCreateError(""); setFormCreate("import"); } : undefined}
+        onWizard={() => (section.kinds!.every((k) => !k.endsWith("_template") && k !== "brand_kit") ? setPartWizard(section.kinds!.includes("letterhead") ? ["letterhead"] : section.kinds!) : section.kinds!.includes("brand_kit") ? setKitWizard(true) : section.kinds!.length === 1 && ["document_template", "form_template", "email_template"].includes(section.kinds![0]) ? (setCertWizard(section.only === "certificates"), setWizard(section.kinds![0] as "document_template")) : setCreating(true))} onUpload={(k) => setUploading(k)} />
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
-      {section.id === "forms" ? <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const name = formName.trim(); if (name.length < 2 || makingForm) return; setMakingForm(true); setError("");
-        void studio<{ item: string }>("create", { kind: "form_template", name, description: "A form people fill in from their workspace.", content: { title: name, form: { removed: [], changed: {}, added: [] }, form_kind: "custom_form", blocks: [], variables: [] } })
-          .then(async (r) => { setFormName(""); await load(); setEditFirst(r.item); set("open", r.item); }, (er: unknown) => setError(er instanceof Error ? er.message : "The form could not be made.")).finally(() => setMakingForm(false)); }}>
-        {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
-        <input className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Name of a new fill-in form" maxLength={120} value={formName} onChange={(e) => setFormName(e.target.value)} aria-label="Name of a new fill-in form" data-testid="fill-in-name" />
-        <Button size="sm" variant="outline" icon="ri-survey-line" disabled={makingForm || formName.trim().length < 2} title={formName.trim().length < 2 ? "Give it a name first" : "A form with your own questions, for students, staff or agents to fill in"} onClick={(e) => (e.currentTarget.closest("form") as HTMLFormElement | null)?.requestSubmit()} data-testid="fill-in-new">New fill-in form</Button></form> : null}
       {section.id === "documents" ? <Button size="sm" variant="outline" icon="ri-file-upload-line" title="Bring a Word or PDF file in as a draft document" onClick={() => setImporting(true)} data-testid="studio-import-file">Import a file</Button> : null}
 </div>
       <div className="mb-3"><HowTo testId="studio-list-help" items={[
@@ -307,7 +306,7 @@ export default function StudioPage() {
         { name: "Default", does: "The one Document Studio fills in by itself for its kind (one-click letterhead, new templates, Logi). Open a published one and press Make default. The website logo and documents already made stay as they are." },
         { name: "Tap a row", does: "Opens it: press Edit, change it, then Save and publish; the Versions tab lists every version." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-        { name: "New", does: "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds, section.only)}</Card>;
+        { name: section.id === "forms" ? "Create form" : "New", does: section.id === "forms" ? "Create an interactive form or import questions from a PDF or Word file. Open an existing form to edit its next version." : "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds, section.only)}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (section.id === "approvals") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Pending approvals</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
@@ -427,6 +426,24 @@ export default function StudioPage() {
     <StudioSharedContext.Provider value={{ defaults, department: "", docType: "" }}>
     <div className="min-w-0">{body()}</div>
     {open && data ? <StudioItemDrawer key={open.id} item={open} startEditing={editFirst === open.id} items={items} versions={versions} people={people} me={me} onClose={() => { setEditFirst(""); set("open", null); }} onChanged={load} onOpen={openAt} versionId={params.get("v")} onVersion={(v) => openAt(open.id, v)} onNotice={setFlowNotice} /> : null}
+    {formCreate && data ? <Modal open title={formCreate === "import" ? "Import an existing form" : "Create interactive form"} width="max-w-lg" onClose={() => { if (!makingForm) setFormCreate(null); }}>
+      <form className="space-y-4 py-2" data-testid="fill-in-create-drawer" onSubmit={(e) => {
+        // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only.
+        e.preventDefault(); const name = formName.trim(); if (name.length < 2 || makingForm) return;
+        setMakingForm(true); setFormCreateError("");
+        void studio<{ item: string }>("create", { kind: "form_template", name, description: "A form people fill in from their workspace.", content: { title: name, form: { removed: [], changed: {}, added: [] }, form_kind: "custom_form", blocks: [], variables: [] } })
+          .then(async (r) => { setFormCreate(null); setFormName(""); await load(); setEditFirst(r.item); openAt(r.item); }, (er: unknown) => setFormCreateError(er instanceof Error ? er.message : "The form could not be made.")).finally(() => setMakingForm(false));
+      }}>
+        {formCreateError ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{formCreateError}</p> : null}
+        <label className="block text-sm font-medium text-foreground-800">Form name
+          {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only. */}
+          <input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" placeholder="e.g. Student leave application" maxLength={120} value={formName} disabled={makingForm} onChange={(e) => setFormName(e.target.value)} data-testid="fill-in-name" />
+        </label>
+        <p className="text-sm text-foreground-600">{formCreate === "import" ? "Next, upload a PDF or Word file in the Form Builder. Check the extracted questions before publishing." : "Next, add your questions in the Form Builder. Choose who can fill it in when you publish."}</p>
+        {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only. */}
+        <button type="submit" className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50" disabled={makingForm || formName.trim().length < 2} title={formName.trim().length < 2 ? "Give it a name first" : undefined} data-testid="fill-in-new">{makingForm ? "Creating…" : "Open Form Builder"}</button>
+      </form>
+    </Modal> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
     {uploading && data ? <UploadNew kinds={uploading} items={items} versions={versions} onClose={() => setUploading(null)} onOpen={(id) => set("open", id)} onMade={async (id) => { setUploading(null); await load(); set("open", id); }} /> : null}
     {/* // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step. */}

@@ -5240,12 +5240,18 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   });
   // 1. a new form, with no workflow
   await page.goto("/admin/studio?s=forms");
+  await page.getByTestId("studio-new").click();
+  await expect(page.getByTestId("studio-new")).toHaveText(/Create form/);
+  await page.getByTestId("studio-new-blank-form").click();
+  await expect(page.getByTestId("fill-in-create-drawer")).toBeVisible();
+  await expect(page.getByTestId("fill-in-new")).toBeDisabled();
   await page.getByTestId("fill-in-name").fill(name);
   await page.getByTestId("fill-in-new").click();
   const drawer = page.getByTestId("studio-item");
   await expect(drawer).toBeVisible({ timeout: 40_000 });
   const item = sql(`select id from public.studio_items where name = '${name}'`);
   await expect(drawer.getByTestId("fill-in-intro")).toBeVisible();
+  await expect(drawer.getByTestId("studio-tab-questions")).toHaveText("Form Builder");
   await expect(drawer.getByTestId("studio-tab-content"), "it has no pages to design").toHaveCount(0);
   // a new form opens for editing by itself
   await expect(drawer.getByTestId("fill-in-file")).toBeVisible({ timeout: 30_000 });

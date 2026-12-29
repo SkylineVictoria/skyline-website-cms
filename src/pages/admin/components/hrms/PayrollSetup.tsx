@@ -15,13 +15,13 @@ import { useDataChanged } from "@/lib/liveData";
 import { showName } from "@/lib/personName";
 import { PayrollDrawer } from "./PayrollCard";
 import PayrollCsv from "./PayrollCsv";
-import { XERO_GROUPS, XERO_STATUS, likelyLeave, statusNote, xeroConnected } from "./xeroText";
+import { XERO_GROUPS, XERO_STATUS, likelyLeave, needsReconnect, statusNote, xeroConnected } from "./xeroText";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const PICK = "w-full rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm";
 
-export default function PayrollSetup({ periodId, onClose }: { periodId: string; onClose: () => void }) {
-  const [s, setS] = useState<XeroLinkState | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState("");
+export default function PayrollSetup({ periodId, xeroError = "", onClose }: { periodId: string; /** Why the page could not read Xero just now. */ xeroError?: string; onClose: () => void }) {
+  const [s, setS] = useState<XeroLinkState | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [readOk, setReadOk] = useState(false), [busy, setBusy] = useState("");
   const [group, setGroup] = useState(""), [open, setOpen] = useState(""), [switchTo, setSwitchTo] = useState(""), [other, setOther] = useState<{ person: XeroPerson; id: string; text: string } | null>(null);
   const load = useCallback(async () => { try { setS(await xeroLinkState()); } catch (e) { setError(messageOf(e)); } }, []);
   useEffect(() => { void load(); }, [load]);
@@ -29,7 +29,7 @@ export default function PayrollSetup({ periodId, onClose }: { periodId: string; 
 
   const act = async (key: string, fn: () => Promise<void>) => { setBusy(key); setError(""); setNotice(""); try { await fn(); } catch (e) { setError(messageOf(e)); await load(); } finally { setBusy(""); } };
   const read = (tenantId?: string) => act("sync", async () => {
-    const r = await xeroCall<{ tenantName: string; employees: number; matchedByEmail: number; recovered?: number; waitSeconds?: number }>({ action: "sync", ...(tenantId ? { tenantId } : {}) }), matched = r.matchedByEmail + (r.recovered ?? 0);
+    const r = await xeroCall<{ tenantName: string; employees: number; matchedByEmail: number; recovered?: number; waitSeconds?: number }>({ action: "sync", ...(tenantId ? { tenantId } : {}) }), matched = r.matchedByEmail + (r.recovered ?? 0); setReadOk(true);
     setNotice(`Read ${r.employees} employees from ${r.tenantName}${matched ? `, ${matched} matched` : ""}.${r.waitSeconds ? ` Xero asks us to wait ${r.waitSeconds} seconds before the other details are read. Press Read again after that.` : ""}`);
     await load();
   });
@@ -46,7 +46,7 @@ export default function PayrollSetup({ periodId, onClose }: { periodId: string; 
 
   const body = () => {
     if (!s) return error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="list" rows={6} label="Loading Payroll setup" />;
-    const connected = xeroConnected(s), waiting = !!busy, used = new Set(s.staff.map((x) => x.xeroEmployeeId).filter(Boolean));
+    const lost = needsReconnect(error || (readOk ? "" : xeroError)), connected = xeroConnected(s), waiting = !!busy, used = new Set(s.staff.map((x) => x.xeroEmployeeId).filter(Boolean));
     const canSettings = !s.access || s.access.includes("payroll.settings"), canAll = canSettings && (!s.access || ["payroll.payruns", "payroll.payslip.read"].every((x) => s.access!.includes(x)));
     const groups = XERO_GROUPS.map((g) => ({ ...g, count: s.staff.filter((p) => g.of.includes(p.status)).length })), shown = group ? s.staff.filter((p) => XERO_GROUPS.find((g) => g.key === group)?.of.includes(p.status)) : [...s.staff].sort((a, b) => at(a) - at(b));
     /** The one next step of a person. */
@@ -61,17 +61,19 @@ export default function PayrollSetup({ periodId, onClose }: { periodId: string; 
     };
     return <div className="space-y-7" data-testid="xero-link">
       <section><div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-56"><h3 className={HEAD}>Xero connection <Badge tone={connected ? "success" : "primary"}>{connected ? "Connected" : s.connection?.status === "error" ? "Sign in again" : "Not connected"}</Badge></h3>
+        <div className="min-w-0 flex-1 basis-56"><h3 className={HEAD}>Xero connection <Badge tone={connected && !lost ? "success" : "primary"}>{lost ? "Reconnect needed" : connected ? "Connected" : s.connection?.status === "error" ? "Sign in again" : "Not connected"}</Badge></h3>
           <p className="mt-0.5 text-sm text-foreground-600">{s.tenantName ? <><b data-testid="xero-organisation">{s.tenantName}</b> · read {fmtDateTime(s.syncedAt)}</> : connected ? "Not read yet." : "Connect Xero to match your staff and send their hours."}</p></div>
         <div className="flex flex-wrap items-center gap-3"><Link to="/admin/integrations/settings" className={`${LINK} text-sm`}>{connected ? "Manage connection" : "Connect Xero"}</Link>
           <Button size="sm" variant="outline" icon="ri-loop-left-line" disabled={waiting || !connected} onClick={() => void read()} data-testid="xero-read">{busy === "sync" ? "Reading…" : "Read again"}</Button></div></div>
-        {error ? <p role="alert" className={`mt-3 ${ALERT}`} data-testid="xero-link-error">{error}</p> : null}
+        {lost ? <div role="alert" className={`mt-3 ${ALERT} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-lost"><p className="min-w-0 flex-1 basis-64"><b>Reconnect Xero.</b> Skyline has no access to an organisation in Xero now. This happens when the Demo Company was reset or the access was taken away in Xero.</p>
+          <Button size="sm" disabled={waiting} onClick={() => void signIn()} data-testid="xero-lost-button">{busy === "signin" ? "Opening Xero…" : "Reconnect Xero"}</Button></div>
+          : error ? <p role="alert" className={`mt-3 ${ALERT}`} data-testid="xero-link-error">{error}</p> : null}
         <Saved text={notice} onDone={() => setNotice("")} testId="xero-link-notice" />
         {s.isDemo ? <p className={`mt-3 ${NOTICE}`}><b>Demo Company: do not send real staff details.</b></p> : null}
         {/* // rule-policy: technical xero-sign-in-read 2026-12-28 owner (XERO-SIGN-IN-READ): screen only; the access is read from the Xero sign-in on the server; no configurable value. */}
-        {connected && s.canAdd === false ? <div className={`mt-3 ${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-sign-in"><p className="min-w-0 flex-1 basis-64">Sign in to Xero again to allow adding employees. Everything else keeps working.</p>
+        {connected && !lost && s.canAdd === false ? <div className={`mt-3 ${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-sign-in"><p className="min-w-0 flex-1 basis-64">Sign in to Xero again to allow adding employees. Everything else keeps working.</p>
           <Button size="sm" disabled={waiting} onClick={() => void signIn()} data-testid="xero-sign-in-button">{busy === "signin" ? "Opening Xero…" : "Sign in to Xero"}</Button></div> : null}
-        {!canAll && s.canAdd !== false ? <div className={`mt-3 ${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-reconnect"><p className="min-w-0 flex-1 basis-64"><b>Reconnect Xero once to use this:</b> {canSettings ? "" : "adding a super fund that is not in Xero yet, creating a payroll calendar, and "}preparing and checking the pay run. Matches and settings stay, and everything else keeps working.</p>
+        {!lost && !canAll && s.canAdd !== false ? <div className={`mt-3 ${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-reconnect"><p className="min-w-0 flex-1 basis-64"><b>Reconnect Xero once to use this:</b> {canSettings ? "" : "adding a super fund that is not in Xero yet, creating a payroll calendar, and "}preparing and checking the pay run. Matches and settings stay, and everything else keeps working.</p>
           <Button size="sm" disabled={waiting} onClick={() => void signIn()} data-testid="xero-reconnect-button">{busy === "signin" ? "Opening Xero…" : "Reconnect Xero"}</Button></div> : null}
         {s.organisations.length > 1 ? <div className="mt-3 max-w-sm"><Field label="Organisation"><Select value={s.tenantId ?? ""} disabled={waiting} onChange={(e) => e.target.value && e.target.value !== s.tenantId && setSwitchTo(e.target.value)} data-testid="xero-tenant">{s.organisations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field></div> : null}
       </section>
@@ -97,12 +99,12 @@ export default function PayrollSetup({ periodId, onClose }: { periodId: string; 
               <Select aria-label={`Payroll calendar of ${q.name}`} value={q.calendarId ?? ""} disabled={waiting} onChange={(e) => void act("schedule", async () => setS(await xeroSettingsSave({ scheduleId: q.id, scheduleCalendarId: e.target.value || null })))} data-testid={`setup-calendar-${q.id}`}><option value="">Choose…</option>{s.calendars.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.type.toLowerCase()})</option>)}</Select></li>; })}
             {!s.schedules.length ? <li className="py-3 text-sm text-foreground-600">No pay schedule yet. Add one in HR settings.</li> : null}</ul></section>
 
-        <section data-testid="leave-xero-match"><h3 className={HEAD}>Leave types</h3><p className="mt-0.5 text-sm text-foreground-600">Approved leave goes to Xero under this type. Paid leave without a match stops that person. Skyline keeps the leave balances.</p>
-          <ul className="mt-2 divide-y divide-background-200">{(s.skylineLeaveTypes ?? []).map((t) => { const hint = t.xeroLeaveTypeId ? null : likelyLeave(t.name, s.leaveTypes ?? []), picked = s.leaveTypes?.find((q) => q.id === t.xeroLeaveTypeId), days = /^day/i.test(picked?.units ?? "");
-            return <li key={t.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_16rem] sm:items-start"><div className="min-w-0 text-sm"><b>{t.name}</b>{t.isPaid ? "" : " (unpaid)"}{t.xeroLeaveTypeId ? null : <> <Badge tone={t.isPaid ? "primary" : "muted"}>Not matched</Badge></>}
+        <section data-testid="leave-xero-match"><h3 className={HEAD}>Leave types</h3><p className="mt-0.5 text-sm text-foreground-600">Approved leave goes to Xero under this type. Paid leave needs a paid type; without one it stops that person. Skyline keeps the leave balances.</p>
+          <ul className="mt-2 divide-y divide-background-200">{(s.skylineLeaveTypes ?? []).map((t) => { const theirs = (s.leaveTypes ?? []).filter((q) => q.isPaid === t.isPaid), hint = t.xeroLeaveTypeId ? null : likelyLeave(t.name, theirs), picked = s.leaveTypes?.find((q) => q.id === t.xeroLeaveTypeId), days = /^day/i.test(picked?.units ?? "");
+            return <li key={t.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_16rem] sm:items-start"><div className="min-w-0 text-sm"><b>{t.name}</b>{t.isPaid ? "" : " (unpaid)"}{t.xeroLeaveTypeId ? null : <> <Badge tone={t.isPaid ? "primary" : "muted"}>{t.isPaid && !hint ? "Needs a paid leave type in Xero" : "Not matched"}</Badge></>}
               {hint ? <span className="mt-1 flex flex-wrap items-center gap-2">Is it {hint.name}?<Button size="sm" disabled={waiting} onClick={() => void act("leave", async () => setS(await xeroLeaveMap(t.id, hint.id)))} data-testid={`leave-xero-confirm-${t.code}`}>Confirm</Button></span> : null}
               {days ? <span className="block text-foreground-900">Counted in days in Xero. Skyline sends hours: change it to hours in Xero.</span> : null}</div>
-              <Select aria-label={`Xero leave type for ${t.name}`} value={t.xeroLeaveTypeId ?? ""} disabled={waiting} onChange={(e) => void act("leave", async () => setS(await xeroLeaveMap(t.id, e.target.value || null)))} data-testid={`leave-xero-${t.code}`}><option value="">Not matched</option>{(s.leaveTypes ?? []).map((q) => <option key={q.id} value={q.id}>{q.name}{q.isPaid ? "" : " (unpaid)"}</option>)}</Select></li>; })}</ul></section>
+              <Select aria-label={`Xero leave type for ${t.name}`} value={t.xeroLeaveTypeId ?? ""} disabled={waiting} onChange={(e) => void act("leave", async () => setS(await xeroLeaveMap(t.id, e.target.value || null)))} data-testid={`leave-xero-${t.code}`}><option value="">Not matched</option>{theirs.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Select></li>; })}</ul></section>
 
         <section className="max-w-sm"><Field label="Default super fund (optional)" hint="Used only when it is chosen on a person's payroll form."><Select value={s.defaultSuperFundId ?? ""} disabled={waiting} onChange={(e) => void setting("defaultSuperFundId", e.target.value)} data-testid="xero-super-fund">
           <option value="">None</option>{(s.superFunds ?? []).filter((q) => q.type !== "SMSF").map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Select></Field></section>

@@ -18,7 +18,7 @@ import { StateChip } from "./TimesheetDrawer";
 import { payrollPath } from "@/pages/admin/lib/staffRoutes";
 import { FixTogether } from "./FixHours";
 import { approveTimesheets, periodTimesheets, setPeriodStatus, type BulkResult, type MyTeam, type PeriodTimesheets, type TimesheetRow } from "@/lib/hrmsApi";
-import { hoursState, scheduleLabel, sharedDays, waveStep, whyLook, type HoursState } from "@/lib/approveHours";
+import { hoursState, ordinaryPaid, scheduleLabel, sharedDays, waveStep, whyLook, type HoursState } from "@/lib/approveHours";
 import { useDataChanged } from "@/lib/liveData";
 import { fmtDate, fmtRange, hoursLabel, isoToday, minutesToHm, money } from "@/lib/hrTime";
 import { showName } from "@/lib/personName";
@@ -27,7 +27,7 @@ import { institutionTimeZone } from "@/lib/timeZone";
 const MORE: { key: string; label: string; value: (r: TimesheetRow) => number | null; text: (r: TimesheetRow) => string }[] = [
   { key: "worked", label: "Worked", value: (r) => Number(r.workedHours), text: (r) => hoursLabel(r.workedHours) }, { key: "breaks", label: "Breaks", value: (r) => r.breakMinutes, text: (r) => minutesToHm(r.breakMinutes) },
   { key: "leave", label: "Leave", value: (r) => Number(r.paidLeaveHours), text: (r) => hoursLabel(r.paidLeaveHours) }, { key: "holidays", label: "Holidays", value: (r) => Number(r.holidayHours), text: (r) => hoursLabel(r.holidayHours) },
-  { key: "ordinary", label: "Ordinary", value: (r) => Number(r.ordinaryHours), text: (r) => hoursLabel(r.ordinaryHours) }, { key: "overtime", label: "Overtime", value: (r) => Number(r.overtimeHours), text: (r) => hoursLabel(r.overtimeHours) },
+  { key: "ordinary", label: "Ordinary", value: ordinaryPaid, text: (r) => hoursLabel(ordinaryPaid(r)) }, { key: "overtime", label: "Overtime", value: (r) => Number(r.overtimeHours), text: (r) => hoursLabel(r.overtimeHours) },
   { key: "gross", label: "Estimate before tax", value: (r) => r.estimatedGross, text: (r) => (r.estimatedGross === null ? "–" : money(r.estimatedGross)) },
 ];
 // with extra columns on, every column has its own width (rem; the classes and WIDE say the same), so none is squeezed under its neighbour

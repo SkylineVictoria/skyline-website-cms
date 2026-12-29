@@ -33,6 +33,20 @@ export function statusNote(p: XeroPerson): string {
   }
 }
 
+/** What the form still misses, by name. The database answers for what is saved; what was typed since then does not count as missing, and a blank tax file number does. */
+export function stillMissing(fields: { field: string; label: string }[], form: { bank: Partial<Record<string, string>>; number: "" | "blank" | "given" }): string[] {
+  const left = fields.filter((m) => (m.field === "tfn" ? form.number === "" : !["accountName", "bsb", "accountNumber"].includes(m.field) || !form.bank[m.field]?.trim() || m.label.startsWith("Shorter")));
+  return [...left.map((m) => m.label), ...(form.number === "blank" ? ["Tax file number"] : [])];
+}
+/** The parts of super that are still blank on the form. */
+export function superMissing(s: NonNullable<PayrollInput["super"]>, accountSaved: boolean): string[] {
+  const own = s.choice === "own" && !s.fundId && !s.fundName, smsf = s.choice === "smsf", need = (on: boolean, label: string) => (on ? [label] : []);
+  return !s.choice ? ["where their super goes"] : [...need(own, "super fund"), ...need(smsf && !s.fundName.trim(), "name of the fund"), ...need(smsf && !s.fundAbn.trim(), "ABN of the fund"), ...need(smsf && !accountSaved && !(s.bsb.trim() && s.accountNumber.trim()), "bank account of the fund"),
+    ...need(smsf && !s.accountName.trim(), "account name of the fund"), ...need(smsf && !s.serviceAddress.trim(), "electronic service address"), ...need(!s.member.trim(), "super member number")];
+}
+/** Xero no longer lets us in, or knows no organisation for this sign-in (for example after the Demo Company was reset). */
+export const needsReconnect = (error: string) => /No Xero organisation is connected|needs to be reconnected/i.test(error);
+
 /** Said before pay is changed in Xero. */
 export const PAY_WARNING = "Xero uses this rate for pay runs from now on. A pay run already started may keep the old rate.";
 /** "phone, home address in Australia": what is still needed, inside a sentence. */

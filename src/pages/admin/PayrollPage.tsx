@@ -7,12 +7,12 @@ import { ALERT, Badge, LINK, NOTICE, PageHeader, Saved, Toolbar } from "@/compon
 import LoadingState from "@/components/ui/LoadingState";
 import { AdminError, AdminLoading, Button, Card, EmptyState, Select } from "@/pages/admin/components/ui";
 import { PayrollDrawer } from "@/pages/admin/components/hrms/PayrollCard";
-import PayRunCheck from "@/pages/admin/components/hrms/PayRunCheck";
+import PayRunCheck, { type PayRunState } from "@/pages/admin/components/hrms/PayRunCheck";
 import PayrollSend from "@/pages/admin/components/hrms/PayrollSend";
 import PayrollSetup from "@/pages/admin/components/hrms/PayrollSetup";
 import PersonPay from "@/pages/admin/components/hrms/PersonPay";
 import { PersonHoursById } from "@/pages/admin/components/hrms/PersonHours";
-import { HOURS_ORDER, HOURS_STATE, xeroConnected, xeroSignedInSince } from "@/pages/admin/components/hrms/xeroText";
+import { HOURS_ORDER, HOURS_STATE, needsReconnect, xeroConnected, xeroSignedInSince } from "@/pages/admin/components/hrms/xeroText";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import { scheduleLabel } from "@/lib/approveHours";
 import { myTeam, xeroCall, xeroChangeSeen, xeroHours, xeroLinkState, type MyTeam, type XeroHours, type XeroHoursPerson, type XeroLinkState } from "@/lib/hrmsApi";
@@ -40,7 +40,7 @@ export default function PayrollPage() {
   const [params, setParams] = useSearchParams(), today = isoToday();
   const put = useCallback((changes: Record<string, string | null>) => setParams((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(changes)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true }), [setParams]);
   const [team, setTeam] = useState<MyTeam | null>(null), [s, setS] = useState<XeroLinkState | null>(null), [h, setH] = useState<XeroHours | null>(null);
-  const [error, setError] = useState(""), [notice, setNotice] = useState(""), [xeroError, setXeroError] = useState(""), [reading, setReading] = useState(false);
+  const [error, setError] = useState(""), [notice, setNotice] = useState(""), [xeroError, setXeroError] = useState(""), [reading, setReading] = useState(false), [pay, setPay] = useState<PayRunState>("");
   const [setup, setSetup] = useState(false), [payroll, setPayroll] = useState(""), [sending, setSending] = useState<string[] | null>(null);
   const periods = useMemo(() => (team?.schedules ?? []).flatMap((x) => x.periods.map((p) => ({ ...p, name: `${fmtRange(p.startDate, p.endDate)}${team!.schedules.length > 1 ? ` · ${scheduleLabel(x)}` : ""}` }))).sort((a, b) => (a.startDate < b.startDate ? 1 : a.startDate > b.startDate ? -1 : a.name.localeCompare(b.name))), [team]);
   const asked = params.get("period"), periodId = useMemo(() => {
@@ -77,7 +77,7 @@ export default function PayrollPage() {
   // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
   if (!team || !s) return <AdminLoading label="Loading payroll" variant="table" />;
   const header = <PageHeader title="Payroll" actions={<Button variant="outline" icon="ri-settings-3-line" onClick={() => setSetup(true)} data-testid="payroll-setup-open">Payroll setup</Button>} />;
-  const setupDrawer = setup ? <PayrollSetup periodId={periodId} onClose={() => { setSetup(false); void load(); }} /> : null;
+  const setupDrawer = setup ? <PayrollSetup periodId={periodId} xeroError={xeroError} onClose={() => { setSetup(false); void load(); }} /> : null;
   if (!periods.length) return <div>{header}<EmptyState icon="ri-calendar-line" title="No pay schedule yet" description="Add one in HR settings, then the pay periods show here." />{setupDrawer}</div>;
 
   const staff = h?.staff ?? [], rows = [...staff].sort((a, b) => HOURS_ORDER[a.state] - HOURS_ORDER[b.state] || showName(a.name).localeCompare(showName(b.name)));
@@ -99,9 +99,10 @@ export default function PayrollPage() {
 
     <div className="mb-4 space-y-2 empty:hidden">
       {!connected ? <p className={`${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="payroll-not-connected"><span className="min-w-0 flex-1 basis-64"><b>Xero is not connected.</b> The hours can be checked here. Connect Xero in Payroll setup to send them.</span></p> : null}
-      {xeroError && connected ? <p role="alert" className={`${NOTICE} break-words`} data-testid="payroll-xero-error"><b>Xero could not be read.</b> {xeroError} Everything below is from the last reading, and Xero is read again before anything is sent.</p> : null}
+      {xeroError && connected ? <div role="alert" className={`${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="payroll-xero-error"><p className="min-w-0 flex-1 basis-64 break-words"><b>Xero could not be read.</b> {xeroError} Everything below is from the last reading, and Xero is read again before anything is sent.</p>
+        {needsReconnect(xeroError) ? <Button size="sm" onClick={() => setSetup(true)} data-testid="payroll-reconnect">Open Payroll setup</Button> : null}</div> : null}
       {s.isDemo ? <p className={NOTICE} data-testid="xero-demo-notice"><b>Demo Company: do not send real staff details.</b></p> : null}
-      {s.orgChange ? <div role="status" className={`${ALERT} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-org-change"><p className="min-w-0 flex-1 basis-64"><b>Xero is now connected to {s.orgChange.to}</b> (it was {s.orgChange.from}). The staff matches, pay items, payroll calendars and leave type matches of the old organisation were cleared. What was sent before is kept. Check Payroll setup again.</p>
+      {s.orgChange ? <div role="status" className={`${ALERT} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-org-change"><p className="min-w-0 flex-1 basis-64"><b>{s.orgChange.to === s.orgChange.from ? `${s.orgChange.to} is a new organisation in Xero` : `Xero is now connected to ${s.orgChange.to}`}</b> ({s.orgChange.to === s.orgChange.from ? "it was reset" : `it was ${s.orgChange.from}`}). The staff matches, pay items, payroll calendars and leave type matches of the old organisation were cleared. What was sent before is kept. Check Payroll setup again.</p>
         <Button size="sm" variant="outline" onClick={() => void xeroChangeSeen().then(setS, (e: unknown) => setError(messageOf(e)))} data-testid="xero-org-seen">OK</Button></div> : null}
       {h?.remove.length ? <div className={NOTICE} data-testid="payroll-remove"><p className="font-semibold">Delete this leave in Xero (Payroll › Leave). It was cancelled in Skyline after it was sent:</p><ul className="mt-1 list-disc pl-5">{h.remove.map((r) => <li key={r.requestId}>{showName(r.name)}: {r.type}, {fmtRange(r.from, r.to)}, {hoursLabel(r.hours)}</li>)}</ul></div> : null}
       {h?.leavers.length ? <p className={NOTICE} data-testid="payroll-leavers"><b>No longer active in Skyline, still active in Xero:</b> {h.leavers.map((q) => showName(q.name)).join(", ")}. Payroll does the final pay and the leave payout in Xero, and ends the employment there.</p> : null}
@@ -129,12 +130,12 @@ export default function PayrollPage() {
       </Step>
 
       <Step n={3} title="Check the pay" testId="step-check" why={checking ? "" : csv ? "This period was exported as a CSV." : "Opens when everybody is in Xero."} state={posted ? <Badge tone="success">Done</Badge> : null}>
-        {checking && connected ? <PayRunCheck key={periodId} hours={h} onHours={setH} onSetup={() => setSetup(true)} /> : checking ? <p className="text-sm text-foreground-700">Connect Xero in Payroll setup to see the pay.</p> : null}
+        {checking && connected ? <PayRunCheck key={periodId} hours={h} onHours={setH} onSetup={() => setSetup(true)} onState={setPay} /> : checking ? <p className="text-sm text-foreground-700">Connect Xero in Payroll setup to see the pay.</p> : null}
       </Step>
-      <Step n={4} title="Finish in Xero" testId="step-finish" why={posted || made || checking ? "" : csv ? "This period was exported as a CSV." : "Opens when everybody is in Xero."} state={posted ? <Badge tone="success">Pay run posted</Badge> : null}
+      <Step n={4} title="Finish in Xero" testId="step-finish" why={posted ? "" : made && pay === "reading" ? "Looking at the pay run in Xero." : checking && pay === "empty" ? "Not ready to post: the pay run in Xero is empty. See step 3." : made || checking ? "" : csv ? "This period was exported as a CSV." : "Opens when everybody is in Xero."} state={posted ? <Badge tone="success">Pay run posted</Badge> : pay === "ready" ? <Badge tone="success">Ready to post</Badge> : null}
         action={checking && !posted ? <a href="https://go.xero.com/" target="_blank" rel="noreferrer" className={made ? OPEN_XERO : `${LINK} text-sm`} data-testid="open-xero">Open Xero</a> : null}>
         {posted ? <p className="text-sm text-foreground-800" data-testid="payroll-posted"><b>Pay run posted</b>{postedOn ? ` on ${postedOn}` : ""}{posted.payDate ? `, pay date ${fmtDate(posted.payDate)}` : ""}. This period cannot be unlocked or sent again. If it is not done yet: report it to the ATO and pay everybody in Xero.</p>
-          : checking ? <><ol className="list-decimal space-y-1 pl-5 text-sm text-foreground-800"><li>Check the pay run.</li><li>Post it.</li><li>Report it to the ATO (Single Touch Payroll).</li><li>Pay everybody.</li></ol><p className="text-sm text-foreground-600">Skyline never posts a pay run. When it is posted in Xero, it shows here.</p></> : null}
+          : checking && !(made && ["reading", "empty"].includes(pay)) ? <><ol className="list-decimal space-y-1 pl-5 text-sm text-foreground-800"><li>Check the pay run.</li><li>Post it.</li><li>Report it to the ATO (Single Touch Payroll).</li><li>Pay everybody.</li></ol><p className="text-sm text-foreground-600">Skyline never posts a pay run. When it is posted in Xero, it shows here.</p></> : null}
       </Step>
     </>}
 

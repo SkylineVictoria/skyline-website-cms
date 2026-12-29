@@ -7,7 +7,7 @@ import { ALERT, Badge, HEAD, HoursBar, LINK } from "@/components/hr/HrUi";
 import LoadingState from "@/components/ui/LoadingState";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { AdminError, Button } from "@/pages/admin/components/ui";
-import { STATE_LABEL, dayProblem, emptyFix, fixKinds, fixMissing, hoursDays, hoursState, toFix, whyLook, type FixDraft, type FixKind } from "@/lib/approveHours";
+import { STATE_LABEL, dayProblem, emptyFix, fixKinds, fixMissing, hoursDays, hoursState, ordinaryPaid, toFix, whyLook, type FixDraft, type FixKind } from "@/lib/approveHours";
 import { decideTimesheet, fixTimesheets, leaveBalances, timesheetHistory, type EmployeePunches, type HoursFix, type HoursLogEntry, type LeaveBalance, type PayPeriod, type PunchKind, type TimesheetRow } from "@/lib/hrmsApi";
 import { PUNCH_LABEL, fmtDate, fmtDateTime, fmtRange, fmtTime, hoursLabel, minutesToHm, money, tzAbbrev } from "@/lib/hrTime";
 import { reasonMissing } from "@/lib/reason";
@@ -96,7 +96,8 @@ export default function TimesheetDrawer({ row, period, timezone, punches, punche
         <Figure label="Worked" value={hoursLabel(row.workedHours)} testId="figure-worked" /><Figure label="Breaks" value={minutesToHm(row.breakMinutes)} />
         <Figure label="Leave" value={hoursLabel(row.paidLeaveHours)} hint={Number(row.unpaidLeaveHours) ? `+${hoursLabel(row.unpaidLeaveHours)} unpaid` : undefined} testId="figure-leave" />
         <Figure label="Public holidays" value={hoursLabel(row.holidayHours)} hint={Number(row.unpaidHolidayHours) ? `+${hoursLabel(row.unpaidHolidayHours)} unpaid` : undefined} testId="figure-holidays" />
-        <Figure label="Ordinary hours" value={hoursLabel(row.ordinaryHours)} /><Figure label="Overtime" value={hoursLabel(row.overtimeHours)} testId="figure-overtime" />
+        <Figure label="Ordinary hours" value={hoursLabel(ordinaryPaid(row))} testId="figure-ordinary" /><Figure label="Overtime" value={hoursLabel(row.overtimeHours)} testId="figure-overtime" />
+        <Figure label="Normal hours" value={hoursLabel(row.ordinaryHours)} testId="figure-normal" />
         <Figure label="Estimate before tax" value={row.estimatedGross === null ? "–" : money(row.estimatedGross)} hint={row.hasPaySetup ? undefined : "No pay setup"} />
         {row.managerName ? <Figure label="Reports to" value={showName(row.managerName)} /> : null}
       </dl></section>

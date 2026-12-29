@@ -1,12 +1,15 @@
 // HR-HOURS-DESK / HOURS-BULK-APPROVAL (owner 2026-12-25): what Approve hours says about a timesheet: ready or not and why, in plain words, and what a fix of a day
 // needs. Display only: ready or not, every figure and every change come from the database (hr_period_timesheets, hr_timesheet_fix); nothing here decides one.
 // rule-policy: technical hours-bulk-approval 2026-12-25 owner (HOURS-BULK-APPROVAL): wording and form of the screen; the rules are checked in the database.
-import type { DayProblem, HolidayDay, HoursFix, LeaveDay, PaySchedule, Shift, TimeEvent, TimesheetRow } from "./hrmsApi";
+import type { DayProblem, HolidayDay, HoursFix, LeaveDay, PaySchedule, PeriodSummary, Shift, TimeEvent, TimesheetRow } from "./hrmsApi";
 import { reasonMissing } from "./reason";
 
 /** "Fortnightly" stays "Fortnightly"; "Head office" becomes "Head office (monthly)". */
 export const scheduleLabel = (s: Pick<PaySchedule, "name" | "frequency">): string => (s.name.toLowerCase().includes(s.frequency) ? s.name : `${s.name} (${s.frequency})`);
 const h = (n: number) => `${Number(n).toFixed(2).replace(/\.?0+$/, "")} h`;
+
+/** The ordinary hours that are paid: the hours worked, without the overtime. The same figure goes to Xero (hr.period_day_lines). "ordinaryHours" from the database is the normal hours of the period. */
+export const ordinaryPaid = (r: Pick<PeriodSummary, "workedHours" | "overtimeHours">): number => Math.max(0, Math.round((Number(r.workedHours) - Number(r.overtimeHours)) * 100) / 100);
 
 type StateRow = Pick<TimesheetRow, "state" | "running" | "approval">;
 export type HoursState = "ready" | "look" | "approved" | "running";

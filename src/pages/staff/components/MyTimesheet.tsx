@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Select } from "@/pages/admin/components/ui";
 import { myTimesheet, type MyTimesheet as MyTimesheetData } from "@/lib/hrmsApi";
+import { ordinaryPaid } from "@/lib/approveHours";
 import { FLAG_LABEL, fmtDate, fmtRange, fmtTime, hoursLabel, minutesToHm, tzAbbrev } from "@/lib/hrTime";
 import { institutionTimeZone } from "@/lib/timeZone";
 
@@ -39,7 +40,7 @@ export default function MyTimesheet({ refreshKey = 0 }: { refreshKey?: number } 
           {s ? (
             <>
               <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {[["Worked", hoursLabel(s.workedHours), "my-timesheet-worked"], ["Paid leave", hoursLabel(s.paidLeaveHours), "my-timesheet-leave"], ["Paid holidays", hoursLabel(s.holidayHours), "my-timesheet-holidays"], ["Ordinary", hoursLabel(s.ordinaryHours), ""], ["Overtime", hoursLabel(s.overtimeHours), "my-timesheet-overtime"], ["Breaks", minutesToHm(s.breakMinutes), ""]].map(([k, v, id]) => (
+                {[["Worked", hoursLabel(s.workedHours), "my-timesheet-worked"], ["Paid leave", hoursLabel(s.paidLeaveHours), "my-timesheet-leave"], ["Paid holidays", hoursLabel(s.holidayHours), "my-timesheet-holidays"], ["Ordinary", hoursLabel(ordinaryPaid(s)), "my-timesheet-ordinary"], ["Overtime", hoursLabel(s.overtimeHours), "my-timesheet-overtime"], ["Breaks", minutesToHm(s.breakMinutes), ""]].map(([k, v, id]) => (
                   <div key={k} className="rounded-md bg-background-100 px-3 py-2"><dt className="text-xs text-foreground-600">{k}</dt><dd className="text-base font-semibold text-foreground-950" data-testid={id || undefined}>{v}</dd></div>
                 ))}
               </dl>

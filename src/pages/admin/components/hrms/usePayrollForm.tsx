@@ -16,7 +16,7 @@ import { tfnProblem } from "../../../../../supabase/functions/_shared/validation
 import { DemoTick } from "./DemoTick";
 import { ExtrasFields, SuperFields, type ExtraForm, type SuperForm } from "./PayrollSuperFields";
 import TaxFields from "./TaxFields";
-import { EMPTY_SUPER, JOB_TYPE, PAYROLL_TAX, PAY_WARNING, changeText, detailText, neededText, tfnText, taxFormOf, xeroBlocked, xeroMatched } from "./xeroText";
+import { EMPTY_SUPER, JOB_TYPE, PAYROLL_TAX, PAY_WARNING, changeText, detailText, neededText, stillMissing, superMissing, tfnText, taxFormOf, xeroBlocked, xeroMatched } from "./xeroText";
 
 type Form = Omit<PayrollInput, "bank" | "tax" | "super" | "extras" | "inXero" | "startConfirm"> & { bank: NonNullable<PayrollInput["bank"]>; tax: TaxForm; inXero: boolean; super: SuperForm; extras: ExtraForm[] };
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong."), codeOf = (e: unknown) => (e as { code?: string })?.code ?? "";
@@ -94,6 +94,8 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
   const save = async () => {
     if (!profileId || !form || !d) return;
     const badNumber = typing ? tfnProblem(tfn) : "", moved = !!h?.startDate && form.startDate !== h.startDate;
+    // the number is never kept: a forgotten tick would lose it
+    if (typing && !badNumber && x?.isDemo && wants && !x.person?.demoOk && !ok) { setProblems((old) => ({ ...old, demo: "Tick this box first. Without it nothing goes to Xero, and the tax file number you typed would be lost." })); setTries((n) => n + 1); setAsked(true); return; }
     if (badNumber || (moved && reasonMissing(form.startReason))) { setProblems((old) => ({ ...old, ...(badNumber ? { tfn: badNumber } : {}), ...(moved && reasonMissing(form.startReason) ? { startReason: "Write why the start date changes." } : {}) })); setTries((n) => n + 1); setAsked(true); return; }
     setBusy("Saving"); setError(""); setFailed(""); setAsked(true);
     // what this screen showed as Xero's values: a change there since then stops the update
@@ -143,8 +145,10 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
   const bank = (key: "accountName" | "bsb" | "accountNumber" | "statementText", label: string, props: Record<string, unknown> = {}) => <div><Field label={label} required={need && !h.bank.last3}><TextInput value={form.bank[key]} disabled={off} autoComplete="off" aria-invalid={!!problems[key]} onChange={(e) => { patch({ bank: { ...form.bank, [key]: e.target.value } }); clear("accountName", "bsb", "accountNumber", "statementText"); }} data-testid={`payroll-${key}`} {...props} /></Field>{bad(key)}</div>;
   const part = (heading: string, children: ReactNode, testId: string, note?: ReactNode) => <section className="space-y-3 border-t border-background-200 pt-4 first:border-t-0 first:pt-0" data-testid={testId}><div><h3 className={HEAD}>{heading}</h3>{note ? <p className="text-xs text-foreground-600">{note}</p> : null}</div>{children}</section>;
   const moved = !!h.startDate && form.startDate !== h.startDate, tfnNow = tfnText(h.tax, rows.find((c) => c.field === "tfn")?.there === "In Xero"), taxAsk = (f: keyof TaxForm) => (h.tax.whm ? f === "studyLoan" || f === "tfn" || (f === "jobType" && !h.tax.jobType) : f === "jobType" ? !h.tax.jobType : true);
+  // every detail that is missing is named before Save, also what is only on this form so far
+  const needed = stillMissing(missingNew, { bank: form.bank, number: !typing ? "" : tfnProblem(tfn) ? "blank" : "given" }), noSuper = joining && (matched ? !!p?.ready?.warnings.some((w) => w.field === "super") : true) ? superMissing(form.super, h.super.choice === "smsf" && !!h.super.last3) : [];
   const words = going.map((c) => changeText(c)).concat(typing ? ["tax file number"] : []), payrollOwn = using && matched ? rows.filter((c) => c.state === "payroll" && c.here) : [], elsewhere = missingNew.filter((m) => ["firstName", "lastName", "email"].includes(m.field));
-  const plan = !joining ? "" : !x?.connected ? "Xero is not connected, so this is saved in Skyline only." : why || (matched ? (words.length ? `${words.join(", ").replace(/^./, (c) => c.toUpperCase())}` : "Nothing changes in Xero.") : candidates.length ? "" : missingNew.length ? `Not added yet. Still needed: ${neededText(missingNew.map((m) => m.label))}.` : `${name} is added with everything on this form.`);
+  const plan = !joining ? "" : !x?.connected ? "Xero is not connected, so this is saved in Skyline only." : why || (matched ? (words.length ? `${words.join(", ").replace(/^./, (c) => c.toUpperCase())}` : "Nothing changes in Xero.") : candidates.length ? "" : needed.length ? `Not added yet. Still needed: ${neededText(needed)}.` : `${name} is added with everything on this form.`);
   const canFind = !x?.connected ? "Connect Xero to look up a fund." : "", names = Object.fromEntries(h.extras.map((e) => [`${e.kind}:${e.id}`, e.name]));
 
   const body = <div ref={top} className="space-y-5" data-testid="payroll-form">
@@ -187,7 +191,8 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
       {looking ? <p className="text-sm text-foreground-600">Checking…</p> : <p className="text-sm text-foreground-900" data-testid="payroll-changes">{plan}</p>}
       {payrollOwn.length ? <p className="text-xs text-foreground-700">Payroll changes these in Xero: {payrollOwn.map((c) => c.label.toLowerCase()).join(", ")}.</p> : null}
       {matched && missing.length ? <p className="text-sm text-foreground-900" data-testid="payroll-missing">Still needed to be paid: {neededText(missing.map((m) => m.label))}.</p> : null}
-      {x?.isDemo && wants && !x.person?.demoOk ? <><DemoTick checked={ok} onChange={setOk} />{ok ? null : <p className="text-xs text-foreground-700">Without the tick it is saved in Skyline only.</p>}</> : null}</section> : null}
+      {x?.connected && !why && noSuper.length ? <p className="text-sm text-foreground-900" data-testid="payroll-super-missing">Super is not complete: {noSuper.join(", ")}. The law requires super.</p> : null}
+      {x?.isDemo && wants && !x.person?.demoOk ? <><DemoTick checked={ok} onChange={(on) => { setOk(on); clear("demo"); }} />{bad("demo")}{ok || problems.demo ? null : <p className="text-xs text-foreground-700">Without the tick it is saved in Skyline only.</p>}</> : null}</section> : null}
     {Object.values(problems).some(Boolean) && asked ? <p role="alert" className={ALERT} data-testid="payroll-check">Nothing was saved. Check the fields marked above.</p> : null}
   </div>;
   const footer = <>{joining && matched && !why && words.length && !looking ? <p className="min-w-0 flex-1 self-center break-words text-xs text-foreground-700" data-testid="payroll-footer">In Xero: {plan}</p> : null}<Button variant="outline" disabled={off} onClick={onClose} data-testid="payroll-cancel">{added && !saves ? "Later" : failed ? "Close" : "Cancel"}</Button>

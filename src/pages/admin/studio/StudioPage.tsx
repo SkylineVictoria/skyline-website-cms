@@ -137,6 +137,7 @@ export default function StudioPage() {
   const [certWizard, setCertWizard] = useState(false);
   const [wizard, setWizard] = useState<"document_template" | "form_template" | "email_template" | null>(null);
   const [query, setQuery] = useState("");
+  const [formAudience, setFormAudience] = useState("");
 
   const load = useCallback(async () => {
     try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void studioRel<NeedsReview[]>("reviews").then(setToReview).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
@@ -231,7 +232,7 @@ export default function StudioPage() {
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     const rows = items.filter((i) => kinds.includes(i.kind) && (!only || (only === "certificates") === CERT.test(`${i.name} ${i.doc_type ?? ""}`)) && (!q || `${i.name} ${i.description}`.toLowerCase().includes(q))).sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(a.status === "retired") - Number(b.status === "retired") || a.name.localeCompare(b.name));
     if (rows.length && rows.every((r) => r.kind === "policy" || r.kind.endsWith("_template"))) return <RecordsTable rows={rows} items={items} versions={versions} connections={connections} review={new Set(toReview.map((r) => r.item))} me={me} who={who}
-      onOpen={openAt} onEdit={(id) => { setEditFirst(id); set("open", id); }} onDelete={remove} busy={retiring} />;
+      onOpen={openAt} onEdit={(id) => { setEditFirst(id); set("open", id); }} onDelete={remove} busy={retiring} onAudience={setFormAudience} />;
     // the Kind column only when the rows are of more than one kind
     const mixed = new Set(rows.map((r) => r.kind)).size > 1;
     return rows.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-list">
@@ -319,7 +320,7 @@ export default function StudioPage() {
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: section.id === "forms" ? "Create form" : "New", does: section.id === "forms" ? "Create an interactive form or import questions from a PDF or Word file. Open an existing form to edit its next version." : "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>}{list(section.kinds, section.only)}
       {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs, under the Forms table; each is made as a draft. */}
-      {section.id === "forms" ? <FormsNeeded items={items} query={query} make={makeNeededForm} onDone={load} /> : null}</Card>;
+      {section.id === "forms" ? <FormsNeeded items={items} query={query} audience={formAudience} make={makeNeededForm} onDone={load} /> : null}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (section.id === "approvals") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Pending approvals</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

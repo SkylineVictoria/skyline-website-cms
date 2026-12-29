@@ -41,7 +41,7 @@ export default function PoliciesNeeded({ items, versions, table, onMake, onOpen,
         {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
         <input className="w-64 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={other} maxLength={120} placeholder="Another policy, e.g. Social Media Policy" onChange={(e) => setOther(e.target.value)} />
         {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
-        <Button size="sm" icon="ri-add-line" disabled={other.trim().length < 3 || taken} title={taken ? "There is already a policy with that name" : other.trim().length < 3 ? "Type its name first" : undefined} onClick={() => { onMake(other.trim()); setOther(""); }}>Make it</Button></div>
+        <Button size="sm" icon="ri-add-line" disabled={other.trim().length < 3 || taken} title={taken ? "There is already a policy with that name" : other.trim().length < 3 ? "Type its name first" : undefined} onClick={() => { onMake(other.trim()); setOther(""); }}>Create policy</Button></div>
     </div>
     {policies.length ? table : null}
     {/* // rule-policy: technical studio-organised 2026-12-29 owner (STUDIO-ORGANISED): a needed policy counts only by where its Studio version stands: missing, draft, in review or published (fixed rule STUDIO-ORGANISED); display only. */}
@@ -60,7 +60,7 @@ export default function PoliciesNeeded({ items, versions, table, onMake, onOpen,
           <i className="ri-error-warning-line text-amber-600" aria-hidden="true" />
           <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">{n.why}</span>{n.forms.length ? <span className="block text-xs text-foreground-400" data-testid="policy-needed-forms">Forms: {n.forms.join(", ")}</span> : null}</span>
           {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
-          <Button size="sm" icon="ri-add-line" onClick={() => onMake(n.name)} data-testid="policy-make">Make it</Button>
+          <Button size="sm" icon="ri-add-line" onClick={() => onMake(n.name)} data-testid="policy-make">Create policy</Button>
         {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
         </li>)}</ul></section>)}</div> : <p className="text-sm text-green-800">{published === all.length ? "Every policy the college needs is published." : "Every policy the college needs has been started: finish the ones above."}</p>}
     {/* // rule-policy: technical policy-catalogue 2026-12-29 owner (POLICY-CATALOGUE): conditional policies are listed apart and never counted as missing; display only. */}
@@ -70,6 +70,7 @@ export default function PoliciesNeeded({ items, versions, table, onMake, onOpen,
       <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm">{conditional.map((n) => <li key={n.name} className="flex items-center gap-3 px-3 py-2" data-testid="policy-conditional-row">
         <i className="ri-question-line text-foreground-400" aria-hidden="true" />
         <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">Needed when {n.only}.</span></span>
-        <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => onMake(n.name)}>Make it</Button></li>)}</ul></div> : null}
+        {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): Document Studio screens for forms, workflows and publishing; display only. */}
+        <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => onMake(n.name)}>Create policy</Button></li>)}</ul></div> : null}
   </div>;
 }

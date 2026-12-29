@@ -24,9 +24,9 @@ interface LiveForm { audiences: string[]; open: boolean; repeatable: boolean; an
 const WORKFLOW_AUDIENCE = (workflow: string): string[] => (workflow.startsWith("agent_") || workflow === "agency_agreement" ? ["agent"] : workflow === "staff_registration_form" || workflow === "offer_letter" ? ["staff"] : ["student"]);
 const BUTTON = "rounded-md border bg-white px-2.5 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40";
 
-export default function RecordsTable({ rows, items, versions, connections, review, me, who, onOpen, onEdit, onDelete, busy }: {
+export default function RecordsTable({ rows, items, versions, connections, review, me, who, onOpen, onEdit, onDelete, busy, onAudience }: {
   rows: StudioItem[]; items: StudioItem[]; versions: StudioVersion[]; connections: Connection[]; /** items a person must read again */ review: Set<string>; me: string | null; who: (id: string | null) => string;
-  onOpen: (id: string, version?: string) => void; onEdit: (id: string) => void; onDelete: (i: StudioItem) => void; busy: string;
+  onOpen: (id: string, version?: string) => void; onEdit: (id: string) => void; onDelete: (i: StudioItem) => void; busy: string; /** FORMS-AUDIENCE: the audience picked, for the catalogue below */ onAudience?: (a: string) => void;
 }) {
   const [links, setLinks] = useState<{ title: string; rows: LinkRow[]; empty: string } | null>(null);
   const [audience, setAudience] = useState("");
@@ -63,7 +63,7 @@ export default function RecordsTable({ rows, items, versions, connections, revie
   // FORMS-TIDY (owner 2026-12-29 "it is lot of clutter"): a form row is Form, Version, Where it is used, Status and the buttons
   const columns = form ? 5 : 7 + (email ? 0 : 1) + (policy ? 2 : 0) + 1;
   return <><div className="mb-2 flex flex-wrap items-center gap-2 text-sm" data-testid="studio-organise">
-    {form ? <div className="flex flex-wrap gap-1" role="group" aria-label="Who it is for">{[["", "Everyone"], ...AUDIENCE].map(([id, label]) => <button key={id || "all"} type="button" aria-pressed={audience === id} onClick={() => setAudience(id)} data-testid={`studio-audience-${id || "all"}`}
+    {form ? <div className="flex flex-wrap gap-1" role="group" aria-label="Who it is for">{[["", "Everyone"], ...AUDIENCE].map(([id, label]) => <button key={id || "all"} type="button" aria-pressed={audience === id} onClick={() => { setAudience(id); onAudience?.(id); }} data-testid={`studio-audience-${id || "all"}`}
       className={`rounded-full border px-3 py-1 text-xs font-medium ${audience === id ? "border-primary-600 bg-primary-50 text-primary-900" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>{label}</button>)}</div> : null}
     <select className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs" value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Department" data-testid="studio-department-filter">
       <option value="">All departments</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}<option value="none">No department yet</option></select>

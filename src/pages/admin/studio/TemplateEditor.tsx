@@ -134,7 +134,8 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
 
   const vars = useMemo(() => value.variables ?? [], [value.variables]);
   const blocks = value.blocks ?? [];
-  const problems = useMemo(() => templateProblems(kind, value, items, versions, cat), [kind, value, items, versions, cat]);
+  // STUDIO-CATALOGUE-EMPTY: until the data fields are read, a record variable cannot be judged, so it is not reported as unmapped.
+  const problems = useMemo(() => templateProblems(kind, value, items, versions, cat).filter((p) => cat.length || !/: pick the field it comes from\.$/.test(p.text)), [kind, value, items, versions, cat]);
   const set = (patch: Partial<TemplateContent>) => onChange({ ...value, ...patch });
   const [wizard, setWizard] = useState<"variable" | "condition" | null>(null);
   const setBlock = (i: number, b: Block) => set({ blocks: blocks.map((x, j) => (j === i ? b : x)) });

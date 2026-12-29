@@ -3,7 +3,7 @@
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
 import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab } from "./StudioFormTabs";
 import { WorkflowConnections } from "./StudioWorkflows";
-import { isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
+import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import { FillInPublish, FillInResponses } from "./StudioFillIn";
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -63,7 +63,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   /** The exact version to show (an earlier one opened from a list, a link or the address); null is the one in use. */
   versionId?: string | null; onVersion?: (id: string | null) => void;
 }) {
-  const [tab, setTab] = useState<"content" | "questions" | "policies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">("content");
+  const [tab, setTab] = useState<"content" | "questions" | "policies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">(item.kind === "form_template" ? "questions" : "content");
   const shared = useStudioShared();
   const [flow, setFlow] = useState<"update" | "restore" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,7 +105,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // a change waiting for approval shows only the change and Approve / Reject (no tabs)
   // EXACT-VERSION: an earlier version is shown as it was saved, with the exact parts linked in it; it is only looked at
   const viewing = versionId && versionId !== current?.id ? mine.find((v) => v.id === versionId) ?? null : null;
-  const view = viewing ? null : retired ? null : waiting ? "content" : tab === "content" && isQuestionForm((latest?.content as TemplateContent | undefined)?.form_kind) ? "questions" : tab;
+  // rule-policy: technical form-no-design 2026-12-29 owner (FORM-NO-DESIGN): a form has no Design tab; its PDF takes the letterhead in use and is seen in Preview; display only.
+  const view = viewing ? null : retired ? null : waiting ? "content" : tab === "content" && (item.kind === "form_template" || "form_kind" in ((latest?.content ?? {}) as object)) ? "questions" : tab;
   const holder = item.checked_out_by;
   const mineOut = Boolean(holder && holder === me);
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -166,9 +167,9 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const questionsOnly = isForm && isQuestionForm((content as TemplateContent).form_kind);
   // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
   const fillIn = isForm && isFillInForm((content as TemplateContent).form_kind);
-  const formTabs: Array<[typeof tab, string]> = fillIn ? [["connections", "Publish"], ["preview", "Preview"], ["responses", "Responses"]] : isForm ? [...(questionsOnly ? [] : [["policies", "Policies and clauses"] as [typeof tab, string]]), ["connections", "Connections"], ["preview", "Preview"]] : [];
+  const formTabs: Array<[typeof tab, string]> = fillIn ? [["preview", "Preview"], ["connections", "Publish & Use"], ["responses", "Responses"]] : isForm ? [...(questionsOnly ? [] : [["policies", "Policies"] as [typeof tab, string]]), ["preview", "Preview"], ["connections", "Publish & Use"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
-  const tabs: Array<[typeof tab, string]> = [...(isForm ? [["questions", fillIn ? "Form Builder" : "Questions and fields"] as [typeof tab, string]] : []), ...(questionsOnly ? [] : [["content", isForm ? "Design, letterhead and variables" : "Content"] as [typeof tab, string]]), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
+  const tabs: Array<[typeof tab, string]> = [...(isForm ? [["questions", "Form Builder"] as [typeof tab, string]] : []), ...(isForm ? [] : [["content", "Content"] as [typeof tab, string]]), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) && item.kind !== "email_template" ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   // the number and everything else a publication changes, worked out by the server that then does it
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   const { preview, error: previewError } = usePublishPreview(item.id, mineOut ? draft : (waiting ?? latest)?.content, item.status === "active" && !viewing && (mineOut || Boolean(waiting) || latest?.state === "draft"), versions.length);
@@ -370,11 +371,38 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         : <Button size="sm" icon="ri-edit-line" disabled={busy || Boolean(holder) || item.status !== "active"} title={holder ? `${who(holder)} is editing it` : "Opens it for editing. The form in use stays as it is until you publish."} onClick={() => void checkout()} data-testid="studio-form-edit">Edit</Button>}</div> : null}
       {view === "questions" ? <FormQuestionsTab content={content as TemplateContent} base={current?.content as TemplateContent | undefined} editing={mineOut} versions={versions} onChange={setDraft} onError={setError} /> : null}
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-      {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onDesign={() => setTab("content")} /> : null}
+      {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onChange={setDraft} /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
+      {/* // rule-policy: technical publish-use 2026-12-29 owner (PUBLISH-USE): publishing a version and putting it to use are two steps shown together; the server still checks each; display only. */}
+      {view === "connections" ? <ol className="grid gap-2 text-sm sm:grid-cols-2" data-testid="studio-publish-use-steps">
+        <li className={`rounded-md border p-3 ${current ? "border-green-300 bg-green-50" : "border-amber-300 bg-amber-50"}`}><p className="font-semibold">1. Approve and publish a version</p>
+          {/* // rule-policy: technical publish-use 2026-12-29 owner (PUBLISH-USE): the step's state comes from the item's own versions; display only. */}
+          <p className="text-foreground-700">{current ? `Version ${numberOf(current)} is published.` : waiting ? `Version ${numberOf(waiting)} is waiting for approval.` : "Nothing is published yet: finish the draft (Edit), then send it for approval."}{current && latest && latest !== current ? ` A newer ${STATE_LABEL[latest.state].toLowerCase()} ${numberOf(latest)} exists.` : ""}</p></li>
+        <li className={`rounded-md border p-3 ${relations?.automations.length ? "border-green-300 bg-green-50" : "border-background-200"}`}><p className="font-semibold">2. {fillIn ? "Publish it to workspaces" : "Activate it in its workflow"}</p>
+          {/* // rule-policy: technical publish-use 2026-12-29 owner (PUBLISH-USE): only a published version can be put to use; display only. */}
+          <p className="text-foreground-700">{!current ? "Possible once a version is published." : fillIn ? "Choose the workspaces and answer settings below." : relations?.automations.length ? `In use: ${relations.automations.map((a) => a.workflow.replace(/_/g, " ")).join(", ")} (${relations.automations.map((a) => (a.policy === "pinned" ? "a selected version" : "approved updates automatically")).join(", ")}).` : "Not active anywhere yet: the workflow uses its existing configuration. Activate it below."}</p></li>
+      </ol> : null}
       {view === "connections" && fillIn ? <FillInPublish item={item} versions={versions} /> : null}
       {view === "responses" && fillIn ? <FillInResponses item={item} /> : null}
       {view === "connections" && !fillIn ? <WorkflowConnections items={items} versions={versions} onOpen={(id, v) => onOpen?.(id, v)} onChanged={onChanged} only={item} /> : null}
+      {/* // rule-policy: technical publish-use 2026-12-29 owner (PUBLISH-USE): before connecting, the form is shown as applicants will see it; display only, nothing is saved. */}
+      {view === "connections" && !fillIn && isForm ? <section className="space-y-2" data-testid="publish-use-wizard-preview"><h3 className="text-sm font-semibold text-foreground-900">How it will look on the front end</h3>
+        <FormPreviewTab item={item} content={content as TemplateContent} items={items} versions={versions} /></section> : null}
+      {/* // rule-policy: technical form-letterhead 2026-12-29 owner (FORM-LETTERHEAD): a form prints on the default letterhead; one with its own header or footer is offered the switch; display only, saved as the form's next version. */}
+      {view === "preview" && !fillIn ? (() => {
+        const c = content as TemplateContent, def = defaultLetterheadRef(items, versions);
+        const own = !c.letterhead || Object.keys(c.overrides ?? {}).some((k) => k !== "logo");
+        const defName = def ? items.find((i) => i.id === def.item)?.name : "";
+        // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step.
+        if (!def) return <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">There is no default letterhead yet: set one under Brand & Defaults › Letterheads.</p>;
+        // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step.
+        if (!own && c.letterhead?.item === def.item) return <p className="text-sm text-foreground-600" data-testid="form-letterhead">Prints on <strong>{defName}</strong>, the default letterhead.</p>;
+        return <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="form-letterhead">
+          {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+          <span className="flex-1">This form prints its own header and footer, not the default letterhead <strong>{defName}</strong>.</span>
+          {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+          <Button size="sm" disabled={!mineOut} title={mineOut ? undefined : "Press Edit first"} onClick={() => setDraft({ ...c, letterhead: def, overrides: {} } as TemplateContent as StudioContent)} data-testid="form-letterhead-use">Use the default letterhead</Button></div>;
+      })() : null}
       {view === "preview" ? <FormPreviewTab item={item} content={content as TemplateContent} items={items} versions={versions} /> : null}
 
       {view === "versions" ? <div className="space-y-3">

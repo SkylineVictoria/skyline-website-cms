@@ -3,7 +3,27 @@
 // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the catalogue of forms the college needs; display only, a form made from it is a draft.
 import { POLICIES_NEEDED } from "@/lib/policiesNeeded";
 
-export type FormNeed = { name: string; dept: string; code: string; policy: string; sends?: string };
+export type FormNeed = { name: string; dept: string; code: string; policy: string; sends?: string; handled?: string };
+
+/* FORMS-MATCH (owner 2026-12-29, spec "Complete and Simplify" section 16): the catalogue is a checklist, not proof a new form is needed.
+   An entry SLIT already handles on an existing screen or workflow says where; it is never offered as a new form. */
+const HANDLED: Array<[RegExp, string]> = [
+  [/^application for enrolment/i, "Admissions › the application wizard (Workflow connections › Application for Enrolment)"],
+  [/^(offer acceptance|written agreement acceptance|declarations \(student written)/i, "Admissions › Letter of Offer, signed and accepted by the student"],
+  [/^(usi consent|identity verification|exemption record \(usi)/i, "Admissions › the application wizard (USI and identity steps)"],
+  [/^leave application \(attendance/i, "Timetable › Leave (student leave requests)"],
+  [/^leave application \(staff/i, "HR › Leave (staff leave requests)"],
+  [/^deferral request/i, "Student › Qualification › deferral requests"],
+  [/^(transfer request|release application)/i, "Compliance › Registers › release requests"],
+  [/^(complaint|appeal|investigation and outcome)/i, "Compliance › Registers › Complaints and appeals"],
+  [/^incident report \(critical/i, "Compliance › Registers › Critical incidents"],
+  [/^(document request|enrolment letter|transcript request)/i, "Student › Letter requests"],
+  [/^refund application/i, "Finance › Refunds (the student's refund form)"],
+  [/^(agent application|references \(agent)/i, "Agents › agent application and referee check (Workflow connections)"],
+  [/^staff registration/i, "HR › Staff registration (Workflow connections)"],
+  [/^(bank details|tax details|superannuation details)/i, "HR › Staff registration (bank, tax and super steps)"],
+  [/^(assessment submission|assessment outcome|reassessment request)/i, "Assessments › submissions, marking and resubmission"],
+];
 
 /** The existing request a form of this name can send (picked in its Form Builder). */
 const SENDS: Array<[RegExp, string]> = [
@@ -28,7 +48,7 @@ function build(): FormNeed[] {
     if (seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
     // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs, made as drafts; display only.
-    out.push({ name, dept: r.dept, code: r.code, policy: r.policy, sends: SENDS.find(([re]) => re.test(name))?.[1] });
+    out.push({ name, dept: r.dept, code: r.code, policy: r.policy, sends: SENDS.find(([re]) => re.test(name))?.[1], handled: HANDLED.find(([re]) => re.test(name))?.[1] });
   }
   return out;
 }

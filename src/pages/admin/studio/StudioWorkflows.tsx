@@ -25,6 +25,7 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [connecting, setConnecting] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
   const [ending, setEnding] = useState<Connection | null>(null);
   const [note, setNote] = useState("");
   const [cat, setCat] = useState<DataSource[]>([]);
@@ -42,13 +43,20 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
   const onlyKind = only ? (((only.working_content ?? versionInUse(versions, only.id)?.content ?? versions.find((v) => v.item_id === only.id)?.content) as TemplateContent | undefined)?.form_kind) : undefined;
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   const workflows = WORKFLOWS.filter((w) => !only || cons?.some((c) => c.active && c.workflow === w.id && c.item_id === only.id) || (onlyKind ? w.id === onlyKind : true));
-  return <Card className="space-y-4 p-5" data-testid="studio-workflows">
-    <div><h2 className="font-heading text-base font-bold">Workflow connections</h2>
-      <p className="text-sm text-foreground-600">Which template each workflow uses: the latest published version (each publication goes live in the workflow) or one pinned version. Documents already made keep the version they were made from.</p></div>
-    {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
-    {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-    {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
-    {workflows.map((w) => {
+  // one workflow's full card: its connection, versions, warnings and actions (in a form's drawer, and in the workflow drawer)
+  const facts = (w: (typeof WORKFLOWS)[number]) => {
+    const con = cons?.find((c) => c.active && c.workflow === w.id);
+    const target = con ? connectionTarget(con, versions) : null;
+    const it = con ? items.find((i) => i.id === con.item_id) : null;
+    const c = target?.content as TemplateContent | undefined;
+    const problems = it && c ? workflowProblems(it, c, w.id, items, versions, cat) : [];
+    // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): a workflow's status and next step come from its live connection and versions; display only.
+    const state = !con ? "Using existing configuration" : con.last_error ? "Activation failed" : !target ? "No published version" : problems.length ? "Warnings to review" : target.id !== con.applied_version ? "Update available" : "Up to date";
+    // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): the one next step shown for a workflow; display only.
+    const next = !con ? "Manage in Studio" : con.last_error ? "Retry activation" : !target ? "Publish a version" : problems.length ? "Review warnings" : target.id !== con.applied_version ? "Activate the update" : "View";
+    return { con, target, it, problems, state, next, applied: con?.applied_version ? versions.find((v) => v.id === con.applied_version) : null, latest: con ? versionInUse(versions, con.item_id) : undefined };
+  };
+  const card = (w: (typeof WORKFLOWS)[number]) => {
       const con = cons?.find((c) => c.active && c.workflow === w.id);
       const target = con ? connectionTarget(con, versions) : null;
       const applied = con?.applied_version ? versions.find((v) => v.id === con.applied_version) : null;
@@ -61,15 +69,15 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
       const history = (cons ?? []).filter((c) => c.workflow === w.id && !c.active);
       return <div key={w.id} className="rounded-md border border-background-200 px-4 py-3" data-testid={`studio-workflow-${w.id}`}>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1"><p className="font-semibold text-foreground-900">{w.label}</p><p className="text-xs text-foreground-600">{w.detail}</p></div>
+          <div className="min-w-0 flex-1"><p className="font-semibold text-foreground-900">{only && !con ? `Connect this form to the front end (the ${w.label})?` : w.label}</p><p className="text-xs text-foreground-600">{w.detail}</p></div>
           {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): a workflow not connected yet shows that, with its two actions on one line; display only. */}
-          {!con ? <span className="whitespace-nowrap rounded-full bg-background-100 px-2 py-0.5 text-xs text-foreground-600" data-testid="studio-workflow-status">Not connected</span> : null}
+          {!con ? <span className="whitespace-nowrap rounded-full bg-background-100 px-2 py-0.5 text-xs text-foreground-600" data-testid="studio-workflow-status">Using existing configuration</span> : null}
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); display and steps only. */}
-          {con ? null : <Button size="sm" variant="outline" disabled={busy} title={`Not connected: the ${w.label} ${isQuestionForm(w.id) ? "asks the questions it has now" : "is printed from Documents & Signatures as before"}. This copies it into Document Studio as a draft; nothing in the workflow changes until you approve and connect it.`}
+          {con || only ? null : <Button size="sm" variant="outline" disabled={busy} title={`Not connected: the ${w.label} ${isQuestionForm(w.id) ? "asks the questions it has now" : "is printed from Documents & Signatures as before"}. This copies it into Document Studio as a draft; nothing in the workflow changes until you approve and connect it.`}
             onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); if (r.existing) return `The ${w.label} is already in Document Studio: nothing was made again.`; if (isQuestionForm(w.id)) return `The questions of the current ${w.label} are in Document Studio as a draft. Nothing else in the form changes. Publish it, then connect it here.`; return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
-            data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>Bring in current</Button>}
-          {!con ? <Button size="sm" disabled={busy || !templates.length} title={!templates.length ? "Make a document template first (or bring in the current one)" : undefined} onClick={() => setConnecting(w.id)} data-testid="studio-connect">Connect a template</Button>
+            data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>{isQuestionForm(w.id) || w.id === "application_form" ? "Manage existing form in Studio" : "Manage existing document in Studio"}</Button>}
+          {!con ? <Button size="sm" disabled={busy || !templates.length} title={!templates.length ? "Make it in Document Studio first (or manage the existing one in Studio)" : undefined} onClick={() => setConnecting(w.id)} data-testid="studio-connect">{only ? `Yes, connect it to the ${w.label}` : isQuestionForm(w.id) || w.id === "application_form" ? "Use Studio form in workflow" : "Use Studio document in workflow"}</Button>
             : <Button size="sm" variant="outline" disabled={busy} title={only && con.item_id !== only.id ? "Puts this form in the place of the one connected now" : undefined} onClick={() => setConnecting(w.id)}>Change</Button>}
         </div>
         {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value. */}
@@ -94,7 +102,16 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
         {history.length ? <details className="mt-3 text-xs text-foreground-600"><summary className="cursor-pointer">Earlier connections ({history.length})</summary>
           <ul className="mt-1 space-y-1">{history.map((h) => <li key={h.id}>{items.find((i) => i.id === h.item_id)?.name} · {when(h.created_at)} to {when(h.ended_at)}{h.ended_note ? ` · ${h.ended_note}` : ""}</li>)}</ul></details> : null}
       </div>;
-    })}
+  };
+  return <Card className="space-y-4 p-5" data-testid="studio-workflows">
+    {only ? null : <div><h2 className="font-heading text-base font-bold">Workflow connections</h2>
+      {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): Document Studio screens for forms, workflows and publishing; display only. */}
+      <p className="text-sm text-foreground-600">Which Studio form or document each workflow uses: approved updates automatically, or one selected version. Documents already made keep the version they were made from.</p></div>}
+    {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+    {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+    {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
+    {only ? workflows.map(card) : <WorkflowTable workflows={workflows} facts={facts} items={items} versions={versions} onPick={setDetail} />}
+    {detail && !only ? <Modal open title={WORKFLOWS.find((w) => w.id === detail)?.label ?? "Workflow"} onClose={() => setDetail(null)} width="max-w-3xl">{card(WORKFLOWS.find((w) => w.id === detail)!)}</Modal> : null}
     {only ? null : <div className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-600">
       <p className="font-semibold text-foreground-700">Other documents</p>
       <p>Offer letters, agreements, HR letters and the other templates of Documents & Signatures keep working as they are. Documents made from Studio templates are listed under Issued documents.</p>
@@ -143,18 +160,18 @@ function ConnectDrawer({ workflow, items, cat, templates, versions, current, onC
       onDone(`Connected. The ${label} now prints this template (its version ${r.template_version}). Documents already made keep the version they were made with.`);
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be connected."); } finally { setBusy(false); }
   };
-  return <Modal open title={`Connect the ${label}`} onClose={onClose} width="max-w-xl"
+  return <Modal open title={`Use a Studio ${isQuestionForm(workflow) || workflow === "application_form" ? "form" : "document"} for the ${label}`} onClose={onClose} width="max-w-xl"
     /* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */
-    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !item || !chosen || problems.length > 0} title={!item ? "Pick the template" : !pub.length ? "Publish the template first" : !chosen ? "Pick the version" : problems.length ? "Finish the missing mappings first" : undefined} onClick={() => void go()} data-testid="studio-connect-confirm">{busy ? "Connecting…" : "Connect and put it into the workflow"}</Button></>}>
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !item || !chosen || problems.length > 0} title={!item ? "Pick the form or document" : !pub.length ? "Publish it first" : !chosen ? "Pick the version" : problems.length ? "Finish the missing mappings first" : undefined} onClick={() => void go()} data-testid="studio-connect-confirm">{busy ? "Activating…" : `Activate selected ${isQuestionForm(workflow) || workflow === "application_form" ? "form" : "document"}`}</Button></>}>
     <div className="space-y-3">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
-      <label className="block text-sm">Template<select className={FIELD} value={item} onChange={(e) => { setItem(e.target.value); setVersion(""); }} data-testid="studio-connect-template">
+      <label className="block text-sm">{isQuestionForm(workflow) || workflow === "application_form" ? "Form" : "Document"}<select className={FIELD} value={item} onChange={(e) => { setItem(e.target.value); setVersion(""); }} data-testid="studio-connect-template">
         <option value="">Pick one…</option>{templates.map((t) => <option key={t.id} value={t.id} disabled={!versions.some((v) => v.item_id === t.id && v.state === "published")}>{t.name}{versions.some((v) => v.item_id === t.id && v.state === "published") ? "" : " (not published yet)"}</option>)}</select></label>
       <fieldset className="space-y-1 text-sm"><legend className="font-medium">Which version</legend>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-        <label className="flex items-center gap-2"><input type="radio" checked={policy === "latest"} onChange={() => setPolicy("latest")} />The latest published version (each new publication goes into the workflow)</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={policy === "latest"} onChange={() => setPolicy("latest")} />Automatically use approved updates (each newly approved version goes into the workflow)</label>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-        <label className="flex items-center gap-2"><input type="radio" checked={policy === "pinned"} onChange={() => setPolicy("pinned")} />One version only</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={policy === "pinned"} onChange={() => setPolicy("pinned")} />Keep using a selected version</label>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {policy === "pinned" ? <select className={FIELD} value={version} onChange={(e) => setVersion(e.target.value)}><option value="">Pick the version…</option>{pub.map((v) => <option key={v.id} value={v.id}>{numberOf(v)}</option>)}</select> : null}
       </fieldset>
@@ -244,7 +261,7 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
       onClick={() => void go()} data-testid="studio-generate-confirm">{busy ? "Making…" : reissue ? "Reissue" : "Make the document"}</Button></>}>
     <div className="space-y-3" data-testid="studio-generate">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
-      <label className="block text-sm">Template<select className={FIELD} value={item} disabled={!!reissue} onChange={(e) => { setItem(e.target.value); setGiven({}); }} data-testid="studio-generate-template">
+      <label className="block text-sm">{isQuestionForm(workflow) || workflow === "application_form" ? "Form" : "Document"}<select className={FIELD} value={item} disabled={!!reissue} onChange={(e) => { setItem(e.target.value); setGiven({}); }} data-testid="studio-generate-template">
         {templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({KIND_LABEL[t.kind].one.toLowerCase()})</option>)}</select></label>
       {version ? <p className="text-xs text-foreground-600">Version {numberOf(version)} (the latest published version in effect) is used, and recorded with the document.{workflow ? ` Connected to the ${WORKFLOWS.find((w) => w.id === workflow)?.label}.` : ""}</p> : <p className="text-xs text-amber-900">This template has no published version in effect yet.</p>}
       <fieldset className="flex gap-4 text-sm"><legend className="sr-only">For</legend>
@@ -338,4 +355,52 @@ export function IssuedDocuments({ items, versions }: { items: StudioItem[]; vers
     </Modal> : null}
     {making ? <GenerateDrawer items={items} versions={versions} reissue={making.reissue} onClose={() => setMaking(null)} onDone={(msg) => { setMaking(null); setNotice(msg); void load(); }} /> : null}
   </Card>;
+}
+
+/* WORKFLOW-TABLE (owner 2026-12-29, spec "Complete and Simplify" section 9): every workflow SLIT has, as one searchable table with live
+   counts; a row opens its drawer with the connection, versions, warnings and actions. The list of workflows is the shared WORKFLOWS. */
+// rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): the department each workflow is listed under; display only.
+const DEPARTMENT: Record<string, string> = {
+  application_form: "Admissions", student_offer_letter: "Admissions", offer_letter: "Human Resources", staff_registration_form: "Human Resources",
+  agency_agreement: "Agent management", agent_application_form: "Agent management", agent_agreement: "Agent management", agent_referee_check_form: "Agent management",
+};
+const deptOf = (id: string) => DEPARTMENT[id] ?? "Student services";
+type Facts = { con?: Connection; it?: StudioItem | null; state: string; next: string; applied?: StudioVersion | null; latest?: StudioVersion };
+
+function WorkflowTable({ workflows, facts, items, versions, onPick }: { workflows: ReadonlyArray<(typeof WORKFLOWS)[number]>; facts: (w: (typeof WORKFLOWS)[number]) => Facts; items: StudioItem[]; versions: StudioVersion[]; onPick: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [dept, setDept] = useState("");
+  const [show, setShow] = useState("");
+  const rows = workflows.map((w) => ({ w, f: facts(w), dept: deptOf(w.id), kind: isQuestionForm(w.id) || w.id === "application_form" ? "Online form" : "Document" }));
+  const n = (fn: (r: (typeof rows)[number]) => boolean) => rows.filter(fn).length;
+  // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): the summary counts come from live connections and versions; display only.
+  const waiting = items.filter((i) => (i.kind === "document_template" || i.kind === "form_template") && i.status === "active" && versions.some((v) => v.item_id === i.id && v.state === "in_review")).length;
+  const counts: Array<[string, string, number]> = [["", "Workflows", rows.length], ["studio", "Managed in Studio", n((r) => !!r.f.con)], ["existing", "Using existing configuration", n((r) => !r.f.con)],
+    ["errors", "With errors or warnings", n((r) => r.f.state === "Activation failed" || r.f.state === "Warnings to review")], ["updates", "Updates available", n((r) => r.f.state === "Update available")]];
+  // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): filters for the workflow table; display only.
+  const shown = rows.filter((r) => (!dept || r.dept === dept) && (!q || `${r.w.label} ${r.w.detail} ${r.f.it?.name ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()))
+    && (!show || (show === "studio" ? !!r.f.con : show === "existing" ? !r.f.con : show === "updates" ? r.f.state === "Update available" : r.f.state === "Activation failed" || r.f.state === "Warnings to review")));
+  const depts = [...new Set(rows.map((r) => r.dept))].sort();
+  return <div className="space-y-3">
+    <div className="flex flex-wrap gap-2" data-testid="workflow-counts">{counts.map(([id, label, c]) => <button key={label} type="button" onClick={() => setShow(id)}
+      className={`rounded-md border px-3 py-1.5 text-left text-sm ${show === id ? "border-primary-500 bg-primary-50" : "border-background-200"}`}><strong className="block text-base">{c}</strong>{label}</button>)}
+      {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): Document Studio screens for forms, workflows and publishing; display only. */}
+      {waiting ? <span className="self-center text-xs text-foreground-600">{waiting} form{waiting === 1 ? "" : "s"} or document{waiting === 1 ? "" : "s"} waiting for approval</span> : null}</div>
+    <div className="flex flex-wrap items-center gap-2">
+      <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search workflows…" value={q} onChange={(e) => setQ(e.target.value)} data-testid="workflow-search" />
+      <select className="rounded-md border border-background-300 px-2 py-1.5 text-sm" value={dept} onChange={(e) => setDept(e.target.value)} data-testid="workflow-dept"><option value="">All departments</option>{depts.map((d) => <option key={d}>{d}</option>)}</select>
+      <span className="text-xs text-foreground-500">{shown.length} of {rows.length}</span></div>
+    <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-sm" data-testid="workflow-table">
+      {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): Document Studio screens for forms, workflows and publishing; display only. */}
+      <thead className="bg-background-50 text-left text-xs uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">Workflow</th><th className="px-3 py-2">Uses</th><th className="px-3 py-2">Version in use</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" /></tr></thead>
+      <tbody className="divide-y divide-background-200">{shown.map(({ w, f, dept: d, kind }) => <tr key={w.id} className="cursor-pointer hover:bg-background-50" onClick={() => onPick(w.id)} data-testid={`workflow-row-${w.id}`}>
+        <td className="px-3 py-2"><span className="font-medium text-foreground-900">{w.label}</span><span className="block text-xs text-foreground-500">{d} · {kind}</span></td>
+        <td className="px-3 py-2">{f.it ? f.it.name : <span className="text-foreground-500">Its existing configuration</span>}</td>
+        {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): versions shown from the live connection; display only. */}
+        <td className="px-3 py-2 font-mono text-xs">{f.applied ? numberOf(f.applied) : "–"}{f.latest && f.applied && f.latest.id !== f.applied.id ? <span className="block font-sans text-foreground-500">latest {numberOf(f.latest)}</span> : null}</td>
+        {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): status colours; display only. */}
+        <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${f.state === "Up to date" ? "bg-green-100 text-green-800" : f.state === "Update available" ? "bg-sky-100 text-sky-900" : f.state === "Using existing configuration" ? "bg-background-100 text-foreground-700" : "bg-red-100 text-red-800"}`}>{f.state}</span></td>
+        <td className="px-3 py-2 text-right"><Button size="sm" variant={f.next === "View" ? "outline" : undefined} onClick={(e) => { e.stopPropagation(); onPick(w.id); }}>{f.next}</Button></td>
+      </tr>)}</tbody></table></div>
+  </div>;
 }

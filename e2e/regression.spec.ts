@@ -4953,7 +4953,9 @@ test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approv
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/studio?s=workflows");
   const card = page.getByTestId("studio-workflow-enrolment_letter");
-  await expect(page.getByTestId("studio-workflow-student_offer_letter")).toContainText("Letter of Offer");
+  // WORKFLOW-TABLE: each workflow is a row; its card opens in a drawer
+  await expect(page.getByTestId("workflow-row-student_offer_letter")).toContainText("Letter of Offer");
+  await page.getByTestId("workflow-row-enrolment_letter").click();
   await card.getByTestId("studio-import-enrolment_letter").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
   const item = sql("select id from public.studio_items where kind = 'document_template' and doc_type = 'Enrolment letter' order by created_at desc limit 1");
@@ -4966,6 +4968,7 @@ test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approv
   expect((await client.rpc("studio", { p_action: "submit", p_args: { item } })).error).toBeNull();
   expect((await client.rpc("studio", { p_action: "approve", p_args: { item } })).error).toBeNull();
   await page.goto("/admin/studio?s=workflows");
+  await page.getByTestId("workflow-row-enrolment_letter").click();
   await card.getByTestId("studio-connect").click();
   await page.getByTestId("studio-connect-template").selectOption(item);
   await page.getByTestId("studio-connect-confirm").click();
@@ -4981,6 +4984,7 @@ test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approv
   sql("update public.studio_connections set active = false, ended_at = now(), ended_note = 'lab: retired' where active and workflow = 'enrolment_letter'");  // lab only
   sql(`update public.studio_items set status = 'retired' where id = '${item}'`);  // lab only
   await page.goto("/admin/studio?s=workflows");
+  await page.getByTestId("workflow-row-enrolment_letter").click();
   await card.getByTestId("studio-import-enrolment_letter").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
   expect(sql(`select n.id <> o.id and n.name like regexp_replace(o.name, ' \\(\\d+\\)$', '') || ' (%)' from public.studio_items o, lateral (select id, name from public.studio_items where kind = 'document_template' and doc_type = 'Enrolment letter' and status = 'active' order by created_at desc limit 1) n where o.id = '${item}'`)).toBe("t");
@@ -5000,12 +5004,14 @@ test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added
     await expect(page).toHaveURL(/\/admin/);
     await page.goto("/admin/studio?s=workflows");
     const card = page.getByTestId("studio-workflow-application_form"), drawer = page.getByTestId("studio-item");
+    await page.getByTestId("workflow-row-application_form").click();
     await card.getByTestId("studio-import-application").click();
     await expect(drawer).toBeVisible({ timeout: 40_000 });
     const item = sql("select id from public.studio_items where kind = 'form_template' and doc_type = 'Application for Enrolment' and status = 'active' order by created_at desc limit 1");
     expect(sql(`select coalesce(i.working_content, v.content) ->> 'form_kind' from public.studio_items i join lateral (select content from public.studio_versions where item_id = i.id order by created_at desc limit 1) v on true where i.id = '${item}'`), "the questions come with it").toBe("application_form");
     const items = sql("select count(*) from public.studio_items");
     await page.goto("/admin/studio?s=workflows");
+    await page.getByTestId("workflow-row-application_form").click();
     await card.getByTestId("studio-import-application").click();
     await expect(drawer).toBeVisible({ timeout: 40_000 });
     expect(sql("select count(*) from public.studio_items"), "brought in again: nothing is made twice").toBe(items);
@@ -5019,7 +5025,9 @@ test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added
     await drawer.getByTestId("form-add").click();
     await drawer.getByTestId("field-label").fill(label);
     await drawer.getByTestId("field-type").selectOption("choice");
-    await drawer.getByTestId("field-choices").fill("Yes, please\nNo, thank you");
+    // QUESTION-EDITOR: choices are edited one by one (a new choice question starts with two empty options)
+    await drawer.getByTestId("field-choice").nth(0).fill("Yes, please");
+    await drawer.getByTestId("field-choice").nth(1).fill("No, thank you");
     await drawer.getByTestId("field-step").selectOption("study");
     await drawer.getByTestId("field-required").check();
     if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/studio-form-questions.png` });

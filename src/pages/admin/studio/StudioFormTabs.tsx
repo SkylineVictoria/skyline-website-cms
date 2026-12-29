@@ -8,13 +8,13 @@ import FormQuestionList from "@/pages/admin/components/signing/FormQuestionList"
 import OnlineFormPreview from "@/pages/admin/components/signing/OnlineFormPreview";
 import { createdField, questionByHand } from "@/lib/formQuestions";
 import { formPdf, liveQuestions, questionReasons, specOfContent, takesForm, workflowName } from "@/lib/studioForms";
-import { WORKFLOWS, isFillInForm, isQuestionForm, newId, type TemplateContent } from "@/lib/studioTemplates";
+import { WORKFLOWS, composedTokens, isFillInForm, isQuestionForm, keyFrom, loadCatalogue, newId, type TemplateContent, type Variable } from "@/lib/studioTemplates";
 import { readBlankDocument } from "@/lib/documentFile";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { signingAction } from "@/lib/signingApi";
 import { letterheadLink, madeOf } from "@/lib/studioRecords";
 import { LinksTable } from "./LinksDrawer";
-import type { StudioContent, StudioItem, StudioVersion } from "@/lib/studioApi";
+import { numberOf, versionInUse, type StudioContent, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 import { detailReason, EMPTY_FORM, fieldProblem, sampleAnswer, type AddedField, type CurrentField, type FormDelta, type ReadField } from "../../../../supabase/functions/_shared/document-form";
 import { questionLine } from "../../../../supabase/functions/_shared/letter-questions";
 
@@ -116,16 +116,65 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
   </div>;
 }
 
-export function FormPoliciesTab({ item, content, items, versions, editing, onOpen, onDesign }: { item: StudioItem; content: StudioContent; items: StudioItem[]; versions: StudioVersion[]; editing: boolean; onOpen?: (id: string, version?: string) => void; onDesign: () => void }) {
-  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+/* FORM-POLICIES (owner 2026-12-29: "allow me to include policies from here which we have"): the policies and clauses a form prints, picked
+   here from the published ones. Each is linked, not copied; its details become variables of the form (from the record when SLIT has the field,
+   otherwise typed in). Nothing changes until the form's next version is published. */
+export function FormPoliciesTab({ item, content, items, versions, editing, onOpen, onChange }: { item: StudioItem; content: StudioContent; items: StudioItem[]; versions: StudioVersion[]; editing: boolean; onOpen?: (id: string, version?: string) => void; onChange: (c: TemplateContent) => void }) {
+  // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): a form links published policies and clauses; the server checks the form when it is published; display only.
   const rows = madeOf(content, items, versions, item.id).filter((r) => r.kind && ["policy", "clause", "declaration"].includes(r.kind));
+  const c = content as TemplateContent;
+  const blocks = c.blocks ?? [];
+  const linked = new Set(blocks.flatMap((b) => (b.type === "part" ? [b.part.item] : [])));
+  // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): only a policy or clause with a published version can be included; display only.
+  const choices = items.filter((i) => ["policy", "clause", "declaration"].includes(i.kind) && i.status === "active" && !linked.has(i.id) && versionInUse(versions, i.id)).sort((x, y) => x.kind.localeCompare(y.kind) || x.name.localeCompare(y.name));
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const include = async () => {
+    const v = versionInUse(versions, pick); if (!v) return;
+    setBusy(true); setError("");
+    try {
+      const ref = { item: pick, version: v.id, mode: "follow" as const };
+      const cat = await loadCatalogue().catch(() => []);
+      const vars = [...(c.variables ?? [])];
+      const imports: Record<string, string> = {};
+      for (const t of composedTokens(versions, ref)) {
+        const key = keyFrom(t);
+        let own = vars.find((x) => x.key === key);
+        if (!own) {
+          const field = cat.find((d) => keyFrom(d.key) === key);
+          // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step.
+          own = { id: newId(), key, label: field?.label ?? key.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase()), type: field?.type ?? "text", source: field ? { kind: "record", field: field.key } : { kind: "manual" }, required: true, missing: "block" } as Variable;
+          vars.push(own);
+        }
+        imports[t] = own.id;
+      }
+      onChange({ ...c, variables: vars, blocks: [...blocks, { type: "part", part: ref, imports, label: items.find((i) => i.id === pick)?.name }] });
+      setPick("");
+    } catch (e) { setError(e instanceof Error ? e.message : "It could not be included."); } finally { setBusy(false); }
+  };
+  const remove = (id: string) => onChange({ ...c, blocks: blocks.filter((b) => !(b.type === "part" && b.part.item === id)) });
   return <div className="space-y-3 text-sm" data-testid="studio-form-policies">
-    {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-    <p className="text-foreground-600">Each policy is linked, not copied: only its wording is printed, on this form's letterhead. The online form shows applicants the same version. When a policy changes, this form gets a new version with it.</p>
-    {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-    <LinksTable rows={rows} onOpen={onOpen} empty="This form prints no policy or clause." />
-    {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-    <Button size="sm" variant="outline" icon="ri-links-line" onClick={onDesign} title={editing ? "Add a linked part, pick Policy" : "Press Edit first to change them"}>{editing ? "Add or remove one in the design" : "See them in the design"}</Button>
+    {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): how a linked policy reaches the form; display only. */}
+    <p className="text-foreground-600">Each policy is linked, not copied: its wording is printed on this form's letterhead and the online form shows the same version. When a policy publishes a new version, this form follows it in its next version.</p>
+    {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : null}
+    {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+    <LinksTable rows={rows} onOpen={onOpen} empty="This form includes no policy or clause yet." />
+    {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): including or removing a policy needs the form checked out; display only. */}
+    {editing ? <>
+      {rows.length ? <ul className="flex flex-wrap gap-2">{rows.map((r) => <li key={r.item}><Button size="sm" variant="outline" icon="ri-close-line" onClick={() => remove(r.item)} data-testid="form-policy-remove">Remove {r.name}</Button></li>)}</ul> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+        <select className="min-w-64 rounded-md border border-background-300 px-3 py-1.5 text-sm" value={pick} onChange={(e) => setPick(e.target.value)} data-testid="form-policy-pick">
+          {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+          <option value="">{choices.length ? "Pick a policy or clause to include…" : "No other published policy or clause"}</option>
+          {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+          {choices.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.kind === "policy" ? "policy" : i.kind}, {numberOf(versionInUse(versions, i.id)!)})</option>)}</select>
+        {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+        <Button size="sm" icon="ri-add-line" disabled={!pick || busy} onClick={() => void include()} data-testid="form-policy-include">{busy ? "Including…" : "Include"}</Button></div>
+      <p className="text-xs text-foreground-500">Only published policies can be included. Press Save and publish (or Save as a draft) to keep it.</p>
+    {/* // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step. */}
+    </> : <p className="text-xs text-foreground-500">Press Edit to include or remove a policy.</p>}
   </div>;
 }
 

@@ -45,7 +45,9 @@ export default function FormQuestionList({ spec, form, base, onChange, reasonOf,
                 {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
                 <label className="text-xs text-foreground-600">Help text<input className="mt-1 w-full rounded-md border border-background-300 px-3 py-2 text-sm text-foreground-950" value={f.help ?? ""} maxLength={500} onChange={(e) => setForm(changeField(form, f.name, { help: e.target.value }))} /></label>
                 {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
-                {!canSwitch(f) ? null : <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.required} onChange={(e) => setForm(changeField(form, f.name, { required: e.target.checked }))} data-testid="question-required" /> Must be answered</label>}
+{canSwitch(f) ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.required} onChange={(e) => setForm(changeField(form, f.name, { required: e.target.checked }))} data-testid="question-required" /> Required</label>
+                  : <p className="flex items-center gap-1.5 text-sm text-foreground-600" data-testid="question-required-locked"><i className="ri-lock-line" aria-hidden="true" />{f.required ? "Required" : "Optional"}: {why ? `stays so, ${why}` : "set by SLIT's form"}.</p>}
+                <p className="text-xs text-foreground-500 sm:col-span-2">To ask something only after a Yes/No or a choice, add a new question and set when it shows.</p>
               </div>) : null}
           </li>;
         })}{gone.map((f) => <li key={f.name} className="flex items-center justify-between px-3 py-2 text-sm text-foreground-500"><s>{f.label}</s>{readOnly ? <span>Not asked</span> : <Button size="sm" variant="ghost" onClick={() => setForm(keepField(form, f.name))}>Put back</Button>}</li>)}</ul></section>;

@@ -15,9 +15,18 @@ export * from "./studioAssembly";
 let catalogue: Promise<DataSource[]> | null = null;
 /** The data catalogue (fields a variable can be mapped to). */
 export const loadCatalogue = () => (catalogue ??= (async () => {
-  const { data, error } = await supabase.from("studio_data_sources").select("key, grp, label, type, description, sample, workflow").eq("active", true).order("grp").order("label");
+  let { data, error } = await supabase.from("studio_data_sources").select("key, grp, label, type, description, sample, workflow").eq("active", true).order("grp").order("label");
+  // read again a few times while the session is starting
+  for (let i = 0; !error && !data?.length && i < 3; i++) {
+    await new Promise((r) => setTimeout(r, 800));
+    ({ data, error } = await supabase.from("studio_data_sources").select("key, grp, label, type, description, sample, workflow").eq("active", true).order("grp").order("label"));
+  }
   if (error) { catalogue = null; throw new Error(error.message); }
-  return (data ?? []) as DataSource[];
+  /* STUDIO-CATALOGUE-EMPTY (owner 2026-12-29, sixteen "pick the field it comes from" warnings on Application for Enrolment): an empty
+     answer means the catalogue was read before the admin session was ready (its access rule returns no rows, no error). It is never kept:
+     the next screen reads it again instead of reporting every record variable as unmapped for the rest of the session. */
+  if (!data?.length) { catalogue = null; throw new Error("The list of data fields could not be read: only an Admin can see it."); }
+  return data as DataSource[];
 })());
 
 
@@ -201,6 +210,14 @@ async function issueWith(input: Parameters<typeof issueDocument>[0], c: Template
  * changes until it is approved and connected. Brought in again, it opens the one already here; a part with the same wording is used again.
  * Repeating and conditional markers ({{#each}} / {{#if}}) are kept as written.
  */
+/** FORM-LETTERHEAD: the default letterhead, at its version in use, followed by what uses it (undefined: no default letterhead). */
+export function defaultLetterheadRef(items: StudioItem[], versions: StudioVersion[]): Ref | undefined {
+  // rule-policy: technical form-policies 2026-12-29 owner (FORM-POLICIES): Document Studio form screens (questions, policies, letterhead, publishing); display only, the server checks each step.
+  const it = items.find((i) => i.kind === "letterhead" && i.is_default && i.status === "active");
+  const v = it ? versionInUse(versions, it.id) : undefined;
+  return it && v ? { item: it.id, version: v.id, mode: "follow" } : undefined;
+}
+
 export async function importWorkflowTemplate(workflow: string): Promise<{ template: string; existing?: boolean }> {
   const label = WORKFLOWS.find((w) => w.id === workflow)?.label ?? workflow;
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
@@ -251,16 +268,21 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
     const p = await studio<{ version: string }>("approve", { item: r.item, class: "minor", note: `The live ${base} version ${String(tpl.version)}` });
     return { item: r.item, version: p.version };
   };
+  // FORM-LETTERHEAD (owner 2026-12-29: "inherit letterhead which is default"): with a default letterhead, the brought-in form prints on it;
+  // its own header and footer are kept only when the college has no default letterhead yet.
+  // rule-policy: technical form-letterhead 2026-12-29 owner (FORM-LETTERHEAD): a form or letter brought into Studio prints on the default letterhead; display and steps the server checks.
+  const lh = defaultLetterheadRef(items, versions);
   const made: Record<string, Ref> = {};
-  if (split.header.trim()) made.header = await publish("header", `${base}: header`, split.header);
-  if (split.later.trim()) made.header_later = await publish("header", `${base}: header of later pages`, split.later);
-  if (split.footer.trim()) made.footer = await publish("footer", `${base}: footer`, split.footer);
+  if (!lh && split.header.trim()) made.header = await publish("header", `${base}: header`, split.header);
+  if (!lh && split.later.trim()) made.header_later = await publish("header", `${base}: header of later pages`, split.later);
+  if (!lh && split.footer.trim()) made.footer = await publish("footer", `${base}: footer`, split.footer);
   made.body = await publish("body", `${base}: body`, split.body);
   const content: TemplateContent = {
     title: String(tpl.title ?? base),
     // an empty form is Skyline's own questions, unchanged; the letters without questions have none to manage
     ...(isForm || tpl.form ? { form: readForm(tpl.form) ?? EMPTY_FORM, form_kind: workflow } : {}),
-    overrides: { ...(made.header ? { header: made.header } : { header: { removed: true } }), ...(made.footer ? { footer: made.footer } : { footer: { removed: true } }), ...(made.header_later ? { header_later: made.header_later } : {}), logo: { removed: true } },
+    ...(lh ? { letterhead: lh } : {}),
+    overrides: lh ? {} : { ...(made.header ? { header: made.header } : { header: { removed: true } }), ...(made.footer ? { footer: made.footer } : { footer: { removed: true } }), ...(made.header_later ? { header_later: made.header_later } : {}), logo: { removed: true } },
     blocks: [{ type: "part", part: made.body, label: `${label} body` }],
     variables: split.variables,
   };

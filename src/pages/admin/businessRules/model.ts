@@ -111,7 +111,7 @@ export const BUSINESS_RULE_IDS = new Set([
   "finance.course_fee_deposit_cap", "finance.course_fee_suggestions",
   "hrms.applicant_document_checklist", "hrms.breaks_paid_default", "hrms.default_ordinary_hours", "hrms.usual_workdays",
   "hrms.document_expiring_soon_days", "hrms.staff_document_link_days", "hrms.staff_offer_link_days", "hrms.pay_frequencies",
-  "hrms.rejected_reapply_days", "hrms.staff_minimum_age",
+  "hrms.rejected_reapply_days", "hrms.staff_minimum_age", "hrms.tfn_required",
   "lms.attendance_alert_threshold", "lms.attendance_alert_min_marks", "lms.coe_weekly_study_hours", "lms.voe_weekly_study_hours",
   "lms.course_working_days", "lms.join_dates", "lms.optional_holidays_stop_classes", "lms.auto_intake_create", "lms.course_auto_go_live",
   "lms.intake_manual_placement_reason",

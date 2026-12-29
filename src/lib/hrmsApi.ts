@@ -334,8 +334,8 @@ export type PayExtraKind = "allowance" | "deduction" | "reimbursement";
 export interface PayrollSuper { choice: "" | "default" | "own" | "smsf"; fundId: string; fundName: string; fundAbn: string; usi: string; member: string; accountName: string; serviceAddress: string; bsb: string; last3: string; missing: string[]; text: string }
 /** Ready to be paid: what is missing stops their hours, a warning does not. */
 export interface PayReady { ready: boolean; missing: { field: string; label: string }[]; warnings: { field: string; label: string }[] }
-/** `whm`: payroll sets their tax in Xero. The tax file number itself is never here, only that Xero has it (who, when) or why there is none. */
-export interface XeroTaxHere { whm: boolean; residency: "" | "resident" | "foreign"; threshold: "" | "yes" | "no"; loan: "" | "yes" | "no"; jobType: "" | "full_time" | "part_time" | "casual"; tfnReason: string; tfnGivenAt: string; tfnGivenBy: string }
+/** `whm`: payroll sets their tax in Xero. The tax file number itself is never here, only that Xero has it (who, when) or, where the business rule allows it, why there is none. */
+export interface XeroTaxHere { whm: boolean; residency: "" | "resident" | "foreign"; threshold: "" | "yes" | "no"; loan: "" | "yes" | "no"; jobType: "" | "full_time" | "part_time" | "casual"; tfnReason: string; tfnGivenAt: string; tfnGivenBy: string; /** The business rule is on: no reason can be chosen in place of the number. */ numberRequired: boolean }
 /** `tfn`: "number" when one is typed for this request (never the number itself), or why there is none. */
 export interface TaxForm { taxResidency: string; taxThreshold: string; studyLoan: string; jobType: string; tfn: string }
 export interface XeroPerson {

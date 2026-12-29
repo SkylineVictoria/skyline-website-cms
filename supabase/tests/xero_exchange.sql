@@ -3,7 +3,12 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(410);
+select plan(437);
+-- PAYROLL-ADDRESS-TFN: the older cases below are about the choices that come back when the rule is switched off
+create function pg_temp.tfn_rule(p boolean) returns void language sql as $$
+  update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', to_jsonb(p)) where v.state = 'published' and v.rule_id = (select r.id from public.business_rules r where r.identifier = 'hrms.tfn_required' and r.scope_key = '') $$;
+select is(hr.tfn_required(), true, 'a tax file number is required unless SLIT switches the rule off');
+select pg_temp.tfn_rule(false);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -318,7 +323,7 @@ select is((public.hr_xero_state())->>'earningsRateId', 'R-ORD', '...and the othe
 select is((public.hr_xero_hours(pg_temp.v('zp')))->'block', '[]'::jsonb, 'nothing stops it now');
 select is((select array[s->>'state', s->>'ordinary', s->>'overtime'] from pg_temp.xh(1) s), array['ready', '8.00', '3.00'], 'ordinary and overtime are separate');
 select is((select s->>'reason' from pg_temp.xh(2) s), 'Their hours need a look first', 'hours that need a look are not sent');
-select is((select array[s->>'state', s->>'reason'] from pg_temp.xh(5) s), array['blocked', 'Not matched to a Xero employee'], 'salaried staff are matched too, for their leave');
+select is((select array[s->>'state', s->>'reason'] from pg_temp.xh(5) s), array['blocked', 'Not matched to a Xero employee. Missing: Date of birth, Home address in Australia, Start date, Job title, Bank account name, BSB, Bank account number, Resident for tax, Tax-free threshold, Study or training loan, Tax file number, or why there is none'], 'salaried staff are matched too, for their leave');
 select is((select s->>'state' from pg_temp.xh(6) s), 'outside', 'a subcontractor is not paid through Xero');
 select is((select s->'time'->>'reason' from pg_temp.xh(5) s), 'Paid by salary, no timesheet needed', 'salaried staff get no timesheet');
 select pg_temp.su();
@@ -652,6 +657,34 @@ update hr.xero_link set earnings_rate_id = 'R-ORD', payroll_calendar_id = 'CAL' 
 select is(pg_temp.read7('{"super":{"memberships":[],"lines":0},"extras":[]}'), 1, 'their details are read');
 select is(hr.xero_person_json(pg_temp.zp(7))->'ready', '{"ready":true,"missing":[],"warnings":[{"field":"super","label":"Super is missing. The law requires it"}]}'::jsonb, 'ready to be paid; missing super is a warning only');
 select is(pg_temp.row7('super')->>'state', 'same', 'nothing to compare while nobody has super details');
+-- PAYROLL-ADDRESS-TFN (owner 2026-12-29): a tax file number is required before somebody is added to payroll; the rule can be switched off
+select pg_temp.tfn_rule(true);
+select is(hr.xero_person_json(pg_temp.zp(7))->'ready', '{"ready":true,"missing":[],"warnings":[{"field":"super","label":"Super is missing. The law requires it"},{"field":"tfn","label":"Tax file number missing"}]}'::jsonb, 'somebody in Xero without a number is still paid, with a warning');
+select is((select array[pg_temp.row7('tfn')->>'state', pg_temp.row7('tfn')->>'send']), array['same', 'false'], '...and nothing about them changes in Xero');
+select is(pg_temp.read7('{"super":{"memberships":[],"lines":0},"extras":[],"tax":{"residency":"resident","threshold":"yes","loan":"no","jobType":"full_time","scale":"REGULAR","tfn":""}}'), 1, 'Xero shows no number and no reason');
+select is((select array[pg_temp.row7('tfn')->>'send', p->'ready'->>'ready', p->'ready'->'warnings'->1->>'label'] from hr.xero_person_json(pg_temp.zp(7)) p), array['false', 'true', 'Tax file number missing'], 'the old reason is not sent there, and they are still paid');
+select is(pg_temp.read7('{"super":{"memberships":[],"lines":0},"extras":[],"tax":{"residency":"resident","threshold":"yes","loan":"no","jobType":"full_time","scale":"REGULAR","tfn":"number"}}'), 1, 'payroll typed the number in Xero');
+select is((select string_agg(w->>'field', ',') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(7))->'ready'->'warnings') w), 'super', '...and the warning is gone');
+select is(pg_temp.save(7, '{"tax":{"tfn":"NOTQUOTED"}}')->'errors', '{"tfn":"Tax file number needed."}'::jsonb, 'no reason can be chosen in place of the number');
+select is(pg_temp.save(7, '{"tax":{"studyLoan":"no"}}')->>'saved', 'true', '...and everything else is saved without the number');
+select throws_ok($$update hr.employee_tax set no_number_reason = 'NOTQUOTED' where profile_id = pg_temp.zp(7)$$, '23514', 'Tax file number needed.', 'the table refuses a new reason too');
+select throws_ok($$insert into hr.employee_tax(profile_id, no_number_reason) values (pg_temp.zp(5), 'PENDING')$$, '23514', 'Tax file number needed.', '...for anybody');
+select lives_ok($$update hr.employee_tax set updated_at = now() where profile_id = pg_temp.zp(7)$$, 'what was saved before stays as it is');
+create temp table kept_link as select * from hr.xero_employee_links where profile_id = pg_temp.zp(7);
+create temp table kept_person as select * from hr.xero_employees where xero_employee_id = 'ZE7';
+delete from hr.xero_employee_links where profile_id = pg_temp.zp(7); delete from hr.xero_employees where xero_employee_id = 'ZE7';
+select is((select array[p->>'status', p->'missing'->>0, p->'ready'->>'ready', (p->'ready'->'missing')::text] from hr.xero_person_json(pg_temp.zp(7)) p), array['missing', 'Tax file number', 'false', '[{"field": "match", "label": "Not in Xero yet"}, {"field": "tfn", "label": "Tax file number"}]'], 'somebody new without a number is not ready, and it says why');
+select is((public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-B', null))->>'reason', 'Details missing: Tax file number.', '...and is not added, although a reason was saved before');
+select is((public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-B', null, true))->>'outcome', 'send', 'with a number typed for this request they are added');
+select lives_ok($$select public.hr_xero_add_finish(pg_temp.zp(7), 'ZORG-B', null, null, null)$$, 'put back');
+select pg_temp.tfn_rule(false);
+select is((public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-B', null))->>'outcome', 'send', 'the rule switched off: the reason is enough again');
+select lives_ok($$select public.hr_xero_add_finish(pg_temp.zp(7), 'ZORG-B', null, null, null)$$, 'put back again');
+insert into hr.xero_employees select * from kept_person; insert into hr.xero_employee_links select * from kept_link;
+select is(pg_temp.save(7, '{"tax":{"tfn":"NOTQUOTED"}}')->>'saved', 'true', '...and a reason can be chosen');
+select is(pg_temp.save(7, '{"tax":{"tfn":"PENDING"}}')->>'saved', 'true', '...and changed');
+select is(pg_temp.read7('{"super":{"memberships":[],"lines":0},"extras":[]}'), 1, 'as it was');
+select is((select array[has_function_privilege('authenticated', 'hr.tfn_required()', 'execute'), has_function_privilege('service_role', 'hr.employee_tax_guard()', 'execute')]), array[false, false], 'nobody calls the new steps directly');
 -- looking ahead saves nothing
 insert into t select 'look', pg_temp.save(7, '{"rate":"60","super":{"choice":"own","fundId":"F-AUS","member":"M123456"}}', true)::text;
 select is((select v::jsonb->'xero'->'person'->'compare' from t where k = 'look') @> '[{"field":"pay","here":"Hourly $60.00","there":"Hourly $45.00","state":"different"},{"field":"super","here":"AustralianSuper, member M123456","there":"","state":"missing_there"}]'::jsonb, true, 'before saving, the form knows what will change in Xero');
@@ -736,7 +769,15 @@ select is((select fields from hr.xero_pending_updates where profile_id = pg_temp
 update hr.xero_pending_updates set status = 'sending', updated_at = now() where profile_id = pg_temp.zp(7);
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.hr_admin_payroll_clear(pg_temp.zp(7), array['super'], 'Entered by mistake')$$, 'This person is being updated in Xero. Try again in two minutes.', 'not while Xero is answering');
+-- HR-SCREENS-COMPACT: an admin adds, changes or removes the emergency contact; all three answers together, and kept in the history
+select is((public.hr_admin_emergency_save(pg_temp.zp(7), '{"name": "Em Contact", "phone": "0412", "relationship": ""}'))->'errors', '{"phone": "Enter the emergency contact''s phone number.", "relationship": "Enter how they are related."}'::jsonb, 'an emergency contact needs a phone number and a relationship');
+select is((public.hr_admin_emergency_save(pg_temp.zp(7), '{"name": " Em Contact ", "phone": "+61412345678", "relationship": "Sister"}'))->>'saved', 'true', '...then it is saved');
+select pg_temp.su();
+select is((select concat_ws('|', emergency_name, emergency_phone_e164, emergency_relationship) || (select count(*) from hr.staff_audit where profile_id = pg_temp.zp(7) and action = 'emergency_contact_saved') from hr.staff_profiles where id = pg_temp.zp(7)), 'Em Contact|+61412345678|Sister1', '...as typed, with a line in their history');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((public.hr_admin_emergency_save(pg_temp.zp(7), '{}'))->>'saved', 'true', 'all three blank removes it');
 select pg_temp.as('b0000000-0000-0000-0000-000000000002');
+select throws_ok($$select public.hr_admin_emergency_save(pg_temp.zp(7), '{}')$$, '42501', null, 'only an HR admin changes an emergency contact');
 select throws_ok($$select public.hr_admin_payroll_clear(pg_temp.zp(7), array['bank'], 'Entered by mistake')$$, '42501', null, 'only an Admin removes them');
 select pg_temp.su();
 rollback to savepoint clear7;

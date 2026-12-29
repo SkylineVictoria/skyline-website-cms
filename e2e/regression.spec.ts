@@ -5603,6 +5603,48 @@ test("POLICY-LINK: a Compliance policy is linked to its Document Studio policy, 
   expect(sql(`select coalesce(studio_item_id::text, 'none') from public.compliance_policies where id = '${policy}'`)).toBe("none");
 });
 
+test("FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and the answer keeps the version read", async ({ page }) => {
+  test.setTimeout(180_000);
+  const admin = await createAdmin("studio-fpr");
+  const client = await signedInClient(admin.email);
+  const tag = person("wf-fpr").local.slice(-6), name = `ZZ Read form ${tag}`, policyName = `ZZ Read policy ${tag}`;
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: earlier runs
+  const agency = wfAgency("form policies read");
+  const studentId = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Zz Fpr Student ${tag}', 'zz.fpr.student.${tag}@example.test') returning id`).split("\n")[0];
+  const student = await wfPortalUser("fpr-student", agency, "student", studentId);
+  const create = async (kind: string, title: string, content: Record<string, unknown>) => {
+    const r = await client.rpc("studio", { p_action: "create", p_args: { kind, name: title, content } }); expect(r.error?.message ?? "").toBe(""); const id = (r.data as { item: string }).item;
+    for (const action of ["submit", "approve"]) expect((await client.rpc("studio", { p_action: action, p_args: { item: id } })).error?.message ?? "").toBe("");
+    return id;
+  };
+  const current = (id: string) => sql(`select public.studio_latest_published('${id}')`);
+  const footer = await create("footer", `ZZ Fpr footer ${tag}`, { html: "<p>ZZ fpr footer</p>" });
+  const lh = await create("letterhead", `ZZ Fpr letterhead ${tag}`, { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: footer, version: current(footer), mode: "follow" } });
+  const policy = await create("policy", policyName, { html: "<h2>ZZ what this form is under</h2><p>SLIT keeps your answer for seven years.</p>", parts: [{ role: "letterhead", item: lh, version: current(lh), mode: "follow" }] });
+  const item = await create("form_template", name, { title: name, form_kind: "custom_form", form: { removed: [], changed: {}, added: [{ key: "x_zz_agree", label: "Do you agree?", type: "yes_no", required: true, step: "questions", by: "student" }] },
+    blocks: [{ type: "part", part: { item: policy, version: current(policy), mode: "follow" } }], variables: [] });
+  const pub = await client.rpc("studio_forms", { p_action: "publish", p_args: { item, audiences: ["student"] } }); expect(pub.error?.message ?? "").toBe("");
+  // the exact policy version the published form links
+  const policyNumber = sql(`select format('%s.%s.%s.%s', pv.major, pv.minor, pv.patch, pv.revision) from public.studio_form_live l join public.studio_versions fv on fv.id = l.version_id join public.studio_versions pv on pv.id::text = fv.content #>> '{blocks,0,part,version}' where l.item_id = '${item}'`);
+  await signInThroughTheForm(page, student.email);
+  await page.getByTestId("privacy-notice").getByRole("button").click({ timeout: 60_000 });
+  await page.getByTestId("my-forms-open").click();
+  const form = page.getByTestId("my-form");
+  await expect(form.getByTestId("my-form-policies")).toContainText(`${policyName} version ${policyNumber}`, { timeout: 30_000 });
+  await form.getByTestId("my-form-policies").locator("summary").click();
+  await expect(form.getByTestId("my-form-policies")).toContainText("SLIT keeps your answer for seven years.");
+  await form.getByRole("radio", { name: "Yes" }).check();
+  await form.getByTestId("my-form-send").click();
+  await expect(form.getByTestId("my-form-error")).toContainText("Tick that you have read the policies of this form.");
+  expect(sql(`select count(*) from public.studio_form_responses where item_id = '${item}'`)).toBe("0");
+  await form.getByTestId("my-form-read").check();
+  await shot(page, "form-policies-read");
+  await form.getByTestId("my-form-send").click();
+  await expect(page.getByTestId("my-forms-bar")).toContainText("was sent", { timeout: 30_000 });
+  expect(sql(`select (policies #>> '{0,name}') || '|' || (policies #>> '{0,number}') || '|' || (policies_read_at is not null)::text from public.studio_form_responses where item_id = '${item}'`)).toBe(`${policyName}|${policyNumber}|true`);
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
+});
+
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
   const admin = await createAdmin("studio-wizard");
   const tag = Date.now().toString(36);

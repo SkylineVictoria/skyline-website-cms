@@ -4,6 +4,18 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 FORM-POLICIES-READ: the person reads the policies a form links and ticks them; the answer keeps which versions (migration 20261229110000, no Edge Function)
+Owner "Finish all plz"; specification "Complete Universal Form Builder, Policy Management and Workflow Integration", section 7 and test scenario 10. Built on main after FORM-REQUESTS-MORE and FILL-IN-WORDING (other sessions), which already let a form link policies in Studio and send complaints, appeals, refunds, transfers and incidents; an earlier branch of this session that duplicated those was dropped, unreleased.
+- Workspace (students, staff, agents): a form that links policies shows each one, in its published version, above Send. It is not sent without "I have read ..."; the server refuses it too.
+- The answer keeps each policy's name and version and the time it was read; Admins get it with the answer.
+- A policy's own details ({{organisation_name}}, {{approval_date}}, {{last_review_date}}, {{next_review_date}}, its name and version) are filled in when it is shown inside a form: from the version record, the organisation's details and, for the next review, the Compliance register (POLICY-LINK). Found on hosted: the three live policies print such details, which showed blank. The application form's policies come from the same function and gain the same.
+- One function now works out a policy's next review; the Compliance register reads it too.
+- Limit: a detail nothing can fill (a next review for a policy not linked in the register) still shows blank; publishing is not stopped for it.
+- Released: rolled-back trial on hosted with a real student, Admin and live policy, 9 checks passed, nothing left behind; migration applied with its history row; one push (the screen only shows policies where the database returns them).
+- Checks: type-check, lint, build, 19 offline tests, deno check on 64 functions, AVETMISS gate, business rules: pass. Fresh lab (1386 versions), 34 SQL suites: 33 pass in full (studio_relations 443/443, 12 new cases), phase2_authorization_red has its one known case. Browser: FORM-POLICIES-READ passes, and POLICY-LINK and 9 others.
+- Browser tests outdated on main before this change (11, all at Document Studio admin steps the STUDIO-SIMPLE / FORM-STEPS redesign moved; they fail the same way with this change taken out; that redesign's entry says its browser tests were not run): UNIVERSAL-FORMS, UNIVERSAL-FORMS-MORE, FORM-REQUESTS, STUDIO-FORMS, STUDIO-FORMS-REST, STUDIO-DRAFT, STUDIO-RELIES-ON, STUDIO-WORKFLOWS, TEMPLATE-WIZARDS, NEW-VERSION-FIRST, WIZARD-FLOWS. Not repaired here: those screens are still being changed by another session.
+- rules-register: FORM-POLICIES-READ (2 fixed rules added, topic Documents)
+
 ## 2026-12-29 PAYROLL-ONE-PLACE stage 3: check the pay in Skyline, finish in Xero (live: migration 20261229100000, xero-push 22)
 Owner task "Finish the HRMS and Xero payroll integration", stage 3 of 3, under its one-time release approval. rules-register: PAYROLL-ONE-PLACE
 - Step 3 "Check the pay": "Prepare the pay run" makes the draft pay run of that period in Xero, once. Then every person's hours, pay before tax, tax, super and net pay, and the totals. They are read from Xero for the screen only: nothing of it is stored or logged, and only HR Admins can ask.

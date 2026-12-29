@@ -8,12 +8,14 @@ import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import { Button } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
+import { PolicyList } from "@/pages/agency/components/FormPolicies";
 import { answerProblem, conditionHolds, type AddedField } from "../../../supabase/functions/_shared/document-form";
 
 interface MyForm { item: string; /** the exact version this person opened: the answer is sent for it, and refused if the form changed meanwhile */ version: string; title: string; description: string | null; number: string; questions: AddedField[]; sent_at: string | null;
   /** the answer can be changed while the form is open */ allow_changes: boolean; /** staff do not see who answered */ anonymous: boolean; /** an Admin sent a reminder */ reminded: boolean;
   /** it can be sent again */ repeatable: boolean; closes_at: string | null; /** the request sending it makes, in plain words */ sends: string | null;
   draft: { answers: Record<string, string>; files: Record<string, string>; saved_at: string; earlier_version: boolean } | null;
+  /** the policies of this version, to read before sending */ policies: Array<{ name: string; number: string; html: string }> | null;
   answers: Record<string, string> | null; files: Record<string, string> | null }
 interface MyRequest { reference: string | null; item: string; title: string; submitted_at: string; sends: string | null; state: { status: string; label: string; outcome: string | null } }
 const DOC = "__doc";
@@ -34,6 +36,7 @@ export function MyFormsGate() {
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
   const [draftNote, setDraftNote] = useState("");
+  const [read, setRead] = useState(false);
   // one key for each time a form is opened: a retry or a double click with it is answered once by the server
   const sendKey = useRef("");
   const draftTimer = useRef<number | undefined>(undefined);
@@ -54,7 +57,7 @@ export function MyFormsGate() {
   // an answer being changed starts from what was sent, a started form from its draft; a file keeps its place beside its name
   const start = (f: MyForm) => {
     const changing = Boolean(f.sent_at && f.allow_changes);
-    setOpen(f); setAnswers(changing ? withFiles(f.answers, f.files) : withFiles(f.draft?.answers, f.draft?.files)); setErrors({}); setError("");
+    setRead(false); setOpen(f); setAnswers(changing ? withFiles(f.answers, f.files) : withFiles(f.draft?.answers, f.draft?.files)); setErrors({}); setError("");
     setDraftNote(!changing && f.draft ? (f.draft.earlier_version ? "The form has changed since you started it. Your saved answers are filled in where the questions are still there: check them." : `Your draft from ${when(f.draft.saved_at)} is filled in.`) : "");
     sendKey.current = crypto.randomUUID();
   };
@@ -85,9 +88,10 @@ export function MyFormsGate() {
     const found = Object.fromEntries(asked.map((q) => [q.key, answerProblem(q, answers[q.key])]).filter(([, why]) => why));
     setErrors(found);
     if (Object.keys(found).length) { setError("Check the answers marked below."); return; }
+    if (open.policies?.length && !read) { setError("Tick that you have read the policies of this form."); return; }
     window.clearTimeout(draftTimer.current);
     setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("my_form_submit", { p_item: open.item, p_version: open.version, p_key: sendKey.current, p_answers: Object.fromEntries(asked.map((q) => [q.key, answers[q.key] ?? ""])), p_files: filesOf(answers) });
+    const { data, error: e } = await supabase.rpc("my_form_submit", { p_item: open.item, p_version: open.version, p_key: sendKey.current, p_read: read, p_answers: Object.fromEntries(asked.map((q) => [q.key, answers[q.key] ?? ""])), p_files: filesOf(answers) });
     setBusy(false);
     // the form was published again while it was open: the questions shown are no longer the form, so nothing is sent; the list is read again
     if (e) { setError(e.message); if (e.hint === "form_changed" || e.code === "40001") void load(); return; }
@@ -141,6 +145,10 @@ export function MyFormsGate() {
         {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700" data-testid="my-form-error">{error}</p> : null}
         <AddedFields idPrefix="my-form-" fields={open.questions} answers={answers} errors={errors} onUpload={upload}
           onChange={(name, value) => { setAnswers((a) => { const next = { ...a, [name]: value }; saveDraft(open, next); return next; }); setErrors((x) => ({ ...x, [name]: "" })); setError(""); }} />
+        {/* // rule-policy: technical form-policies-read 2026-12-29 owner (FORM-POLICIES-READ): the policies of a form are read before it is sent, and the answer keeps which versions (fixed rules FORM-POLICIES-READ); display and steps the server enforces, no configurable value. */}
+        {open.policies?.length ? <div className="space-y-2 border-t border-background-200 pt-4" data-testid="my-form-policies"><PolicyList policies={open.policies} />
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={read} onChange={(e) => { setRead(e.target.checked); setError(""); }} data-testid="my-form-read" />
+            <span>I have read {open.policies.length === 1 ? `the ${open.policies[0].name}` : `these ${open.policies.length} policies`}. <span className="text-foreground-500">The version you read is kept with your answer.</span></span></label></div> : null}
       </div>
     </Drawer> : null}
   </>;

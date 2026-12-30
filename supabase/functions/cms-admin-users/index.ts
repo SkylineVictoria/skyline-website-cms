@@ -166,8 +166,11 @@ Deno.serve(forTenant(async (req) => {
       .maybeSingle();
     profile = byId ?? null;
 
-    if (!profile || profile.status !== "Active" || profile.role !== "Admin" || profile.must_change_password) {
-      return json({ error: "Administrator access required." }, 403);
+    // MULTI-TENANT: a platform administrator may invite the first Admin of an organisation they do not work for, and nothing else.
+    const isAdmin = profile?.status === "Active" && profile.role === "Admin" && !profile.must_change_password;
+    if (!isAdmin) {
+      const { data: platform } = await createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: authHeader } } }).rpc("platform_me");
+      if (platform?.admin !== true || peek.action !== "invite" || peek.role !== "Admin") return json({ error: "Administrator access required." }, 403);
     }
     // MFA (owner 2026-12-22): the admin check above reads cms_users with the service role, so two-step sign-in is checked here too.
     // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA)
@@ -202,6 +205,11 @@ Deno.serve(forTenant(async (req) => {
         let authUserId = "";
         let inviteLink: string | null = null;
         let emailSent = false;
+
+        // MULTI-TENANT: somebody who already signs in at another organisation keeps that login; this organisation is added to it.
+        const { data: joined, error: joinError } = await admin.rpc("staff_join_here", { p_email: email, p_role: role });
+        if (joinError) return json({ error: "Could not add this person." }, 500);
+        if (joined?.found) return joined.error ? json({ error: joined.error }, 409) : json({ ok: true, id: joined.id, authUserId: joined.authUserId, emailSent: false, inviteLink: null, joined: true });
 
         // 1) The CMS profile first: the identity trigger decides before any login or email exists.
         const reserved = await reserveProfile(admin, { email, name, role });

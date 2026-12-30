@@ -52,6 +52,16 @@ begin
   begin insert into public.agents(full_name, email, business_id) values ('ZZ','zz.x@blackhole.postmarkapp.com', xa); bad := bad || ' links to A'; exception when others then seen := seen + 1; end;
   begin insert into public.agency_memberships(user_id, agency_id, role, status) values (gen_random_uuid(), xa, 'agent', 'Active'); bad := bad || ' joins A'; exception when others then seen := seen + 1; end;
   execute 'reset role'; insert into _i values ('B cannot write for A or link to A', bad = '' and seen = 3, bad);
+  -- an Admin of an RTO is not a platform administrator and cannot become one; a switched-off part is refused before its function runs
+  bad := ''; execute 'set local role authenticated';
+  begin perform public.platform_rtos(); bad := bad || ' platform list'; exception when insufficient_privilege then null; end;
+  begin perform public.platform_admin_set('zz.isolation.b@blackhole.postmarkapp.com', true); bad := bad || ' platform admin'; exception when insufficient_privilege then null; end;
+  begin insert into public.platform_admins(auth_user_id) values (ub); bad := bad || ' platform row'; exception when others then null; end;
+  begin insert into public.tenant_modules(tenant_id, module, enabled) values (b, 'social', true); bad := bad || ' module row'; exception when others then null; end;
+  execute 'reset role'; insert into _i values ('B''s Admin cannot do platform work', bad = '', bad);
+  insert into public.tenant_modules(tenant_id, module, enabled) values (b, 'social', false); perform set_config('request.path', '/rpc/social_posts_list', true); bad := 'open';
+  execute 'set local role authenticated'; begin perform tenancy.pre_request(); exception when insufficient_privilege then bad := ''; end; execute 'reset role'; perform set_config('request.path', '', true);
+  insert into _i values ('a switched-off part is refused on the server', bad = '', bad);
   -- the shared official lists
   bad := ''; execute 'set local role authenticated';
   foreach c in array array['public.avetmiss_codes','public.avetmiss_code_aliases','public.admin_menu_items','public.compliance_rules','hr.public_holidays'] loop

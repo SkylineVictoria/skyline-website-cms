@@ -1394,4 +1394,10 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Agencies are shared, their work is not", why: "An agency can work with several organisations. Each one sees only its own agreement, commission and applications with that agency.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "A person who works with several organisations opens each one at its own address", why: "The user menu lists their other organisations. Opening one signs them in there; the two-step code is asked again.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Only a platform administrator sets up, changes or suspends an organisation", why: "Being an Admin of an organisation does not make somebody a platform administrator. Every platform step is kept in the platform's log.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "A part of Skyline that is switched off for an organisation is refused everywhere", why: "Its screens are hidden and the server refuses it too. Nothing is deleted; switching it on again brings everything back.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "A person who works for several organisations has the same role at each", why: "One email keeps one role. Adding somebody who already signs in at another organisation adds this one to the login they have.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

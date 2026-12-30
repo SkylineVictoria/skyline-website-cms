@@ -16,7 +16,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isServiceCaller } from "./service-role.ts";
 import { sayFor, setRtoHook } from "./per-rto.ts";
 
-export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; hosts: string[]; env: Record<string, string>; inactive?: boolean }
+export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; hosts: string[]; env: Record<string, string>; modulesOff?: string[]; inactive?: boolean }
 type Store = { rto: Rto | null; host: string | null; site: string | null; platform: boolean; proven?: boolean };
 export type PlatformRpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>;
 /** Answers what the database is asked: ["device", hash], ["connection", id], ["certificate_key", id], ["founding", ""]. */
@@ -177,6 +177,15 @@ function ownServer(request: Request): boolean {
   return secret.length >= 16 && [env("DOCUMENT_EXTRACTION_WORKER_SECRET"), env("PUBLIC_ASSISTANT_WORKER_SECRET")].includes(secret);
 }
 
+/** The part of Skyline a function belongs to; an organisation without that part gets no answer from it. */
+const PART: Record<string, string> = {
+  "attendance-agent": "attendance", "attendance-files": "attendance", "board-photo": "board", "booking-guest": "bookings", "calendly-admin": "bookings", "career-writer": "career",
+  "compliance-auditor": "compliance", "compliance-pack": "compliance", "digital-id-check": "digital_id", "intake-groups": "communication", "public-assistant": "assistant", "public-assistant-index": "assistant",
+  "social-enquiry": "social", "social-inbox": "social", "social-insights": "social", "social-maker": "social", "social-publish": "social", "social-webhook": "social", "support-ticket-mail": "support", "xero-push": "hr",
+  "portal-self-register": "agencies", "omara-discovery": "agencies",
+};
+const partOf = (request: Request) => { const path = new URL(request.url).pathname.split("/").filter(Boolean); return PART[path[path.indexOf("v1") + 1] ?? ""] ?? null; };
+
 /** Wraps a function's handler. See the top of this file. */
 export function forTenant(handler: (request: Request) => Response | Promise<Response>, options: TenantOptions = {}) {
   return async (request: Request): Promise<Response> => {
@@ -201,6 +210,8 @@ export function forTenant(handler: (request: Request) => Response | Promise<Resp
       }
       // 503 for a computer or a provider: they keep what they have and try again, so nothing is lost while an RTO is suspended.
       if (rto?.inactive) return refused("This organisation is not active", options.find ? 503 : 403, request);
+      const part = partOf(request);
+      if (rto && part && rto.modulesOff?.includes(part)) return refused("This part of Skyline is switched off for your organisation.", options.find ? 503 : 403, request);
     } catch (cause) {
       console.error("tenant:", cause instanceof Error ? cause.message : "failed");
       return refused("Something went wrong on our side. Please try again.", 503, request);

@@ -24,7 +24,7 @@ export const peopleList = () => rpc<People>("people_list", undefined, "The list 
 export const peopleCounts = () => rpc<PeopleCounts>("people_counts", undefined, "The count could not be loaded.");
 export const setAccess = (key: string, access: SystemAccess, reason: string) => rpc<People>("people_access_set", { p_key: key, p_access: access, p_reason: reason }, "The access could not be changed.");
 export const accessHistory = (key: string) => rpc<AccessChange[]>("people_access_history", { p_key: key }, "The log could not be loaded.");
-export const addStaffRecord = (cmsId: string, first: string, last: string) => rpc<People>("people_staff_add", { p_cms: cmsId, p_first: first, p_last: last }, "The staff record could not be added.");
+export const addStaffRecord = (cmsId: string, first: string, last: string, jobType: string) => rpc<People>("people_staff_add", { p_cms: cmsId, p_first: first, p_last: last, p_job_type: jobType }, "The staff record could not be added.");
 export const joinStaffRecord = (staffId: string) => rpc<People>("people_staff_link", { p_staff: staffId }, "The staff record could not be joined.");
 export const notDuplicate = (a: string, b: string) => rpc<null>("people_not_duplicate", { p_a: a, p_b: b }, "Your answer could not be saved.");
 

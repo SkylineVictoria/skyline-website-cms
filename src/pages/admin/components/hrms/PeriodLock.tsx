@@ -8,6 +8,7 @@ import { ALERT } from "@/components/hr/HrUi";
 import { AdminError, Button } from "@/pages/admin/components/ui";
 import { periodTimesheets, setPeriodStatus, type PeriodTimesheets } from "@/lib/hrmsApi";
 import PersonLine from "@/components/hr/PersonLine";
+import { JobTypesNeeded } from "./JobType";
 import { whyLook } from "@/lib/approveHours";
 import { fmtDate, fmtRange } from "@/lib/hrTime";
 import { showName } from "@/lib/personName";
@@ -26,7 +27,7 @@ export function LockCheck({ periodId, onClose, onDone }: { periodId: string; onC
     try { await setPeriodStatus(periodId, "locked"); onDone("Period locked. The leave earned was added to the balances."); }
     catch (e) { setError(e instanceof Error ? e.message : "The period could not be locked."); setBusy(false); }
   };
-  const p = data?.period, finished = !!p?.ended, waiting = (data?.employees ?? []).filter((r) => r.state !== "approved"), clear = finished && !waiting.length;
+  const p = data?.period, finished = !!p?.ended, waiting = (data?.employees ?? []).filter((r) => r.state !== "approved"), untyped = (data?.employees ?? []).filter((r) => !r.employmentType), clear = finished && !waiting.length;
   return <Modal open title="Check before locking" onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button icon="ri-lock-line" disabled={!clear || busy} title={!data || clear ? undefined : "First put right what is listed"} onClick={() => void lock()} data-testid="lock-confirm">{busy ? "Locking…" : "Lock period"}</Button></>}>
     {error && !data ? <AdminError compact message={error} onRetry={() => setRetry((x) => x + 1)} /> : !p ? <LoadingState variant="list" rows={3} label="Checking the period" /> : <div className="fade-in" data-testid="lock-check">
       <p className="text-sm font-semibold text-foreground-950">{fmtRange(p.startDate, p.endDate)}</p>
@@ -34,6 +35,7 @@ export function LockCheck({ periodId, onClose, onDone }: { periodId: string; onC
         <Check testId="lock-finished" ok={finished} title={finished ? "The period is finished" : `The period ends on ${fmtDate(p.endDate)}. It can be locked from the next day.`} />
         <Check testId="lock-approved" ok={!waiting.length} title={waiting.length ? `${waiting.length} not approved` : "Everybody is approved"}>{waiting.length ? <ul className="space-y-2">{waiting.map((r) => <li key={r.profileId}><span className="font-medium text-foreground-900">{showName(r.name)}</span>{whyLook(r).length ? `: ${whyLook(r).join(", ")}` : ""}<PersonLine text={r.email} /></li>)}</ul> : null}</Check>
       </ul>
+      <JobTypesNeeded people={untyped} className="mt-3" onDone={() => setRetry((x) => x + 1)} />
       <p className="mt-3 text-sm text-foreground-700">Locking stops corrections and adds the leave earned in this period to the balances, once. It does not pay anyone.</p>
       {error ? <p role="alert" className={`mt-3 ${ALERT}`}>{error}</p> : null}
     </div>}

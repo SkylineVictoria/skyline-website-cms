@@ -8,6 +8,7 @@ import { Steps } from "@/pages/admin/components/cohorts-simple/batchKit";
 import LoadingState from "@/components/ui/LoadingState";
 import PersonLine from "@/components/hr/PersonLine";
 import { AdminError, Button, Card, EmptyState, Select } from "@/pages/admin/components/ui";
+import { JobTypesNeeded } from "@/pages/admin/components/hrms/JobType";
 import { PayrollDrawer } from "@/pages/admin/components/hrms/PayrollCard";
 import PayRunCheck, { type PayRunState } from "@/pages/admin/components/hrms/PayRunCheck";
 import PayrollSend from "@/pages/admin/components/hrms/PayrollSend";
@@ -130,6 +131,7 @@ export default function PayrollPage() {
       {s.orgChange ? <Message strong title={s.orgChange.to === s.orgChange.from ? `${s.orgChange.to} is a new organisation in Xero (it was reset).` : `Xero is now connected to ${s.orgChange.to} (it was ${s.orgChange.from}).`} testId="xero-org-change"
         action={<Button size="sm" variant="outline" onClick={() => void xeroChangeSeen().then(setS, (e: unknown) => setError(messageOf(e)))} data-testid="xero-org-seen">OK</Button>}>The matches and choices of the old organisation were cleared; what was sent before is kept. Check Payroll setup again.</Message> : null}
       {h && !finished && h.block.length && connected ? <Message strong title={h.block[0]} testId="payroll-blocked" action={<Button size="sm" onClick={() => setSetup(true)} data-testid="step-setup">Open Payroll setup</Button>}>{h.block.slice(1).join(" ")}</Message> : null}
+      {h?.period.status === "open" ? <JobTypesNeeded onDone={setNotice} /> : null}
       {know ? <Fold label={`${know} ${know === 1 ? "thing" : "things"} to know`} testId="payroll-know"><div className="space-y-2">
         {h!.remove.length ? <Message title="Delete this leave in Xero (Payroll › Leave)." testId="payroll-remove">It was cancelled in Skyline after it was sent.<ul className="mt-1 list-disc pl-5">{h!.remove.map((r) => <li key={r.requestId}>{showName(r.name)}: {r.type}, {fmtRange(r.from, r.to)}, {hoursLabel(r.hours)}</li>)}</ul></Message> : null}
         {h!.leavers.length ? <Message title="Left Skyline, still active in Xero." testId="payroll-leavers">Payroll does the final pay and the leave payout in Xero, and ends the employment there.{who(h!.leavers)}</Message> : null}

@@ -4,7 +4,7 @@ import { hrList, hrNumber, hrObject, megabytes, onHrRules } from "@/lib/hrRules"
 
 export type EmploymentType = "full_time" | "part_time";
 export const EMPLOYMENT_TYPES: readonly EmploymentType[] = ["full_time", "part_time"];
-/** Labels for every employment type a record may hold: job ads use full_time / part_time; staff records add contract (casual: legacy rows only). */
+/** Labels for every employment type a record may hold: job ads use full_time / part_time; staff records add contract and casual. */
 // JOB-TYPES-AU (owner 2026-12-22: "use only australian job types"): the same names as _shared/hr-template.ts JOB_TYPE_LABEL; keys unchanged.
 // rule-policy: technical job-types-au 2026-12-22 owner (JOB-TYPES-AU): the names of the job types; no configurable value.
 export const EMPLOYMENT_TYPE_LABEL: Record<EmploymentType | "contract" | "casual", string> = { full_time: "Full-time contract", part_time: "Part-time contract", contract: "Subcontractor", casual: "Casual" };
@@ -18,18 +18,25 @@ export let EMPTY_JOB: JobForm = { title: "", description: "", employmentType: "f
 
 /** Employment types a staff record may be given, and the ones a job ad may use (Business Rule hrms.employment_types; the database
  * checks the same in hr_admin_staff_employment_save / hr_admin_onboarding_pay_save / hr_admin_job_save). A record keeps a type it has. */
-export type StaffEmploymentType = EmploymentType | "contract";
-const ALL_STAFF_TYPES: readonly StaffEmploymentType[] = ["full_time", "part_time", "contract"];
+export type StaffEmploymentType = EmploymentType | "contract" | "casual";
+const ALL_STAFF_TYPES: readonly StaffEmploymentType[] = ["full_time", "part_time", "contract", "casual"];
 export let STAFF_EMPLOYMENT_TYPES: StaffEmploymentType[] = [...ALL_STAFF_TYPES];
+/** The ones an offer can be made for: there is no offer letter for casual staff (HR-CASUAL-LEAVE), so they are added as Active. */
+// rule-policy: technical hr-casual-leave 2026-12-30 owner (HR-CASUAL-LEAVE): Casual only on the record of active staff; the database refuses it in offer details; no configurable value.
+const forOffer = (types: readonly StaffEmploymentType[]) => types.filter((k): k is OfferEmploymentType => k !== "casual");
+export type OfferEmploymentType = Exclude<StaffEmploymentType, "casual">;
+export let OFFER_EMPLOYMENT_TYPES: OfferEmploymentType[] = forOffer(ALL_STAFF_TYPES);
 export let JOB_AD_EMPLOYMENT_TYPES: EmploymentType[] = [...EMPLOYMENT_TYPES];
 /** The options a type picker shows: the allowed ones, plus the value the record already has. */
 export const typeOptions = <T extends string>(allowed: readonly T[], current: string): T[] =>
   current && !(allowed as readonly string[]).includes(current) ? [...allowed, current as T] : [...allowed];
 const typeKey = (label: string) => label.trim().toLowerCase().replace(/\s+/g, "_");
 onHrRules(() => {
-  const keys = hrList("hrms.employment_types", ["Full time", "Part time", "Contract"]).map(typeKey)
+  const keys = hrList("hrms.employment_types", ["Full time", "Part time", "Contract", "Casual"]).map(typeKey)
     .filter((k): k is StaffEmploymentType => (ALL_STAFF_TYPES as readonly string[]).includes(k));
   STAFF_EMPLOYMENT_TYPES = keys.length ? [...new Set(keys)] : [...ALL_STAFF_TYPES];
+  const offer = forOffer(STAFF_EMPLOYMENT_TYPES);
+  OFFER_EMPLOYMENT_TYPES = offer.length ? offer : forOffer(ALL_STAFF_TYPES);
   const ad = STAFF_EMPLOYMENT_TYPES.filter((k): k is EmploymentType => (EMPLOYMENT_TYPES as readonly string[]).includes(k));
   JOB_AD_EMPLOYMENT_TYPES = ad.length ? ad : [...EMPLOYMENT_TYPES];
   // hrms.new_job_defaults: what a new job ad starts with (hr.job_default in the database).

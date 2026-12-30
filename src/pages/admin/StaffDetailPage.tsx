@@ -23,10 +23,10 @@ import StaffCoursesCard from "@/pages/admin/components/hrms/StaffCoursesCard";
 import TrainerDevelopmentCard from "@/pages/admin/components/hrms/TrainerDevelopmentCard";
 import { staffAdminActions } from "@/lib/staffApi";
 import {
-  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
+  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, getEmployee, removeEmployeeDocument, type EmployeeDetail,
 } from "@/lib/employeesApi";
 import { STAFF_EMPLOYEES_PATH } from "@/pages/admin/lib/staffRoutes";
-import DeactivateStaff from "@/components/staff/DeactivateStaff";
+import { StaffStatusChange } from "@/pages/admin/components/hrms/StaffStatusPick";
 
 const fullName = (e: EmployeeDetail) => showName([e.firstName, e.lastName].filter(Boolean).join(" ")) || e.email;
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
@@ -182,14 +182,8 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       ) : null}
       {editing ? <EmployeeFormDialog id={employee.id} initial={{ firstName: employee.firstName, lastName: employee.lastName, email: employee.email, phone: employee.phone }}
         onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice("Details saved."); void load(); }} /> : null}
-      {confirmStatus && active ? <DeactivateStaff id={employee.id} name={fullName(employee)} onClose={() => setConfirmStatus(false)} onDone={(m) => { setConfirmStatus(false); setNotice(m); void load(); }} /> : null}
-      {confirmStatus && !active ? (
-        <Modal closable={!busy} open title={active ? "Make inactive" : "Make active"} onClose={() => { if (!busy) setConfirmStatus(false); }}
-          footer={<><Button variant="outline" disabled={busy} onClick={() => setConfirmStatus(false)}>Cancel</Button>
-            <Button disabled={busy} data-testid="employee-status-confirm" onClick={() => { setConfirmStatus(false); void act(() => setEmployeeStatus(employee.id, active ? "inactive" : "active"), active ? "Marked inactive." : "Marked active."); }}>{active ? "Make inactive" : "Make active"}</Button></>}>
-          <p className="text-sm">{active ? `Mark ${fullName(employee)} as inactive? Their record and documents are kept; you can make them active again at any time.` : `Mark ${fullName(employee)} as active again?`}</p>
-        </Modal>
-      ) : null}
+      {/* one way to change the status, the same as in the Employees list: inactive asks what happens to their work, active asks for a missing job type */}
+      {confirmStatus ? <StaffStatusChange id={employee.id} name={name} status={employee.status} onClose={() => setConfirmStatus(false)} onDone={(m) => { setConfirmStatus(false); setNotice(m); setError(""); void load(); }} onError={setError} /> : null}
     </div>
   );
 }

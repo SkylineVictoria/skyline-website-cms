@@ -12,6 +12,7 @@ import { field, ghostBtn, label, primaryBtn } from "@/pages/admin/lms/resources/
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { axcelerateCatalogue } from "@/lib/axcelerateImport";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES } from "@/lib/jobs";
 
 export type ResourceKind = "rooms" | "trainers";
 type Course = { id: string; code: string; name: string };
@@ -21,7 +22,8 @@ type Item = { axId: string; name: string; location?: string | null; locationId?:
   phone?: string | null; courseIds: string[]; classes: number; sessions: number; existingId?: string | null; existingName?: string | null };
 type Pending = { items: Item[]; locations: Loc[]; courses: Course[] };
 type RoomRow = { name: string; locationId: string; seats: string; courseIds: string[]; mainIds: string[] };
-type TrainerRow = { courseIds: string[] };
+// HR-CASUAL-LEAVE (owner 2026-12-30): an imported trainer is active at once, so a new one needs a job type; one who is staff already keeps theirs.
+type TrainerRow = { courseIds: string[]; jobType: string; isNew: boolean };
 
 // rule-policy: technical axcelerate-resource-import 2026-12-10 owner (AXCELERATE-RESOURCE-IMPORT): seats 1-10000, same as room_save; no configurable value.
 const SEATS_MAX = 10000;
@@ -35,7 +37,7 @@ function roomMissing(r: RoomRow): string[] {
   else if (!r.mainIds.some((id) => r.courseIds.includes(id))) out.push("main course");
   return out;
 }
-const trainerMissing = (t: TrainerRow): string[] => (t.courseIds.length ? [] : ["a course"]);
+const trainerMissing = (t: TrainerRow): string[] => [...(t.courseIds.length ? [] : ["a course"]), ...(t.isNew && !t.jobType ? ["job type"] : [])];
 
 const TEXT: Record<ResourceKind, { button: string; title: string; intro: string; none: string }> = {
   rooms: { button: "Import rooms from aXcelerate", title: "Import rooms from aXcelerate",
@@ -77,7 +79,7 @@ export function AxcelerateResourceDrawer({ kind, onClose, onDone }: { kind: Reso
     // New rows start from what aXcelerate told us (its location by name, the courses whose classes use it); rows already edited keep the edits.
     if (kind === "rooms") setRooms((old) => Object.fromEntries(p.items.map((i) => [i.axId, old[i.axId] ?? {
       name: i.name, locationId: i.locationId ?? "", seats: i.capacity ? String(i.capacity) : "", courseIds: i.courseIds, mainIds: i.courseIds.slice(0, 1) }])));
-    else setTrainers((old) => Object.fromEntries(p.items.map((i) => [i.axId, old[i.axId] ?? { courseIds: i.courseIds }])));
+    else setTrainers((old) => Object.fromEntries(p.items.map((i) => [i.axId, old[i.axId] ?? { courseIds: i.courseIds, jobType: "", isNew: !i.existingId }])));
     setPicked((old) => old.filter((id) => p.items.some((i) => i.axId === id)));
   }, [kind]);
   useEffect(() => { void load(); }, [load]);
@@ -96,7 +98,7 @@ export function AxcelerateResourceDrawer({ kind, onClose, onDone }: { kind: Reso
 
   const applyAll = (ids: string[]) => {
     setAllCourses(ids);
-    setTrainers((old) => ({ ...old, ...Object.fromEntries(picked.map((id) => [id, { courseIds: ids }])) }));
+    setTrainers((old) => ({ ...old, ...Object.fromEntries(picked.filter((id) => old[id]).map((id) => [id, { ...old[id], courseIds: ids }])) }));
   };
 
   const run = async () => {
@@ -104,7 +106,7 @@ export function AxcelerateResourceDrawer({ kind, onClose, onDone }: { kind: Reso
     setBusy(true); setError(""); setDone("");
     const payload = kind === "rooms"
       ? picked.map((id) => { const r = rooms[id]; return { axId: id, name: r.name.trim(), locationId: r.locationId, seats: Number(r.seats), courseIds: r.courseIds, mainIds: r.mainIds.filter((m) => r.courseIds.includes(m)) }; })
-      : picked.map((id) => ({ axId: id, courseIds: trainers[id].courseIds }));
+      : picked.map((id) => ({ axId: id, courseIds: trainers[id].courseIds, ...(trainers[id].jobType ? { employmentType: trainers[id].jobType } : {}) }));
     const { data: out, error: e } = await supabase.rpc(kind === "rooms" ? "axcelerate_rooms_import" : "axcelerate_trainers_import", { p_items: payload });
     setBusy(false);
     if (e) { setError(e.message); return; }
@@ -187,7 +189,11 @@ export function AxcelerateResourceDrawer({ kind, onClose, onDone }: { kind: Reso
                 : on && !isRooms && trainers[i.axId] ? <div className="border-t border-background-100 bg-background-50/60 px-4 py-3 sm:pl-[4.25rem]">
                   <p className={label}>Courses {i.name.split(" ")[0]} teaches <span className="text-red-600">*</span></p>
                   <div className="mt-1.5"><CoursePicker courses={data.courses} value={trainers[i.axId].courseIds} suggested={i.courseIds}
-                    onChange={(ids) => setTrainers((o) => ({ ...o, [i.axId]: { courseIds: ids } }))} /></div>
+                    onChange={(ids) => setTrainers((o) => ({ ...o, [i.axId]: { ...o[i.axId], courseIds: ids } }))} /></div>
+                  {trainers[i.axId].isNew ? <label className={`${label} mt-3 block max-w-xs`}>Job type <span className="text-red-600">*</span>
+                    <SearchableSelect className={`${field} ${trainers[i.axId].jobType ? "" : "border-amber-300 text-foreground-500"}`} value={trainers[i.axId].jobType} onChange={(e) => setTrainers((o) => ({ ...o, [i.axId]: { ...o[i.axId], jobType: e.target.value } }))} data-testid="ax-trainer-job-type">
+                      <option value="">Choose a job type</option>{STAFF_EMPLOYMENT_TYPES.map((k) => <option key={k} value={k}>{EMPLOYMENT_TYPE_LABEL[k]}</option>)}
+                    </SearchableSelect></label> : null}
                 </div> : null}
             </li>;
           })}

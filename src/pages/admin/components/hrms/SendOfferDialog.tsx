@@ -127,7 +127,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
           : result.needsPassword === false ? "The offer was emailed. This person already has a login, so they sign in with their existing password."
             : "The offer letter was emailed with the person's sign-in link.");
     } catch (e) {
-      setStep(source === "template" ? "preview" : "choose");
+      setStep(source === "template" && preview ? "preview" : "choose");
       fail(e, "The offer could not be sent.");
     } finally { setBusy(""); }
   };
@@ -141,14 +141,15 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSend, autoTried, context, ready]);
 
-  // OFFER-SEND-SIMPLE (owner 2026-12-09: "no need for these steps; just the preview on screen, and Send sends the offer letter"): the
-  // letter's PDF preview is made as soon as a template is chosen and nothing is missing; Send offer makes the letter and emails it at once.
-  // rule-policy: technical offer-send-simple 2026-12-09 owner (OFFER-SEND-SIMPLE): one screen (preview + Send); the server checks are unchanged. No configurable value.
-  useEffect(() => {
-    if (resend || autoSend || !context || source !== "template" || !letterTemplate || questions.length || letterGaps.length || blocked || busy || preview || step !== "choose") return;
-    void showPreview(edited);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resend, autoSend, context, source, letterId, letterGaps.length, blocked, preview, step]);
+  // HR-CASUAL-LEAVE (owner 2026-12-30): the preview opens only when "Show the letter" is pressed, and the letter picker (with "Use a PDF I
+  // upload instead") is on every step. Send offer works with or without it: it makes the letter and emails it at once (OFFER-SEND-SIMPLE).
+  // rule-policy: technical hr-casual-leave 2026-12-30 owner (HR-CASUAL-LEAVE): when the preview is shown; the server checks are unchanged. No configurable value.
+  const picker = (className = "") => <Select className={className} value={source === "upload" ? "__upload" : letterId} aria-label="Offer letter" disabled={Boolean(busy)} data-testid="offer-letter-template"
+    onChange={(e) => { setEdited(null); setPreview(null); setError(""); setStep("choose"); if (e.target.value === "__upload") setSource("upload"); else { setSource("template"); setLetterId(e.target.value); } }}>
+    {step === "choose" ? <option value="">Choose an offer letter template</option> : null}
+    {letters.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+    <option value="__upload">Use a PDF I upload instead…</option>
+  </Select>;
 
   const title = resend ? `Send the offer email again: ${name}` : `Send offer letter: ${name}`;
   if (loadError) return <Modal open title={title} onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}><p role="alert" className={ALERT}>{loadError}</p></Modal>;
@@ -164,7 +165,8 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
       {edited ? <Button variant="outline" disabled={Boolean(busy)} onClick={() => { setEdited(null); void showPreview(null); }} data-testid="offer-edit-discard">Discard my changes</Button> : null}
       <Button disabled={Boolean(busy) || draftLeft.length > 0} onClick={() => void showPreview(draft)} data-testid="offer-edit-preview">{busy || "Preview with my changes"}</Button></>;
     if (resend || source === "upload") return <>{cancel}<Button icon="ri-send-plane-line" disabled={!ready || Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || (resend ? "Send again" : "Send offer")}</Button></>;
-    return <>{cancel}<Button disabled={!ready || Boolean(busy)} onClick={() => void showPreview(edited)} data-testid="offer-preview-next">{busy || "Show the letter"}</Button></>;
+    return <>{cancel}<Button variant="outline" disabled={!ready || Boolean(busy)} onClick={() => void showPreview(edited)} data-testid="offer-preview-next">Show the letter</Button>
+      <Button icon="ri-send-plane-line" disabled={!ready || Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send offer"}</Button></>;
   })();
 
   return (
@@ -189,9 +191,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
           <div className="space-y-2" data-testid="offer-pdf-preview">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <p className="text-sm text-foreground-800">The letter <strong>{name}</strong> will receive at <strong>{email}</strong>, with a personal sign-in link.</p>
-              {letters.length > 1 ? <Select className="w-auto" value={letterId} aria-label="Offer letter template" onChange={(e) => { setEdited(null); setPreview(null); setStep("choose"); setLetterId(e.target.value); }} data-testid="offer-letter-template">
-                {letters.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </Select> : null}
+              {picker("w-full sm:w-auto")}
             </div>
             {pdfUrl ? <iframe title="Offer letter preview" src={pdfUrl} className="h-[65vh] w-full rounded-md border border-background-300 bg-background-50" /> : null}
           </div>
@@ -214,11 +214,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
             {resend ? <p className={NOTICE}>The letter already sent stays as it is. This sends the email again{context.letter ? <> (letter: <strong>{context.letter.title}</strong>, from “{context.letter.templateName}”{context.letter.edited ? ", edited" : ""})</> : null} with a new sign-in link; any earlier link stops working.</p> : (
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Offer letter">
-                  <Select value={source === "upload" ? "__upload" : letterId} onChange={(e) => { setEdited(null); setPreview(null); if (e.target.value === "__upload") setSource("upload"); else { setSource("template"); setLetterId(e.target.value); } }} data-testid="offer-letter-template">
-                    <option value="">Choose an offer letter template</option>
-                    {letters.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                    <option value="__upload">Use a PDF I upload instead…</option>
-                  </Select>
+                  {picker()}
                 </Field>
                 <Field label="Email">
                   <Select value={emailId} onChange={(e) => setEmailId(e.target.value)} data-testid="offer-email-template">
@@ -251,14 +247,13 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
             ) : null}
             {mailGaps.length ? <p role="alert" className={ALERT} data-testid="offer-email-missing">The email template needs <strong>{placeholderLabels(mailGaps)}</strong>, which {name} does not have yet. Choose another email template or fix this one.</p> : null}
             {!resend && source === "template" && letter ? (
-              <div>
-                <p className="mb-1.5 text-label font-medium text-foreground-800">Letter: {letter.subject}{edited ? " (with your edits)" : ""}</p>
-                <div className="max-h-[36vh] overflow-y-auto rounded-md border border-background-300 bg-background-50 px-6 py-5 shadow-sm" data-testid="offer-letter-preview">
+              <details className="rounded-md border border-background-200 bg-background-50 px-3 py-2" data-testid="offer-wording">
+                <summary className="cursor-pointer text-label font-medium text-foreground-800">Wording of the letter: {letter.subject}{edited ? " (with your edits)" : ""}</summary>
+                <div className="mt-2 max-h-[36vh] overflow-y-auto" data-testid="offer-letter-preview">
                   {/* Sanitised by renderMessage (allow-list rebuild) and every value is escaped. */}
                   <div className={TEMPLATE_PROSE} dangerouslySetInnerHTML={{ __html: edited ?? letter.html }} />
                 </div>
-                <p className="mt-1 text-xs text-foreground-600">Next, the letter is shown as the PDF the person will receive; you can edit it there.</p>
-              </div>
+              </details>
             ) : null}
             {mail ? (
               <details className="rounded-md border border-background-200 bg-background-50 px-3 py-2">

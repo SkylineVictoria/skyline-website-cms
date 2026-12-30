@@ -125,7 +125,7 @@ export async function staffAccessState(): Promise<StaffStatus | "none"> {
 export interface StaffListRow {
   id: string; name: string; email: string; phone: string; status: StaffStatus; requestedRole: StaffRole | null; role: StaffRole | null;
   submittedAt: string | null; updatedAt: string; docs: StaffDocSummary; hasResume?: boolean; inviteExpiresAt?: string | null; emailFailed?: boolean; jobTitle?: string | null;
-  department?: string; joiningDate?: string | null;
+  department?: string; joiningDate?: string | null; employmentType?: string | null;
 }
 /** A job application on the person's record (HR-02i/j): Careers or a manual candidate, with its recruitment stage. */
 export interface StaffJobApplication {
@@ -149,7 +149,7 @@ export interface StaffDetail {
   /** STUDIO-FORMS-REST: the added questions of the registration form this person started with, and their answers. */ registrationForm?: StaffForm | null;
 }
 /** The editable employment fields (hr_admin_staff_employment_save); the joining date is set at activation, not here. */
-export interface StaffEmploymentForm { department: string; jobTitle: string; employmentType: "full_time" | "part_time" | "contract" | ""; managerId: string; locationId: string }
+export interface StaffEmploymentForm { department: string; jobTitle: string; employmentType: "full_time" | "part_time" | "contract" | "casual" | ""; managerId: string; locationId: string }
 
 /** One or more statuses (p_statuses); an empty list means every status. */
 export async function adminListStaff(statuses: readonly StaffStatus[], search: string, limit = 50, offset = 0): Promise<{ total: number; rows: StaffListRow[] }> {
@@ -280,7 +280,8 @@ async function adminRpc(name: string, args: Record<string, unknown>, fallback: s
 }
 /** `removeAccess`: for someone who is also an Admin or Editor, whether that access goes too; null is refused by the database for them (STAFF-USERS). */
 export const adminDeactivateStaff = (id: string, note: string, removeAccess: boolean | null = null) => adminRpc("hr_admin_staff_deactivate", { p_id: id, p_note: note || null, p_remove_access: removeAccess }, "That could not be done.");
-export const adminReactivateStaff = (id: string, note: string) => adminRpc("hr_admin_staff_activate", { p_id: id, p_note: note || null }, "That could not be done.");
+/** `jobType`: needed for somebody who has none yet (HR-CASUAL-LEAVE). */
+export const adminReactivateStaff = (id: string, note: string, jobType = "") => adminRpc("hr_admin_staff_activate", { p_id: id, p_note: note || null, ...(jobType ? { p_job_type: jobType } : {}) }, "That could not be done.");
 export const adminReopenStaff = (id: string, note: string) => adminRpc("hr_staff_reopen", { p_id: id, p_note: note }, "That could not be done.");
 
 /* ------------------------------------------------------------------ onboarding flow (stages, pay details, history) */

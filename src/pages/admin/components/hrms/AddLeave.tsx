@@ -11,7 +11,7 @@ import { useDataVersion } from "@/lib/liveData";
 import { showName } from "@/lib/personName";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 
-export type AddPreset = { profileIds: string[]; date: string };
+export type AddPreset = { profileIds: string[]; date: string; /** The leave type to start with. */ leaveTypeId?: string };
 export default function AddLeave({ staff: everyone, types, preset, onAdded, onClose }: { staff: LeaveCalendar["staff"]; types: LeaveType[]; preset: AddPreset; onAdded: () => void; onClose: () => void }) {
   const active = types.filter((t) => t.isActive);
   // whoever was chosen before it opened is at the top of the list
@@ -19,7 +19,7 @@ export default function AddLeave({ staff: everyone, types, preset, onAdded, onCl
   const [picked, setPicked] = useState<string[]>(preset.profileIds);
   const [search, setSearch] = useState("");
   // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
-  const [form, setForm] = useState({ leaveTypeId: active[0]?.id ?? "", startDate: preset.date, endDate: preset.date, unit: "days" as "days" | "hours" | "half", quantity: "", note: "" });
+  const [form, setForm] = useState({ leaveTypeId: preset.leaveTypeId ?? active[0]?.id ?? "", startDate: preset.date, endDate: preset.date, unit: "days" as "days" | "hours" | "half", quantity: "", note: "" });
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<LeaveReport | null>(null);
   const [results, setResults] = useState<{ name: string; ok: boolean; text: string }[]>([]);

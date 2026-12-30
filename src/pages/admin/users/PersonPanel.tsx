@@ -9,6 +9,7 @@ import FinanceRoleToggles from "@/components/finance/staff/FinanceRoleToggles";
 import StudentSupportToggle from "@/components/finance/staff/StudentSupportToggle";
 import RtoManagerToggle from "@/pages/admin/components/rto/RtoManagerToggle";
 import { HrLink } from "@/pages/admin/components/Recruitment";
+import { JobTypeField } from "@/pages/admin/components/hrms/JobType";
 import { Badge, Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
@@ -33,7 +34,7 @@ export default function PersonPanel({ person: p, people, duplicates, busy: sendi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [log, setLog] = useState<AccessChange[] | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(false), [jobType, setJobType] = useState("");
   const [first, setFirst] = useState(words[0] ?? "");
   const [last, setLast] = useState(words.slice(1).join(" "));
   const [name, setName] = useState(p.name);
@@ -76,8 +77,9 @@ export default function PersonPanel({ person: p, people, duplicates, busy: sendi
       {access ? adding ? <div className="space-y-3 rounded-md border border-background-200 p-3">
         <Field label="First name" required><TextInput value={first} onChange={(e) => setFirst(e.target.value)} /></Field>
         <Field label="Last name" required><TextInput value={last} onChange={(e) => setLast(e.target.value)} /></Field>
+        <JobTypeField value={jobType} onChange={setJobType} disabled={busy} testId="add-staff-job-type" />
         <p className={NOTE}>It uses {p.email} and the login they already have. No email is sent.</p>
-        <div className="flex gap-2"><Button size="sm" disabled={busy || !first.trim() || !last.trim()} onClick={() => void act(() => addStaffRecord(p.cmsId as string, first.trim(), last.trim()), "Staff record added.")} data-testid="add-staff-save">Add staff record</Button><Button size="sm" variant="outline" onClick={() => setAdding(false)}>Cancel</Button></div>
+        <div className="flex gap-2"><Button size="sm" disabled={busy || !first.trim() || !last.trim() || !jobType} onClick={() => void act(() => addStaffRecord(p.cmsId as string, first.trim(), last.trim(), jobType), "Staff record added.")} data-testid="add-staff-save">Add staff record</Button><Button size="sm" variant="outline" onClick={() => setAdding(false)}>Cancel</Button></div>
       </div> : <Button size="sm" variant="outline" icon="ri-user-add-line" onClick={() => setAdding(true)} data-testid="add-staff">Add staff record</Button> : null}
     </>}</Part>
 

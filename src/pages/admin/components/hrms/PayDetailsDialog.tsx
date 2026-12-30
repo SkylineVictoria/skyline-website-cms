@@ -3,7 +3,7 @@ import { Modal } from "@/components/hr/HrDrawer";
 import { ALERT } from "@/components/hr/HrUi";
 import { Link } from "react-router-dom";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
-import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
+import { EMPLOYMENT_TYPE_LABEL, OFFER_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
 import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
 import { adminSavePayDetails, staffAdminActions, StaffAdminError, type OnboardingPayDetails, type PayDetailsForm, type StaffAdminResult, type StaffOnboarding } from "@/lib/staffApi";
 import { offerLetterContext } from "@/lib/hrTemplatesApi";
@@ -131,7 +131,7 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
         <div className="grid gap-3 sm:grid-cols-2">
           {position && !e?.jobTitle ? null : <div><Field label="Position (job title)" required><TextInput maxLength={150} value={form.jobTitle} onChange={(ev) => patch({ jobTitle: ev.target.value })} aria-invalid={Boolean(problems.jobTitle)} data-testid="pay-job-title" /></Field>{problem("jobTitle")}</div>}
           <div><Field label="Job type" required><Select value={form.employmentType} onChange={(ev) => patch({ employmentType: ev.target.value as PayDetailsForm["employmentType"] })} aria-invalid={Boolean(problems.employmentType)} data-testid="pay-employment-type">
-            <option value="">Choose…</option>{typeOptions(STAFF_EMPLOYMENT_TYPES, form.employmentType).map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as keyof typeof EMPLOYMENT_TYPE_LABEL] ?? t}</option>)}
+            <option value="">Choose…</option>{typeOptions(OFFER_EMPLOYMENT_TYPES, form.employmentType).map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as keyof typeof EMPLOYMENT_TYPE_LABEL] ?? t}</option>)}
           </Select></Field>{problem("employmentType")}</div>
           <div><Field label="Start date" required><TextInput type="date" value={form.startDate} onChange={(ev) => patch({ startDate: ev.target.value })} aria-invalid={Boolean(problems.startDate)} data-testid="pay-start-date" /></Field>{problem("startDate")}</div>
           <div><Field label="Pay type (schedule)" required hint="Fortnightly or monthly: the pay cycle this person is paid on."><Select value={form.payScheduleId} onChange={(ev) => patch({ payScheduleId: ev.target.value })} aria-invalid={Boolean(problems.payScheduleId)} data-testid="pay-schedule">

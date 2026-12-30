@@ -157,9 +157,9 @@ export interface LeaveRequest {
   cancelledAt: string | null; days: string[]; evidencePath?: string | null;
 }
 export interface LeaveRequestInput { leaveTypeId: string; startDate: string; endDate: string; unit: "hours" | "days"; quantity?: number | null; note?: string; decisionNote?: string }
-export interface MyLeave { profileId: string; dailyHours: number; types: LeaveType[]; balances: LeaveBalance[]; requests: LeaveRequest[]; canApprove: boolean }
+export interface MyLeave { profileId: string; /** Casual today, with the rule that they earn no paid annual or personal leave on. */ casual?: boolean; dailyHours: number; types: LeaveType[]; balances: LeaveBalance[]; requests: LeaveRequest[]; canApprove: boolean }
 export interface LedgerEntry { id: number; leaveTypeId: string; leaveTypeName: string; entryKind: "opening" | "accrual" | "taken" | "adjustment"; hours: number; effectiveDate: string; periodId: string | null; requestId: string | null; reason: string; createdAt: string }
-export interface LeaveBalances { profileId: string; dailyHours: number; balances: LeaveBalance[]; ledger: LedgerEntry[]; requests: LeaveRequest[] }
+export interface LeaveBalances { profileId: string; casual?: boolean; dailyHours: number; balances: LeaveBalance[]; ledger: LedgerEntry[]; requests: LeaveRequest[] }
 
 export const myLeave = () => rpc<MyLeave>("hr_leave_my", undefined, "Your leave could not be loaded.");
 export const requestLeave = (input: LeaveRequestInput) => rpc<LeaveRequest>("hr_leave_request", { p_request: input }, "The leave request could not be sent.");
@@ -222,7 +222,7 @@ export interface PeriodSummary {
 // HOURS-BULK-APPROVAL (owner 2026-12-25): ready or not is worked out by the database (hr.timesheet_state) and checked again when somebody approves.
 export interface DayProblem { date: string; problem: "punch_out" | "still_in" | "break" | "short" | "absent"; expected: number; worked: number; away: number; missing: number }
 export interface TimesheetRow extends PeriodSummary {
-  name: string; email: string; staffNumber: string | null; jobTitle: string; employmentType: "full_time" | "part_time" | null; managerName: string | null; canDecide: boolean;
+  name: string; email: string; staffNumber: string | null; jobTitle: string; employmentType: "full_time" | "part_time" | "contract" | "casual" | null; managerName: string | null; canDecide: boolean;
   state: "ready" | "look" | "approved"; running: boolean; expectedHours: number; reachedHours: number; missingHours: number; problems: ("punch_out" | "still_in" | "break" | "hours" | "rate" | "changed")[]; problemDays: DayProblem[];
 }
 export interface BulkResult { approved: { profileId: string; name: string; hours: number }[]; already: { profileId: string; name: string }[]; failed: { profileId: string; name: string; reason: string }[] }

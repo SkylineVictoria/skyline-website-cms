@@ -4,7 +4,8 @@ import { Modal } from "@/components/hr/HrDrawer";
 import { ALERT } from "@/components/hr/HrUi";
 import { Link } from "react-router-dom";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
-import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
+import { ruleBool } from "@/lib/businessRules";
+import { EMPLOYMENT_TYPE_LABEL, OFFER_EMPLOYMENT_TYPES, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
 import { adminListStaff, adminSaveEmployment, type StaffDetail, type StaffEmployment, type StaffEmploymentForm, type StaffListRow } from "@/lib/staffApi";
 import { listLocations, type HrLocation } from "@/lib/hrmsApi";
 import type { EmployeeDetail } from "@/lib/employeesApi";
@@ -14,7 +15,7 @@ import { usePayrollForm } from "./usePayrollForm";
 
 /**
  * The employment fields of hr.employment (HR-02j; 2026-11-11: the work location is picked from HRMS > Locations and the job type is
- * Full time, Part time or Contract). The manager is an active employee (searched by name); the joining date is set with the pay
+ * Full time, Part time or Contract, and Casual for people who work here already). The manager is an active employee (searched by name); the joining date is set with the pay
  * details, and for active people on the Payroll form with a reason (PAYROLL-ONE-PLACE). Used on the onboarding page and on Staff > Employees for active people.
  */
 interface Props { profileId: string; /** They work here already: the start date is on their employee page and their pay under Pay. */ active?: boolean; employment: StaffEmployment | null; onClose: () => void; onSaved: (detail: StaffDetail) => void }
@@ -31,7 +32,7 @@ export function EmploymentPart(props: Props) {
 function useEmployment({ profileId, employment, active = false, onClose, onSaved }: Props, small = false, rest = false) {
   const [form, setForm] = useState<StaffEmploymentForm>({
     department: employment?.department ?? "", jobTitle: employment?.jobTitle ?? "",
-    employmentType: employment?.employmentType === "casual" ? "" : (employment?.employmentType ?? ""), managerId: employment?.managerId ?? "", locationId: employment?.locationId ?? "",
+    employmentType: employment?.employmentType ?? "", managerId: employment?.managerId ?? "", locationId: employment?.locationId ?? "",
   });
   const [managerSearch, setManagerSearch] = useState("");
   const [managers, setManagers] = useState<StaffListRow[]>([]);
@@ -63,6 +64,10 @@ function useEmployment({ profileId, employment, active = false, onClose, onSaved
   };
   const currentManager = employment?.managerId && !managers.some((m) => m.id === employment.managerId) ? { id: employment.managerId, name: employment.managerName ?? "Current manager" } : null;
   const choices = (locations ?? []).filter((l) => l.isActive || l.id === form.locationId);
+  // HR-CASUAL-LEAVE: there is no Casual offer letter, so somebody still being onboarded cannot be casual; a saved job type is changed, not taken away.
+  // rule-policy: technical hr-casual-leave 2026-12-30 owner (HR-CASUAL-LEAVE): the choices only; the database checks them.
+  const kinds: readonly string[] = active || rest ? STAFF_EMPLOYMENT_TYPES : OFFER_EMPLOYMENT_TYPES, had = employment?.employmentType ?? "";
+  const turn = had && had !== form.employmentType && ruleBool("hrms.casual_no_paid_leave", true) ? (form.employmentType === "casual" ? "From today they build up no paid annual or personal leave. What is built up stays." : had === "casual" ? "From today they build up paid annual and personal leave." : "") : "";
   const size = small ? "sm" as const : "md" as const;
   const footer = <><Button variant="outline" size={size} disabled={busy} onClick={onClose}>Cancel</Button><Button size={size} disabled={busy} onClick={() => void save()} data-testid="staff-employment-save">{busy ? "Saving…" : "Save"}</Button></>;
   const body = (
@@ -70,8 +75,8 @@ function useEmployment({ profileId, employment, active = false, onClose, onSaved
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {rest ? null : <Field label="Job title"><TextInput maxLength={150} value={form.jobTitle} onChange={(e) => patch({ jobTitle: e.target.value })} data-testid="staff-employment-title" /></Field>}
           <Field label="Department"><TextInput maxLength={120} value={form.department} onChange={(e) => patch({ department: e.target.value })} data-testid="staff-employment-department" /></Field>
-          <Field label="Job type"><Select value={form.employmentType} onChange={(e) => patch({ employmentType: e.target.value as StaffEmploymentForm["employmentType"] })} data-testid="staff-employment-type">
-            <option value="">Not set</option>{typeOptions(STAFF_EMPLOYMENT_TYPES, form.employmentType).map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as keyof typeof EMPLOYMENT_TYPE_LABEL] ?? t}</option>)}
+          <Field label="Job type" hint={turn || undefined}><Select value={form.employmentType} onChange={(e) => patch({ employmentType: e.target.value as StaffEmploymentForm["employmentType"] })} data-testid="staff-employment-type">
+            {had ? null : <option value="">{active ? "Choose…" : "Not set"}</option>}{typeOptions(kinds, had).map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as keyof typeof EMPLOYMENT_TYPE_LABEL] ?? t}</option>)}
           </Select></Field>
           <Field label="Work location" hint={locations && locations.length === 0 ? "No locations yet: add one under HR › Locations." : undefined}>
             <Select value={form.locationId} onChange={(e) => patch({ locationId: e.target.value })} data-testid="staff-employment-location">

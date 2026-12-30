@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 HR-CASUAL-LEAVE: casual staff build up no paid annual or personal leave, "Job type needed", and the offer preview only when asked for (migration, frontend, browser tests)
+Owner task "HR-CASUAL-LEAVE". rules-register: HR-CASUAL-LEAVE (business rule hrms.casual_no_paid_leave; five entries added and two edited in fixedRules.ts). Migration 20261230200000, no Edge Function changed.
+- Casual: locking a pay period adds no annual or personal leave for the days somebody was casual; long service leave as before. Paid annual and personal leave only from a balance they had before; unpaid leave and family and domestic violence leave stay. The Leave tab (and My HR) says "Casual: no paid annual or personal leave" and names what is left from before. A change counts from its day; locked periods are not worked out again, and a period unlocked and locked again uses the job type of each day.
+- Job type needed: on Details, in the Employees list and on the Payroll page and the lock check, each opening the Job part. A warning only. Asked in Add as Active, Make active, Add staff record (Users & Permissions) and the aXcelerate trainer import. Make active on the employee page is now the same drawer as in the list.
+- Casual is a job type again on the record of people who work here. Not in Offer details or job ads: there is no Casual offer letter, and the hours, leave and notice clauses of the letters are blank for casual, so sending was blocked already.
+- Xero: the job type sent (EmploymentBasis) is read from the same field, hr.employment.employment_type; nothing to change.
+- Send offer letter: nothing opens by itself. "Show the letter" and "Send offer" are side by side; the letter picker with "Use a PDF I upload instead" is on every step (replaces the automatic preview of OFFER-SEND-SIMPLE).
+- Read only, 30 Dec: six active staff have no job type; nobody is casual. No record was changed.
+
 ## 2026-12-30 HR-PEOPLE-CLEAR: the Employees list, and an employee's Details, Pay and Leave, as clear as Users & Permissions (frontend, browser tests)
 rules-register: none screens and words only: leave rules, pay rules, permissions and what goes to Xero are unchanged
 - Employees: one table with the look of Users & Permissions (name, email, job title, teaches, payroll, documents, status), opens on Active, A to Z, counts on the filters, search by name, email or mobile. The row opens the drawer; message, edit, links, status and delete are in its menu. A phone gets small cards. Rejected and withdrawn people are under All.

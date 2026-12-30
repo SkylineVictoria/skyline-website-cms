@@ -493,9 +493,10 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await expect(office.getByTestId("staff-pay-details")).toContainText("$42.50 an hour");
   await shot(office, "admin-pay-details-added");
 
-  // Send offer letter (OFFER-SEND-SIMPLE, 2026-12-09): the letter opens as the PDF that will be sent, and Send offer emails it with the sign-in link.
+  // Send offer letter (HR-CASUAL-LEAVE, 2026-12-30): Show the letter opens the PDF that will be sent, and Send offer emails it with the sign-in link.
   const made = office.waitForResponse(async (r) => r.url().includes("/staff-admin") && r.request().method() === "POST" && Boolean(((await r.json().catch(() => ({}))) as { pdfBase64?: string }).pdfBase64));
   await staffAction(office, "send_offer");
+  await office.getByTestId("offer-preview-next").click();
   const letter = String(((await (await made).json()) as { html?: string }).html ?? "");
   expect(letter).toContain("$42.50 per hour");
   expect(letter).toContain(who.jobTitle ?? "Trainer");

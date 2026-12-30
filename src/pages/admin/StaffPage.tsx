@@ -22,6 +22,7 @@ import { SearchBox } from "@/pages/admin/components/ListControls";
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
 import { StaffStatusChange } from "@/pages/admin/components/hrms/StaffStatusPick";
+import { JobDrawer, JOB_TYPE_NEEDED } from "@/pages/admin/components/hrms/JobType";
 import { MoreMenu, type MenuItem } from "@/pages/admin/components/rto/overlay";
 import { Button, Card, DangerDialog, EmptyState, Field, SidePopups, TextInput } from "@/pages/admin/components/ui";
 import { staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
@@ -83,7 +84,7 @@ function payrollOf(x: Awaited<ReturnType<typeof xeroLinkState>>): Record<string,
 export default function StaffPage() { return <SidePopups><StaffPageScreen /></SidePopups>; }
 
 type Sort = "name" | "job" | "payroll" | "documents" | "status";
-type Asked = { row: StaffListRow; what: "edit" | "status" | "signin" | "documents" };
+type Asked = { row: StaffListRow; what: "edit" | "status" | "signin" | "documents" | "job" };
 function StaffPageScreen() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<StaffListRow[] | null>(null), [people, setPeople] = useState<People | null>(null), [payroll, setPayroll] = useState<Record<string, Pay> | null>(null);
@@ -151,7 +152,7 @@ function StaffPageScreen() {
         <tbody>{shown.map((r) => { const p = pay(r), d = r.docs, title = job(r); return <tr key={r.id} onClick={openRow(r)} className="cursor-pointer border-b border-background-100 last:border-0 hover:bg-background-100/60" data-testid={`employee-row-${r.id}`}>
           <td data-label="" className="cell-main py-3 pl-4 pr-3"><Link to={staffEmployeePath(r.id)} className="flex items-center gap-2.5 text-left font-medium text-primary-700 hover:underline"><PersonFace name={nameOf(r)} photo={faces.get(r.id)?.photo ?? null} /><span className="min-w-0">{nameOf(r)}{twins.has(`s:${r.id}`) ? <span className="block text-xs font-semibold text-amber-800">Possible duplicate</span> : null}</span></Link></td>
           {cell("", <EmailText value={r.email} />, "cell-email")}
-          {cell("Job title", title || quiet("Not set"), "cell-job")}
+          {cell("Job title", <>{title || quiet("Not set")}{r.status === "active" && !r.employmentType ? <button type="button" onClick={() => setAsked({ row: r, what: "job" })} title="Choose their job type" className="mt-0.5 block cursor-pointer text-left text-xs font-semibold text-primary-700 hover:underline" data-testid={`job-type-needed-${r.id}`}>{JOB_TYPE_NEEDED}</button> : null}</>, "cell-job")}
           {cell("Teaches", <Teaches courses={teaches[r.id]} />, "extra")}
           {cell("Payroll", <span title={p?.title} data-testid={`employee-payroll-${r.id}`}>{!p ? <Wait /> : p.ready ? <span className="inline-flex items-center gap-1 text-foreground-900"><i className="ri-check-line" aria-hidden="true" />{p.text}</span> : p.order < 2 ? <span className="font-medium text-foreground-950">{p.text}</span> : quiet(p.text)}</span>)}
           {/* rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */}
@@ -163,6 +164,7 @@ function StaffPageScreen() {
     {asked?.what === "edit" ? <StaffEditDialog row={asked.row} onClose={() => setAsked(null)} onSaved={() => { setAsked(null); done("Details saved."); }} /> : null}
     {asked?.what === "signin" ? <SignInLink row={asked.row} again={faces.get(asked.row.id)?.login === "invited"} onClose={() => setAsked(null)} onDone={done} onError={setError} /> : null}
     {asked?.what === "documents" ? <ResendLinkButton asked row={asked.row} onClose={() => setAsked(null)} onDone={done} /> : null}
+    {asked?.what === "job" ? <JobDrawer profileId={asked.row.id} onClose={() => setAsked(null)} onDone={(m) => { setAsked(null); done(m); }} /> : null}
     {asked?.what === "status" ? <StaffStatusChange id={asked.row.id} name={nameOf(asked.row)} status={asked.row.status} isTrainer={asked.row.role === "trainer"} onClose={() => setAsked(null)} onDone={(m) => { setAsked(null); done(m); }} onError={setError} /> : null}
     <DangerDialog open={!!deleting} title={`Delete ${deleting?.name || deleting?.email || "this person"}?`} intro="Deletes the person and everything tied to them."
       items={["Their staff record, onboarding, offers, documents and employment", "Their time, leave, timesheet and holiday records", "Every document they signed, their offer letters and Careers job applications (files included)",

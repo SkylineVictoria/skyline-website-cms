@@ -10,6 +10,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/components/timetable/LeaveClassMoves";
 import { LEAVE_STATUS_LABEL, fmtDate, hoursLabel } from "@/lib/hrTime";
 
+// rule-policy: technical hr-casual-leave 2026-12-30 owner (HR-CASUAL-LEAVE): which two balances a casual does not build up; the database decides (hrms.casual_no_paid_leave).
+const PAID = ["annual", "personal"];
 const TONE: Record<string, "warn" | "success" | "primary" | "muted"> = { pending: "warn", approved: "success", rejected: "primary", cancelled: "muted" };
 
 /** My HR > Leave: balances, a request (days or hours), the history with cancel. `startDate`: the first day filled in (opened from a
@@ -21,7 +23,7 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false), [dropping, setDropping] = useState<MyLeaveData["requests"][number] | null>(null);
   const load = useCallback(async () => {
-    try { setError(""); const d = await myLeave(); setData(d); setForm((f) => ({ ...f, leaveTypeId: f.leaveTypeId || d.types[0]?.id || "" })); }
+    try { setError(""); const d = await myLeave(); setData(d); setForm((f) => ({ ...f, leaveTypeId: f.leaveTypeId || (d.casual && !d.balances.some((b) => PAID.includes(b.code) && Number(b.balanceHours) > 0) ? d.types.find((t) => t.code === "unpaid")?.id : "") || d.types[0]?.id || "" })); }
     catch (e) { setError(e instanceof Error ? e.message : "Your leave could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -83,8 +85,9 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
       {!data ? (error ? null : <LoadingState variant="panel" label="Loading your leave" />) : (
         <>
           <h3 className={HEAD}>Balances</h3>
+          {data.casual ? <p className="mt-1 text-sm text-foreground-900" data-testid="my-leave-casual">Casual: no paid annual or personal leave. Ask for unpaid leave instead.</p> : null}
           <ul className="mt-1 grid gap-2 sm:grid-cols-2" data-testid="my-leave-balances">
-            {data.balances.filter((b) => b.requiresBalance || b.accrualMethod === "entitlement").map((b) => (
+            {data.balances.filter((b) => (b.requiresBalance || b.accrualMethod === "entitlement") && !(data.casual && PAID.includes(b.code) && !Number(b.balanceHours))).map((b) => (
               <li key={b.leaveTypeId} className="flex items-center justify-between rounded-md bg-background-100 px-3 py-2 text-sm" data-testid={`my-leave-balance-${b.code}`}>
                 <span className="text-foreground-800">{b.name}</span>
                 <span className="font-semibold text-foreground-950">{hoursLabel(b.availableHours ?? b.balanceHours)}{Number(b.pendingHours) ? <span className="ml-1 text-xs font-normal text-foreground-500">({hoursLabel(b.pendingHours)} pending)</span> : null}</span>

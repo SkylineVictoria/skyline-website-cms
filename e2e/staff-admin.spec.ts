@@ -116,6 +116,8 @@ test("deactivate and reactivate an Admin: asked about the admin access, which on
   expect((meWhileInactive.data as { status: string; documents: unknown[] }).status).toBe("inactive");
   expect((meWhileInactive.data as { documents: unknown[] }).documents).toHaveLength(0);
   await choose(page.getByTestId(`staff-status-${p.id}`), { value: "active" });
+  // HR-CASUAL-LEAVE (2026-12-30): they have no job type yet, so it is asked before they are made active
+  await expect(page.getByTestId("staff-status-type-save")).toBeDisabled(); await choose(page.getByTestId("staff-status-type"), "part_time"); await page.getByTestId("staff-status-type-save").click();
   await expect(page.getByTestId("staff-detail-status")).toContainText(/^Active/);
   expect(sql(`select c.status from public.cms_users c join hr.staff_profiles s on s.auth_user_id = c.auth_user_id where s.id = '${p.id}'`)).toBe("Inactive");
   // the access change is in the log with its reason
@@ -142,6 +144,26 @@ test("a staff offer asks its question before the letter is shown", async ({ page
   } finally { sql(`update hr.sign_templates set body_html = convert_from(decode('${html}', 'hex'), 'utf8') where id = '${id}'`); }
 });
 
+// HR-CASUAL-LEAVE (owner 2026-12-30): "the preview must open only when it is asked for, and never hide 'Use a PDF I upload instead'".
+for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone", { width: 390, height: 844 }]] as const) test(`the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (${label})`, async ({ page }) => {
+  const admin = await createAdmin(`offer-ask-${label}`), p = await staffAt(await signedInClient(admin.email), `offer-ask-${label}`, "documents_submitted"); let previews = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && (r.postData() ?? "").includes('"offer_preview"')) previews++; });
+  await signInAsAdmin(page, admin.email); await page.setViewportSize(size); await page.goto(`/admin/staff/employees/${p.id}`);
+  const picker = page.getByTestId("offer-letter-template"), pdf = page.getByTestId("offer-pdf-preview"), shown = picker.locator("xpath=preceding-sibling::*[@data-select-trigger][1]"), ask = page.getByTestId("offer-preview-next"), send = page.getByTestId("offer-send-confirm");
+  const shot = async (name: string) => { if (process.env.E2E_SHOTS_DIR) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/offer-${name}-${label}.png` }); } };
+  const upload = async () => { await shown.click(); await expect(page.getByRole("option", { name: "Use a PDF I upload instead…" })).toBeVisible(); await page.getByRole("option", { name: "Use a PDF I upload instead…" }).click(); await expect(page.getByTestId("offer-upload-file")).toBeVisible(); };
+  await staffAction(page, "send_offer"); await expect(shown).toBeInViewport();
+  const first = sql("select id from hr.sign_templates where category = 'offer_letter' and status = 'active' and deleted_at is null order by created_at limit 1"); await choose(picker, first);
+  // a chosen letter opens nothing by itself; it can be sent or looked at
+  await expect(ask).toBeEnabled(); await expect(send).toBeEnabled(); await expect(send).toBeInViewport(); await page.waitForTimeout(2000); expect(previews).toBe(0); await expect(pdf).toHaveCount(0); await expect(page.getByTestId("offer-letter-preview")).toBeHidden(); await shot("choose");
+  await upload(); expect(previews).toBe(0); await choose(picker, first);
+  // asked for: the PDF opens once, with the same picker above it
+  await ask.click(); await expect(pdf).toBeVisible({ timeout: 30_000 }); expect(previews).toBe(1); await expect(shown).toBeInViewport(); await expect(send).toBeEnabled(); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1); await shot("preview");
+  await upload(); await expect(pdf).toHaveCount(0); await expect(send).toBeDisabled(); await page.waitForTimeout(1000); expect(previews).toBe(1); await shot("upload");
+  await page.getByTestId("offer-upload-file").setInputFiles({ name: "locked.pdf", mimeType: "application/pdf", buffer: await protectedPdf() }); await send.click(); await expect(page.getByTestId("offer-send-error")).toContainText("password-protected or encrypted"); await expect(shown).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click(); await expectStatus(page, "Documents submitted");
+});
+
 test("tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused", async ({ page }) => {
   const admin = await createAdmin("tabs-admin");
   const adminClient = await signedInClient(admin.email);
@@ -156,11 +178,8 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await expectStatus(page, "Documents submitted");
 
   // An uploaded PDF instead of a template: a protected one is refused before anything is sent.
-  // the preview of the only template opens by itself and takes the picker away: it is held back until the upload is chosen
-  let picked = () => undefined as void; const chosen = new Promise<void>((done) => { picked = done; });
-  await page.route("**/functions/v1/staff-admin*", async (route) => { if ((route.request().postData() ?? "").includes('"offer_preview"')) { await chosen; await route.abort(); } else await route.fallback(); });
   await staffAction(page, "send_offer");
-  await choose(page.getByTestId("offer-letter-template"), "__upload"); picked();
+  await choose(page.getByTestId("offer-letter-template"), "__upload");
   await page.getByTestId("offer-upload-file").setInputFiles({ name: "locked.pdf", mimeType: "application/pdf", buffer: await protectedPdf() });
   await page.getByTestId("offer-send-confirm").click(); // OFFER-PREVIEW-INLINE (2026-12-09): an uploaded letter is sent from the same screen, no Next
   await expect(page.getByTestId("offer-send-error")).toContainText("password-protected or encrypted");
@@ -207,7 +226,7 @@ test("Add employee: Send an offer emails nobody until the offer or the document 
     await page.getByRole("dialog").getByRole("combobox", { name: "Role" }).click();
     await page.getByRole("option", { name: /^Trainer/ }).first().click();
     await expect(page.locator("#employee-phone-input")).toHaveCount(0); // ADD-EMPLOYEE-LEAN (2026-12-09): no mobile is asked when adding, in either way
-    await page.getByTestId("employee-save").click();
+    if (mode === "active") await choose(page.getByTestId("employee-job-type-add"), "part_time"); await page.getByTestId("employee-save").click();
   };
 
   // Send an offer: the record is made as an application, nothing is emailed, the offer details are asked next.
@@ -248,7 +267,7 @@ test("Add employee: Send an offer emails nobody until the offer or the document 
   expect((await hrMails(direct.email)).length).toBe(before);
   // The same mobile with a new email is refused by the database (the form no longer asks it, the server rule stays).
   const adminClient = await signedInClient(admin.email), second = person("added-new");
-  const save = (id: string | null, email: string) => adminClient.rpc("hr_admin_emp_save", { p_id: id, p_person: { firstName: "Ada", lastName: "Added", email, phone: `+61${direct.local.replace(/^0/, "")}`, ...(id ? {} : { roleType: "trainer" }) } });
+  const save = (id: string | null, email: string) => adminClient.rpc("hr_admin_emp_save", { p_id: id, p_person: { firstName: "Ada", lastName: "Added", email, phone: `+61${direct.local.replace(/^0/, "")}`, ...(id ? {} : { roleType: "trainer", employmentType: "casual" }) } });
   expect((await save(sql(`select id from hr.staff_profiles where email = '${direct.email}'`), direct.email)).error).toBeNull();
   const refused = await save(null, second.email);
   expect(refused.error?.message ?? "").toContain("Another staff record already uses the mobile number");
@@ -438,6 +457,7 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await staffAction(page, "send_offer");
   await expect(page.getByTestId("offer-letter-template")).toHaveValue("");
   await choose(page.getByTestId("offer-letter-template"), { label: name });
+  await page.getByTestId("offer-wording").locator("summary").click();
   await expect(page.getByTestId("offer-letter-preview")).toContainText("Dear E2E, you start as Trainer on");
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.goto("/admin/staff/templates?module=hr");
@@ -673,6 +693,9 @@ test("STAFF-USERS: one list of people, each kind once; access is a separate step
   // a trainer opens neither the page nor the calls
   const trainer = await signedInClient(sql(`select email from hr.staff_profiles where first_name = 'Casey' and auth_user_id is not null and status = 'active' limit 1`));
   for (const fn of ["people_list", "people_counts"]) expect((await trainer.rpc(fn)).error, fn).not.toBeNull();
+  // HR-CASUAL-LEAVE (2026-12-30): an Admin who gets a staff record is Active at once, so the job type is asked with it
+  await row("Jordan Example").getByRole("button").first().click(); await page.getByTestId("add-staff").click(); await expect(page.getByTestId("add-staff-save")).toBeDisabled(); await choose(page.getByTestId("add-staff-job-type"), "casual"); await page.getByTestId("add-staff-save").click();
+  await expect.poll(() => sql(`select e.employment_type || ' ' || hr.casual_always(p.id) from hr.staff_profiles p join hr.employment e on e.profile_id = p.id where p.email = '${admin.email}'`)).toBe("casual true"); await page.keyboard.press("Escape");
   // an inactive or removed Admin cannot be the last one
   sql("select 1");
   expect((await client.rpc("people_access_set", { p_key: `c:${sql(`select id from public.cms_users where email = '${both.email}'`)}`, p_access: "none", p_reason: "Not needed" })).error).not.toBeNull(); // that key belongs to a staff member: s:<id>

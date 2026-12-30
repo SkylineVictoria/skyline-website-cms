@@ -26,8 +26,8 @@ export const getEmployee = (id: string) => rpc<EmployeeDetail>("hr_admin_emp_get
 /** ADD-ACTIVE-ROLE (owner 2026-12-09): roleType = the role picked when adding (a staff role type key). */
 // rule-policy: technical add-active-role 2026-12-09 owner (ADD-ACTIVE-ROLE): passes the picked role to hr_admin_emp_save, which checks it. No configurable value.
 // COURSE-TRAINERS-ONLY (owner 2026-12-09): courseIds = the courses a new Trainer teaches, saved in the same save (the database needs one).
-export const saveEmployee = (id: string | null, form: EmployeeForm, roleType?: string | null, courseIds?: string[]) =>
-  rpc<string>("hr_admin_emp_save", { p_id: id, p_person: { firstName: form.firstName.trim(), lastName: form.lastName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.trim(), ...(roleType ? { roleType } : {}), ...(courseIds ? { courseIds } : {}) } }, "The employee could not be saved.");
+export const saveEmployee = (id: string | null, form: EmployeeForm, roleType?: string | null, courseIds?: string[], /** Needed for a new employee, who is Active at once (HR-CASUAL-LEAVE). */ employmentType?: string) =>
+  rpc<string>("hr_admin_emp_save", { p_id: id, p_person: { firstName: form.firstName.trim(), lastName: form.lastName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.trim(), ...(roleType ? { roleType } : {}), ...(courseIds ? { courseIds } : {}), ...(employmentType ? { employmentType } : {}) } }, "The employee could not be saved.");
 export const setEmployeeStatus = (id: string, status: EmployeeStatus) =>
   rpc<void>("hr_admin_emp_set_status", { p_id: id, p_status: status }, "The status could not be changed.");
 

@@ -108,6 +108,7 @@ export const SCREEN_RULES = [
   "agents.commission_range",
   "agents.commission_suggested",
   "hrms.employment_types",
+  "hrms.casual_no_paid_leave",
   "hrms.new_job_defaults",
   "hrms.pay_frequencies",
   "hrms.pay_date_window",

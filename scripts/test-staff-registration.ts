@@ -3868,7 +3868,7 @@ test("pay details form: every field is checked, the same way as the database", (
   const check = (over: Record<string, string>) => staffStatusLib.payDetailsProblems({ ...ok, ...over }, "2026-11-10");
   assert.deepEqual(check({}), {});
   assert.ok(check({ jobTitle: " " }).jobTitle);
-  assert.ok(check({ employmentType: "casual" }).employmentType, "casual is no longer a job type (we employ no casual staff)");
+  assert.ok(check({ employmentType: "casual" }).employmentType, "there is no offer letter for casual staff: Casual is only for people who work here already (HR-CASUAL-LEAVE)");
   assert.deepEqual(check({ employmentType: "contract" }), {}, "contract is a job type");
   assert.equal(check({ locationId: "" }).locationId, "Choose the work location.", "the work location comes from HRMS > Locations and is required");
   assert.ok(check({ startDate: "" }).startDate && check({ startDate: "2001-01-01" }).startDate && check({ startDate: "2030-01-01" }).startDate);

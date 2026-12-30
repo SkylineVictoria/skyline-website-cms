@@ -12,8 +12,11 @@ import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { JobTypeField } from "./JobType";
 
 const NEEDS_COURSES = /Pick the courses this trainer teaches/;
+// HR-CASUAL-LEAVE (owner 2026-12-30): nobody is made active without a job type; it is asked here when they have none.
+const NEEDS_TYPE = /Choose their job type/;
 
 interface Props { id: string; name?: string; status: string; /** Known to be a Trainer: courses are checked before activating. */ isTrainer?: boolean; onDone: (message: string) => void; onError: (message: string) => void }
 /** The change itself, and the drawers it needs. */
@@ -23,13 +26,14 @@ function useStatusChange({ id, name, status, isTrainer, onDone, onError }: Props
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [pickError, setPickError] = useState("");
   const [leaving, setLeaving] = useState(false);
+  const [needType, setNeedType] = useState(false), [type, setType] = useState(""), [typeError, setTypeError] = useState("");
 
   const openPicker = async () => {
     const [mine, list] = await Promise.all([staffCoursesGet(id).catch(() => []), courses.length ? Promise.resolve(courses) : rto<RtoCourse[]>("course_list").catch(() => [] as RtoCourse[])]);
-    setCourses(list); setPickError("");
+    setCourses(list); setPickError(""); setNeedType(false);
     setPick({ ids: mine.filter((c) => c.status === "confirmed").map((c) => c.courseId), suggested: mine.filter((c) => c.status === "suggested").map((c) => c.courseId) });
   };
-  const activate = () => adminReactivateStaff(id, "").then(() => onDone(`${name ?? "They"} ${name ? "is" : "are"} active again.`));
+  const activate = () => adminReactivateStaff(id, "", type).then(() => { setNeedType(false); onDone(`${name ?? "They"} ${name ? "is" : "are"} active again.`); });
 
   const change = async (next: string) => {
     if (next === status) return;
@@ -44,19 +48,24 @@ function useStatusChange({ id, name, status, isTrainer, onDone, onError }: Props
       await activate();
     } catch (e) {
       const m = e instanceof Error ? e.message : "That could not be done.";
-      if (NEEDS_COURSES.test(m)) await openPicker(); else onError(m);
+      if (NEEDS_COURSES.test(m)) await openPicker(); else if (NEEDS_TYPE.test(m)) setNeedType(true); else if (needType) setTypeError(m); else onError(m);
     } finally { setBusy(false); }
   };
   const saveAndActivate = async () => {
     if (!pick?.ids.length) { setPickError("Tick at least one course this trainer teaches."); return; }
     setBusy(true); setPickError("");
     try { await staffCoursesSet(id, pick.ids, "manual"); forgetCourseTrainers(); await activate(); setPick(null); }
-    catch (e) { setPickError(e instanceof Error ? e.message : "Not saved."); }
+    catch (e) { const m = e instanceof Error ? e.message : "Not saved."; if (NEEDS_TYPE.test(m)) { setPick(null); setNeedType(true); } else setPickError(m); }
     finally { setBusy(false); }
   };
 
   const stop = (close: () => void) => () => { close(); onStop?.(); };
   const drawers = <>
+    {needType ? <Modal open title={`Make ${name ?? "this person"} active?`} width="max-w-md" closable={!busy} onClose={() => { if (!busy) stop(() => setNeedType(false))(); }}
+      footer={<><Button variant="outline" disabled={busy} onClick={stop(() => setNeedType(false))}>Cancel</Button><Button disabled={busy || !type} title={type ? undefined : "Choose the job type first"} onClick={() => { setTypeError(""); void change("active"); }} data-testid="staff-status-type-save">{busy ? "Saving…" : "Make active"}</Button></>}>
+      <p className="mb-3 text-sm text-foreground-700">Everybody who works here has a job type. It decides which leave they build up, and it goes to Xero.</p>
+      <JobTypeField value={type} disabled={busy} onChange={setType} testId="staff-status-type" />
+      {typeError ? <p role="alert" className="mt-2 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{typeError}</p> : null}</Modal> : null}
     {leaving ? <DeactivateStaff id={id} name={name} isTrainer={isTrainer} onClose={stop(() => setLeaving(false))} onDone={(m) => { setLeaving(false); onDone(m); }} /> : null}
     {pick ? <Modal open title={`Courses ${name ? `${name} teaches` : "this trainer teaches"}`} width="max-w-lg" closable={!busy} onClose={() => { if (!busy) stop(() => setPick(null))(); }}
       footer={<><Button variant="outline" disabled={busy} onClick={stop(() => setPick(null))}>Cancel (stay inactive)</Button>
@@ -66,7 +75,7 @@ function useStatusChange({ id, name, status, isTrainer, onDone, onError }: Props
       <CoursesMultiSelect courses={courses} value={pick.ids} onChange={(ids) => setPick({ ...pick, ids })} suggested={pick.suggested} disabled={busy} emptyNote="None ticked: pick at least one" />
     </Modal> : null}
   </>;
-  return { change, busy, drawers, asking: leaving || !!pick };
+  return { change, busy, drawers, asking: leaving || !!pick || needType };
 }
 
 export default function StaffStatusPick({ size = "sm", ...props }: Props & { size?: "sm" | "md" }) {

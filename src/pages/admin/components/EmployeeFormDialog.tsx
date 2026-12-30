@@ -11,6 +11,7 @@ import { staffAdminActions } from "@/lib/staffApi";
 import { usePayrollForm } from "@/pages/admin/components/hrms/usePayrollForm";
 import EmailField from "@/components/identity/EmailField";
 import StaffRolePicker from "@/pages/admin/components/hrms/StaffRolePicker";
+import { JobTypeField } from "@/pages/admin/components/hrms/JobType";
 import { listStaffRoleTypes, type StaffRoleType } from "@/lib/staffRolesApi";
 import { isEmailTakenError } from "@/lib/identity/email";
 import { textableMobile } from "@/lib/textableMobile";
@@ -58,6 +59,8 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
   // Onboarding asks only name, email and role: the person adds their mobile and documents through the link.
   const [role, setRole] = useState<StaffRoleType | null>(null);
   const [roleProblem, setRoleProblem] = useState("");
+  // HR-CASUAL-LEAVE (owner 2026-12-30): somebody added as Active has a job type from the start; for an offer it is in the offer details.
+  const [jobType, setJobType] = useState(""), [jobTypeProblem, setJobTypeProblem] = useState("");
   // rule-policy: technical add-trainer 2026-12-09 owner (ADD-TRAINER): a starting role from the page the form was opened on; no configurable value.
   useEffect(() => {
     if (!defaultRole || id) return;
@@ -95,11 +98,11 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
     if (busy || emailBlocking) return;
     const found = problemsFor(form);
     const foundBank = id || simple || lean ? {} : bankProblems(bank);
-    const missingRole = !id && !role ? "Choose a role." : "";
+    const missingRole = !id && !role ? "Choose a role." : "", missingType = !id && mode === "active" && !savedId && !jobType ? "Choose their job type." : "";
     // TRAINER-NO-COURSE-NEEDED (owner 2026-12-21): courses are optional; a trainer is saved without a Skyline course.
     const missingCourses = "";
-    setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setCoursesProblem(missingCourses); setError(""); setEmailError(null);
-    if (Object.keys(found).length || Object.keys(foundBank).length || missingRole || missingCourses) return;
+    setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setJobTypeProblem(missingType); setCoursesProblem(missingCourses); setError(""); setEmailError(null);
+    if (Object.keys(found).length || Object.keys(foundBank).length || missingRole || missingType || missingCourses) return;
     setBusy(true);
     let personId = savedId;
     let message = id ? "Details saved." : "";
@@ -119,7 +122,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
         }
         if (!personId) throw new Error("The staff member could not be added.");
       } else {
-        personId = await saveEmployee(personId, form, personId ? null : role?.key ?? null, askCourses ? courseIds : undefined);
+        personId = await saveEmployee(personId, form, personId ? null : role?.key ?? null, askCourses ? courseIds : undefined, personId ? undefined : jobType);
         if (!id) message = "Employee added as Active. Upload their documents below.";
       }
       setSavedId(personId);
@@ -200,6 +203,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
             <StaffRolePicker value={role} onChange={(next) => { setRole(next); if (next) setRoleProblem(""); }} disabled={busy || Boolean(savedId)} problem={roleProblem} />
           </div>
         ) : null}
+        {!id && mode === "active" ? <JobTypeField value={jobType} onChange={(v) => { setJobType(v); if (v) setJobTypeProblem(""); }} disabled={busy || Boolean(savedId)} problem={jobTypeProblem} testId="employee-job-type-add" /> : null}
         {askCourses ? <div data-testid="employee-add-courses">
           <p className="mb-1.5 text-label font-medium text-foreground-800">Courses they teach (optional)</p>
           <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses.</p>

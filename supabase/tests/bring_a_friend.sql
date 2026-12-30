@@ -100,7 +100,7 @@ select throws_ok($$select public.friend_settings_save('{"amount":"300","maxPerYe
 select throws_ok($$select public.friend_confirm_sign('c.pdf', 'application/pdf', encode('%PDF-1.4' || repeat('x', 200)::bytea, 'base64'), 'Zz Name', true)$$, '42501', 'Only the RTO Manager can sign this.', 'OVERSEAS: an Admin cannot sign it');
 select lives_ok($$select public.friend_settings_save('{"amount":"300","maxPerYear":"3","rememberDays":"90"}')$$, 'SETTINGS: saved');
 select is(public.friend_switch(true)->>'on', 'true', 'SWITCH: an Admin turns it on');
-select ok((select at_time = '20:20' and kind = 'daily' from public.system_tick_tasks where task = 'bring-a-friend'), 'DAILY: one row on the existing system tick');
+select ok(not exists (select 1 from public.system_tick_tasks where task = 'bring-a-friend') and position('''bring-a-friend''' in pg_get_functiondef('public.system_tick()'::regprocedure)) = 0, 'TASKS-REMOVED: the bring-a-friend daily run is not on the timer (removed by the owner 2026-12-30, to be defined again)');
 
 -- 3. Who may invite, and what each person sees
 select pg_temp.be(11);

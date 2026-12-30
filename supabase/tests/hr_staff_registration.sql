@@ -491,7 +491,7 @@ select is((select count(*)::int from auth.users where id = 'a0000000-0000-0000-0
 select is((select count(*)::int from auth.users where id in ('a0000000-0000-0000-0000-0000000000d2','a0000000-0000-0000-0000-0000000000d3','a0000000-0000-0000-0000-0000000000d4')), 3,
  'a login that signed in, has a CMS role, or was not a staff invite is kept');
 select is((select count(*)::int from hr.staff_profiles where id in (pg_temp.v('kd1'), pg_temp.v('kd2'), pg_temp.v('kd3'), pg_temp.v('kd4')) and auth_user_id is null and email is null), 4, 'every purged record is unlinked and cleared');
-select is((select enabled::text || '/' || kind || '/' || at_time::text from public.system_tick_tasks where task = 'hr-retention-purge'), 'false/daily/03:15:00', 'the daily retention task (system-tick since SYSTEM-TICK) exists and is off until the owner turns it on');
+select ok(not exists (select 1 from public.system_tick_tasks where task = 'hr-retention-purge') and position('''hr-retention-purge''' in pg_get_functiondef('public.system_tick()'::regprocedure)) = 0, 'TASKS-REMOVED: the daily retention task is not on the timer (removed by the owner 2026-12-30, to be defined again)');
 select is(public.hr_retention_dispatch(), null::bigint, 'without the Vault secrets the dispatcher makes no call');
 select is(has_function_privilege('authenticated', 'public.hr_retention_dispatch()', 'execute'), false, 'nobody but postgres runs the dispatcher');
 select is(jsonb_array_length(public.hr_svc_retention_due(6)), 0, 'a purged application is not listed again');

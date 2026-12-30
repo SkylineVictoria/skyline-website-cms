@@ -66,7 +66,7 @@ select lives_ok($$select public.board_settings_save('{"afterHours":"Zz on-call 0
 select is(public.board_switch(true)->>'on', 'true', 'SWITCH: an Admin turns it on');
 select throws_ok($$select public.board_settings_save('{"safetyPhone":" "}')$$, '22023', null, 'SAFETY: the contacts cannot be emptied while it is on');
 select is(public.board_settings_get()->>'phoneAlerts', 'false', 'ALERTS: Skyline has no phone alerts; the settings say so');
-select ok((select at_time = '16:20' from public.system_tick_tasks where task = 'student-board'), 'CLEAN-UP: one daily row on the existing system tick');
+select ok(not exists (select 1 from public.system_tick_tasks where task = 'student-board') and position('''student-board''' in pg_get_functiondef('public.system_tick()'::regprocedure)) = 0, 'TASKS-REMOVED: the Student board clean-up is not on the timer (removed by the owner 2026-12-30, to be defined again)');
 
 -- 3. Who may use it
 select pg_temp.be(11);

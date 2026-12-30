@@ -340,8 +340,8 @@ select is((select count(*)::int from hr.att_activity where profile_id = pg_temp.
 select public.hr_att_purge((select array_agg(id) from hr.att_shots));
 select is((select count(*)::int from hr.att_shots where taken_at < now() - interval '30 days'), 0, 'its row goes once the file is deleted');
 select ok((select count(*) from hr.att_shots) >= 2, 'newer ones stay, even when asked');
-select is((select last_ok from public.system_tick_tasks where task = 'attendance-purge'), null, 'the clean-up is one of the system tick''s tasks');
-select matches(pg_get_functiondef('public.system_tick()'::regprocedure), 'attendance-purge', 'and the tick runs it');
+select ok(not exists (select 1 from public.system_tick_tasks where task = 'attendance-purge'), 'TASKS-REMOVED: the clean-up is not on the timer (removed by the owner 2026-12-30, to be defined again)');
+select doesnt_match(pg_get_functiondef('public.system_tick()'::regprocedure), 'attendance-purge', 'and the tick does not run it');
 select ok(not exists (select 1 from hr.att_events e where e.profile_id in (select pg_temp.p(n) from generate_series(2, 7) n) and e.recorded_at > (select one_punch_since from hr.att_settings) and e.at >= (select one_punch_since from hr.att_settings) and e.source <> 'correction' and not exists (select 1 from hr.att_time_links l where l.att_event_id = e.id)), 'every punch since attendance was switched on has its pay punch');
 -- DESKTOP-LINK-FIX: the app is installed, its notice is not accepted
 create function pg_temp.waits(n int) returns text language sql as $w$ select r->>'noticeWaiting' from jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'profileId' = pg_temp.p(n)::text $w$;

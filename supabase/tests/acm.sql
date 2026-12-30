@@ -1717,7 +1717,7 @@ select throws_ok($$select public.compliance_calendar(current_date, current_date 
 select throws_ok($$select public.compliance_calendar_tick(now())$$, '42501', null, 'CALENDAR nobody signed in can start the email run');
 select pg_temp.as_postgres();
 select ok(not has_function_privilege('anon', 'public.compliance_calendar(date, date)', 'execute') and not has_function_privilege('authenticated', 'public.compliance_calendar_tick(timestamptz)', 'execute'), 'CALENDAR signed-out callers and signed-in users cannot run it');
-select ok(position('compliance-calendar' in pg_get_functiondef('public.system_tick()'::regprocedure)) > 0 and exists (select 1 from public.system_tick_tasks where task = 'compliance-calendar' and kind = 'tick'), 'CALENDAR the run is a system-tick task (no new cron job)');
+select ok(position('compliance-calendar' in pg_get_functiondef('public.system_tick()'::regprocedure)) = 0 and not exists (select 1 from public.system_tick_tasks where task = 'compliance-calendar'), 'TASKS-REMOVED: the calendar run is not on the timer (removed by the owner 2026-12-30, to be defined again)');
 -- COMPLIANCE-MODULE section 4: Self-assurance pack (the PDF is made by the compliance-pack function; here: requests, facts, storing, approval, history)
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select pg_temp.put('pk1', public.compliance_pack_request(jsonb_build_object('from', pg_temp.s('d0')::date - 100, 'to', pg_temp.s('d0'), 'areas', '["qa1", "qa4", "registers", "validation", "policies"]'::jsonb, 'notes', 'ZZ pack'))::text);

@@ -73,7 +73,7 @@ select pg_temp.as('b0000000-0000-0000-0000-000000000003');
 select is((public.hr_settings())->>'timezone', 'Australia/Melbourne', 'any signed-in person reads the HR settings');
 select throws_ok($$select public.hr_admin_settings_save('{"timezone":"Australia/Perth"}')$$, 'Only an administrator can do this.', 'only an admin changes the settings');
 select pg_temp.su();
-select is((select count(*) from public.system_tick_tasks where task = 'hr-pay-periods-topup' and not enabled), 1::bigint, 'the pay-period top-up task (system-tick) exists and is off');
+select ok(not exists (select 1 from public.system_tick_tasks where task = 'hr-pay-periods-topup') and position('''hr-pay-periods-topup''' in pg_get_functiondef('public.system_tick()'::regprocedure)) = 0, 'TASKS-REMOVED: the pay-period top-up task is not on the timer (removed by the owner 2026-12-30, to be defined again)');
 
 -- ---------------------------------------------------------------- DST (Melbourne): hours worked = elapsed time, work date = start day
 select pg_temp.shift('c0000000-0000-0000-0000-000000000006', date '2026-10-03', '22:00', '2026-10-04 06:00');

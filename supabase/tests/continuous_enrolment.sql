@@ -2866,7 +2866,7 @@ begin
  n := public.axcelerate_calendars_extend(null);
  perform pg_temp.chk('axcal2', 'a calendar made in Skyline is not extended',
   (select count(*) from public.course_coe_units where course_id = 'zz-ce-axcal') = 1 and (select count(*) from public.course_voe_units where course_id = 'zz-ce-axcal') = 1);
- perform pg_temp.chk('axcal2', 'the daily task is scheduled (a system-tick task since SYSTEM-TICK)', exists (select 1 from public.system_tick_tasks where task = 'axcelerate-calendars-extend' and kind = 'daily' and at_time = '14:41'));
+ perform pg_temp.chk('axcal2', 'TASKS-REMOVED: the daily task is not on the timer (removed by the owner 2026-12-30, to be defined again)', not exists (select 1 from public.system_tick_tasks where task = 'axcelerate-calendars-extend'));
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal2', 'scenario ran', false, sqlerrm);
 end $axcal2$;
 -- DELETE-CLEANUP (20261205200000): a course delete takes its application-course rows whatever their tenant; every delete takes the
@@ -5445,26 +5445,26 @@ end $owj$;
 do $stk$
 declare k public.system_tick_tasks; v_def text; t jsonb;
 begin
- perform pg_temp.chk('system-tick', 'one cron job (system-tick, every 5 minutes) runs the 19 tasks; no task lacks a last run',
+ perform pg_temp.chk('system-tick', 'one cron job (system-tick, every 5 minutes) runs the tasks; none of the twenty removed on 2026-12-30 is among them (TASKS-REMOVED); no task lacks a last run',
   (select count(*) from cron.job) = 1 and exists (select 1 from cron.job where jobname = 'system-tick' and schedule = '*/5 * * * *' and command = 'select public.system_tick();')
-  and (select count(*) from public.system_tick_tasks) = 19 and not exists (select 1 from public.system_tick_tasks where kind <> 'tick' and last_run_at is null));
- select * into k from public.system_tick_tasks where task = 'acm-daily';
+  and not exists (select 1 from public.system_tick_tasks where task in ('initial-fees-pending','queue-retry','course-enrolment-reopen','tga-lookups','document-backup','social','compliance-calendar','finance-reports-daily','attendance-purge','hr-pay-periods-topup','hr-retention-purge','qualification-daily','axcelerate-calendars-extend','payments-settlement','student-board','payment-plans-daily','later-material-fees','bring-a-friend','acm-daily','asm-due-sweep')) and exists (select 1 from public.system_tick_tasks where task = 'class-delivery-auto') and not exists (select 1 from public.system_tick_tasks where kind <> 'tick' and last_run_at is null));
+ select * into k from jsonb_populate_record(null::public.system_tick_tasks, '{"task":"zz-daily","kind":"daily","at_time":"20:30","enabled":true}');
  perform pg_temp.chk('system-tick', 'a daily task is due at its time today once that time has passed, else at yesterday''s',
   public.system_tick_last_due(k, '2026-12-15 21:00+00') = '2026-12-15 20:30+00' and public.system_tick_last_due(k, '2026-12-15 20:00+00') = '2026-12-14 20:30+00');
  select * into k from public.system_tick_tasks where task = 'hr-holiday-sync';
  perform pg_temp.chk('system-tick', 'a weekly task is due on its weekday (Monday 03:20 UTC)',
   public.system_tick_last_due(k, '2026-12-15 10:00+00') = '2026-12-14 03:20+00' and public.system_tick_last_due(k, '2026-12-14 03:00+00') = '2026-12-07 03:20+00');
- select * into k from public.system_tick_tasks where task = 'finance-reports-daily';
+ select * into k from jsonb_populate_record(null::public.system_tick_tasks, '{"task":"zz-hourly","kind":"hourly","at_time":"00:20","enabled":true}');
  perform pg_temp.chk('system-tick', 'an hourly task is due at :20 each hour',
   public.system_tick_last_due(k, '2026-12-15 10:10+00') = '2026-12-15 09:20+00' and public.system_tick_last_due(k, '2026-12-15 10:25+00') = '2026-12-15 10:20+00');
- select * into k from public.system_tick_tasks where task = 'asm-due-sweep';
+ select * into k from jsonb_populate_record(null::public.system_tick_tasks, '{"task":"zz-ruled","kind":"daily","at_time":"21:00","at_rule":"assessment.due_sweep_schedule","enabled":true}');
  perform pg_temp.chk('system-tick', 'a task timed by a business rule takes the rule''s time (assessment.due_sweep_schedule, 21:00 UTC default)',
   public.system_tick_last_due(k, '2026-12-15 22:00+00') = '2026-12-15 21:00+00');
  update public.system_tick_tasks set last_run_at = now();
  update public.system_tick_tasks set last_run_at = now() - interval '8 days' where task = 'cron-history-purge';
  t := public.system_tick();
  perform pg_temp.chk('system-tick', 'a tick runs the every-tick tasks and a task that fell due, not the tasks already run today; nothing fails',
-  t->'ran' ? 'queue-retry' and t->'ran' ? 'class-delivery-auto' and t->'ran' ? 'cron-history-purge' and not t->'ran' ? 'acm-daily' and t->'failed' = '[]'::jsonb, t::text);
+  not t->'ran' ? 'queue-retry' and t->'ran' ? 'class-delivery-auto' and t->'ran' ? 'cron-history-purge' and not t->'ran' ? 'cron-http-health' and t->'failed' = '[]'::jsonb, t::text);
  perform pg_temp.chk('system-tick', 'a task run once is not run again until it falls due again',
   not (public.system_tick()->'ran' ? 'cron-history-purge'));
  v_def := pg_get_functiondef('public.cron_history_purge()'::regprocedure);

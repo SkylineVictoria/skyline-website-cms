@@ -5,7 +5,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- period lock), pay schedules and periods (fortnightly / monthly), overtime maths, leave (balances, requests, approvals, accrual
 -- on lock), timesheet approvals, the Xero export, and who may see what. Fixtures only; rolled back. Run: npx supabase test db
 -- RPCs run as role authenticated with a JWT subject (pg_temp.as); table checks run as postgres again (pg_temp.su).
-select plan(337);
+select plan(422);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
@@ -699,6 +699,10 @@ select is((select v.definition->>'name' from public.business_rule_versions v joi
 
 -- a job type is required for active staff
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select pg_temp.su();
+update hr.att_divisions set is_active = false where id <> (select id from hr.att_divisions where is_active order by created_at, id limit 1); -- one division, also in a lab that was used
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select public.hr_admin_department_add('Teaching');
 create function pg_temp.said(p_sql text) returns text language plpgsql as $$ begin execute p_sql; return 'done'; exception when others then return sqlerrm; end $$;
 select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Zed","lastName":"Newcasual","email":"hrms.newcas@example.test"}')$$), 'Choose their job type.', 'nobody is added as Active without a job type');
 select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Zed","lastName":"Newcasual","email":"hrms.newcas@example.test","employmentType":"boss"}')$$), 'Choose Full time, Part time, Contract or Casual.', 'and only with one from the list');
@@ -706,9 +710,9 @@ select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Ze
 select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Onb","lastName":"Casualcase","email":"hrms.cas8@example.test","employmentType":"casual"}')$$), 'done', 'somebody still being onboarded, added as Active');
 select is(pg_temp.said($$select public.hr_admin_staff_activate(pg_temp.c(7))$$), 'Choose their job type.', 'nobody is made active without a job type');
 select is(pg_temp.said($$select public.hr_admin_staff_activate(pg_temp.c(7), null, 'part_time')$$), 'done', 'made active with one');
-select is(public.hr_admin_staff_employment_save(pg_temp.c(1), '{"jobTitle":"Tutor","employmentType":"casual"}')->'employment'->>'employmentType', 'casual', 'saving the job of a casual keeps the job type');
+select is(public.hr_admin_staff_employment_save(pg_temp.c(1), '{"jobTitle":"Tutor","department":"Teaching","employmentType":"casual"}')->'employment'->>'employmentType', 'casual', 'saving the job of a casual keeps the job type');
 select is(pg_temp.said($$select public.hr_admin_staff_employment_save(pg_temp.c(1), '{"jobTitle":"Tutor"}')$$), 'Choose their job type.', 'the job type of active staff is not taken away again');
-select is(pg_temp.said($$select public.hr_admin_staff_employment_save(pg_temp.c(5), '{"jobTitle":"Tutor"}')$$), 'done', 'somebody without one can still be changed');
+select is(pg_temp.said($$select public.hr_admin_staff_employment_save(pg_temp.c(5), '{"jobTitle":"Tutor","department":"Teaching"}')$$), 'done', 'somebody without one can still be changed');
 select is((select string_agg(coalesce(x->>'employmentType', '-'), ',' order by x->>'email') from jsonb_array_elements(public.hr_admin_staff_list(null, 'Casualcase')->'rows') x), 'casual,part_time,casual,casual,-,casual,part_time,casual', 'the Employees list says who has no job type');
 select pg_temp.su();
 select is((select string_agg(p.first_name || ' ' || h.employment_type || ' ' || case when h.from_date = '-infinity' then 'start' else 'today' end, ', ' order by p.first_name) from hr.employment_type_history h join hr.staff_profiles p on p.id = h.profile_id where p.first_name in ('Zed', 'Onb', 'Ina') and p.last_name in ('Newcasual', 'Casualcase')),
@@ -716,6 +720,176 @@ select is((select string_agg(p.first_name || ' ' || h.employment_type || ' ' || 
 select is(hr.casual_always(pg_temp.c(4)) or hr.casual_always(pg_temp.c(5)) or not hr.casual_always(pg_temp.c(1)), false, 'who was always casual');
 select is((select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'hr'::regnamespace and p.proname in ('casual_rule', 'casual_on', 'casual_always', 'casual_leave_problem', 'not_casual_hours', 'need_job_type', 'employment_type_note')), false, 'nobody calls the new steps directly');
 select is(has_table_privilege('authenticated', 'hr.employment_type_history', 'select') or has_function_privilege('anon', 'public.hr_admin_staff_activate(uuid,text,text)', 'execute') or has_function_privilege('anon', 'public.people_staff_add(text,text,text,text,text)', 'execute'), false, 'and nobody reads the table past the functions');
+
+-- ---------------------------------------------------------------- HR-JOB-FORM-TIDY (owner 2026-12-30): departments, job titles and the last working day
+-- J1 Ann works on the casual fortnight as full time, J2 and J3 are both called Bo, J4 Lin is a trainer with classes, J5 Sal is paid a salary
+alter table hr.staff_profiles disable trigger staff_status_guard;
+insert into hr.staff_profiles(id, first_name, last_name, email, status, created_at) select ('ca600000-0000-0000-0000-00000000000' || n)::uuid, f, 'Jobcase', 'hrms.job' || n || '@example.test', case when n = 6 then 'applied' else 'active' end, now() - interval '300 days'
+  from unnest(array['Ann', 'Bo', 'Bo', 'Lin', 'Sal', 'Onb']) with ordinality x(f, n);
+alter table hr.staff_profiles enable trigger staff_status_guard;
+create function pg_temp.j(n integer) returns uuid language sql immutable as $$ select ('ca600000-0000-0000-0000-00000000000' || n)::uuid $$;
+insert into t select 'j_today', hr.local_date(now())::text; insert into t select 'j_loc', id::text from (select id from hr.locations where is_active order by created_at, id limit 1) q;
+with l as (insert into hr.locations(name) values ('Job Campus') returning id) insert into t select 'j_campus', id::text from l;
+insert into t select 'j_div', id::text from hr.att_divisions where is_active order by created_at, id limit 1;
+create function pg_temp.job(n integer, p_more jsonb) returns text language sql as $$ select pg_temp.said(format('select public.hr_admin_staff_employment_save(%L, %L)', pg_temp.j(n), '{"jobTitle":"Tutor","employmentType":"full_time"}'::jsonb || p_more)) $$;
+create function pg_temp.off_work(n integer, p_day date, p_access boolean default null) returns text language sql as $$ select pg_temp.said(format('select public.hr_admin_staff_deactivate(%L, null, %L, %L)', pg_temp.j(n), p_access, p_day)) $$;
+create function pg_temp.dep(n integer) returns text language sql stable as $$ select e.department || '/' || coalesce((select d.name from hr.att_departments d where d.id = e.department_id), '-') || '/' || coalesce((select d.name from hr.att_person_on(pg_temp.j(n), hr.local_date(now())) x join hr.att_departments d on d.id = x.department_id), '-') from hr.employment e where e.profile_id = pg_temp.j(n) $$;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.job(1, '{}'), 'Choose their department.', 'a Job form needs a department');
+select is(pg_temp.job(1, '{"department":"Nowhere at all"}'), 'Choose the department from the list.', '...from the list of HR settings');
+insert into t select 'j_dep', public.hr_admin_department_add('  Front   Office ')->>'id';
+select is((select (d->>'name') || ' ' || ((d->>'divisionId')::uuid = pg_temp.v('j_div')) from jsonb_array_elements(public.hr_att_config_get()->'departments') d where d->>'id' = pg_temp.v('j_dep')::text), 'Front Office true', 'a new one is tidied, goes to the only division, and is in HR settings at once');
+select is(public.hr_admin_department_add('front office')->>'id', pg_temp.v('j_dep')::text, 'the same name with other capitals is not added twice');
+select is(public.hr_admin_department_add('FRONT  OFFICE ')->>'id', pg_temp.v('j_dep')::text, '...nor with other spaces');
+select is(pg_temp.said($$select public.hr_att_config_save('department', jsonb_build_object('divisionId', pg_temp.v('j_div'), 'name', 'Front  office'))$$), 'That name is already used.', '...nor in HR settings');
+select is(pg_temp.said($$select public.hr_admin_department_add(' x ')$$), 'Enter a department name, 2 to 80 characters.', 'a real name is needed');
+select public.hr_att_config_save('division', jsonb_build_object('id', pg_temp.v('j_div'), 'locationId', pg_temp.v('j_campus')));
+select is((select d->>'locationId' from jsonb_array_elements(public.hr_admin_job_choices()->'departments') d where d->>'id' = pg_temp.v('j_dep')::text), pg_temp.v('j_campus')::text, 'the division gives the work location to fill in');
+select public.hr_att_config_save('division', jsonb_build_object('id', pg_temp.v('j_div'), 'state', 'VIC'));
+select is((select d->>'locationId' from jsonb_array_elements(public.hr_att_config_get()->'divisions') d where d->>'id' = pg_temp.v('j_div')::text), pg_temp.v('j_campus')::text, 'saving something else of the division keeps it');
+select is(pg_temp.said($$select public.hr_att_config_save('division', jsonb_build_object('id', pg_temp.v('j_div'), 'locationId', gen_random_uuid()))$$), 'Choose an active work location.', 'only a work location of the list');
+select is(pg_temp.job(n, jsonb_build_object('departmentId', pg_temp.v('j_dep'), 'locationId', pg_temp.v('j_campus'))), 'done', 'saved with a department') from generate_series(1, 5) n;
+select pg_temp.su();
+select is(pg_temp.dep(1), 'Front Office/Front Office/Front Office', 'the job record, its link and attendance say the same');
+select is((select count(*)::integer from hr.att_people where profile_id = pg_temp.j(1)) || ' ' || coalesce((select x.department_id::text from hr.att_person_on(pg_temp.j(1), pg_temp.d('j_today') - 1) x), 'none'), '1 none', 'from today: yesterday has no department');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.job(1, jsonb_build_object('departmentId', pg_temp.v('j_dep'))), 'done', 'saved again');
+insert into t select 'j_dep2', public.hr_admin_department_add('Kitchen')->>'id';
+select public.hr_att_config_save('person', jsonb_build_object('id', pg_temp.j(2), 'divisionId', pg_temp.v('j_div'), 'departmentId', pg_temp.v('j_dep2'), 'startsOn', pg_temp.d('j_today')));
+select public.hr_att_config_save('person', jsonb_build_object('id', pg_temp.j(3), 'divisionId', pg_temp.v('j_div'), 'departmentId', pg_temp.v('j_dep2'), 'startsOn', pg_temp.d('j_today') + 1));
+select public.hr_att_config_save('department', jsonb_build_object('id', pg_temp.v('j_dep'), 'name', 'Reception'));
+select pg_temp.su();
+select is((select count(*)::integer from hr.att_people where profile_id = pg_temp.j(1)), 1, 'the same department adds no new row');
+select is(pg_temp.dep(2) || ' ' || pg_temp.dep(3) || ' ' || pg_temp.dep(1), 'Kitchen/Kitchen/Kitchen Reception/Reception/Reception Reception/Reception/Reception', 'a change in attendance and a new name come back to the job record; a later day waits');
+update hr.att_people set starts_on = pg_temp.d('j_today') where profile_id = pg_temp.j(3) and starts_on > pg_temp.d('j_today');
+select hr.staff_last_day_due();
+select is(pg_temp.dep(3), 'Kitchen/Kitchen/Kitchen', '...until that day has come');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+-- two divisions: it is asked
+insert into t select 'j_div2', d->>'id' from jsonb_array_elements(public.hr_att_config_save('division', '{"name":"Geelong"}')->'divisions') d where d->>'name' = 'Geelong';
+select is(pg_temp.said($$select public.hr_admin_department_add('Library')$$), 'Choose which division it belongs to.', 'with more than one division it is asked');
+select is(pg_temp.said($$select public.hr_admin_department_add('Library', pg_temp.v('j_div2'))$$), 'done', '...and then added there');
+select is(pg_temp.said($$select public.hr_att_config_save('department', jsonb_build_object('id', pg_temp.v('j_dep2'), 'name', 'Kitchen', 'active', false))$$), 'done', 'a department is switched off');
+select is(pg_temp.job(1, jsonb_build_object('departmentId', pg_temp.v('j_dep2'))) || ' ' || pg_temp.job(2, jsonb_build_object('departmentId', pg_temp.v('j_dep2'))), 'Choose an active department from the list. done', 'nobody new gets it, whoever has it can still be saved');
+select is(public.hr_admin_department_add('kitchen', pg_temp.v('j_div'))->>'id', pg_temp.v('j_dep2')::text, 'adding it again switches it on, not a second one');
+-- job titles
+select is(public.hr_admin_staff_employment_save(pg_temp.j(1), jsonb_build_object('jobTitle', '  tuTOR ', 'employmentType', 'full_time', 'departmentId', pg_temp.v('j_dep')))->'employment'->>'jobTitle', 'Tutor', 'a title in use keeps its spelling');
+select is(public.hr_admin_staff_employment_save(pg_temp.j(1), jsonb_build_object('jobTitle', 'Night   Porter', 'employmentType', 'full_time', 'departmentId', pg_temp.v('j_dep')))->'employment'->>'jobTitle', 'Night Porter', 'a new one is tidied');
+select is((select count(*)::integer from jsonb_array_elements_text(public.hr_admin_job_choices()->'titles') x where lower(x) = 'tutor' or x = 'Night Porter'), 2, 'each title is offered once');
+-- the manager: every active employee, also one without an employment record
+select pg_temp.su();
+alter table hr.staff_profiles disable trigger staff_status_guard;
+insert into hr.staff_profiles(id, first_name, last_name, email, status) values ('ca600000-0000-0000-0000-000000000009', 'New', 'Manager', 'hrms.job9@example.test', 'active');
+alter table hr.staff_profiles enable trigger staff_status_guard;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.job(1, jsonb_build_object('departmentId', pg_temp.v('j_dep'), 'managerId', pg_temp.j(9))), 'done', 'an active employee without an employment record can be the manager');
+select is(public.hr_admin_staff_detail(pg_temp.j(1))->'employment'->>'managerEmail', 'hrms.job9@example.test', 'their email is known, for two people with one name');
+-- not an Admin
+select pg_temp.as('b0000000-0000-0000-0000-000000000002');
+select is((select string_agg(distinct pg_temp.said(q), ' ') from unnest(array['select public.hr_admin_department_add(''Mine'')', 'select public.hr_admin_job_choices()', format('select public.hr_admin_staff_keep_active(%L)', pg_temp.j(1)), format('select public.hr_admin_staff_leaving_preview(%L, null)', pg_temp.j(1)), format('select public.hr_admin_staff_deactivate(%L, null, null, %L)', pg_temp.j(1), pg_temp.d('j_today'))]) q),
+  'Only an administrator can do this.', 'only an HR Admin adds departments and sets a last day');
+-- ---- the last working day
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.off_work(1, null), 'Choose their last working day.', 'the last working day is required');
+select is(pg_temp.off_work(1, pg_temp.d('j_today') - 1), 'The last working day must be today or later.', 'a past day is refused by the database');
+select is(pg_temp.off_work(1, pg_temp.d('j_today') + 5), 'done', 'a later day');
+select is((select (x->>'status') || ' ' || (x->'leaving'->>'lastDay') || ' ' || (x->'leaving'->>'done') from (select public.hr_admin_emp_get(pg_temp.j(1)) x) q), 'active ' || (pg_temp.d('j_today') + 5) || ' false', 'they stay active, and their page shows the day');
+select is((select x->'leaving'->>'lastDay' from jsonb_array_elements(public.hr_admin_staff_list(null, 'hrms.job1@')->'rows') x) || ' ' || (select x->'leaving'->>'lastDay' from jsonb_array_elements(public.people_list()->'people') x where x->>'staffId' = pg_temp.j(1)::text), (pg_temp.d('j_today') + 5) || ' ' || (pg_temp.d('j_today') + 5), 'so do the Employees list and Users & Permissions');
+select is(pg_temp.off_work(1, pg_temp.d('j_today') + 3), 'done', 'the day is changed');
+select pg_temp.su();
+select is((select count(*) || ' ' || max(last_day) from hr.staff_leaving where profile_id = pg_temp.j(1)), '1 ' || (pg_temp.d('j_today') + 3), 'one last day per person');
+-- midnight in Melbourne decides, not midnight in UTC
+select is(hr.staff_last_day_due(pg_temp.mel((pg_temp.d('j_today') + 3) || ' 23:59:59')), 0, 'nobody to change at 23:59 of the last day');
+select is((select status from hr.staff_profiles where id = pg_temp.j(1)), 'active', 'active until the end of the last day');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.said(format('select public.hr_admin_staff_keep_active(%L)', pg_temp.j(1))), 'done', 'kept active');
+select is(coalesce((public.hr_admin_emp_get(pg_temp.j(1))->'leaving')::text, ''), 'null', '...nothing waits any more');
+select pg_temp.su();
+select is(hr.staff_last_day_due(pg_temp.mel((pg_temp.d('j_today') + 30) || ' 00:00')), 0, 'nobody to change after it was cancelled');
+select is((select status from hr.staff_profiles where id = pg_temp.j(1)), 'active', '...and the night changes nothing');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.said(format('select public.hr_admin_staff_keep_active(%L)', pg_temp.j(1))), 'No last working day is set for them, or they are inactive already.', 'nothing to cancel twice');
+select is(pg_temp.off_work(1, pg_temp.d('j_today') + 3), 'done', 'set again');
+select pg_temp.su();
+select is(hr.staff_last_day_due(pg_temp.mel((pg_temp.d('j_today') + 4) || ' 00:00')), 1, 'one to change at midnight in Melbourne');
+select is((select status from hr.staff_profiles where id = pg_temp.j(1)), 'inactive', 'inactive from the first minute of the next day in Melbourne');
+select is((select e.actor_id::text || ' ' || e.note from hr.staff_status_events e where e.profile_id = pg_temp.j(1) order by e.id desc limit 1), 'b0000000-0000-0000-0000-000000000001 Deactivated. Last working day ' || to_char(pg_temp.d('j_today') + 3, 'FMDD Mon YYYY'), 'the history names who set it, and the day');
+select is(hr.staff_last_day_due(pg_temp.mel((pg_temp.d('j_today') + 4) || ' 00:05')), 0, 'the next tick finds nothing to do');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.said(format('select public.hr_admin_staff_activate(%L)', pg_temp.j(1))), 'done', 'made active again');
+select is(coalesce((public.hr_admin_emp_get(pg_temp.j(1))->'leaving')::text, ''), 'null', '...the last day is over');
+select is(pg_temp.off_work(1, pg_temp.d('j_today')), 'done', 'the last day is today');
+select is(public.hr_admin_emp_get(pg_temp.j(1))->>'status', 'inactive', '...inactive at once');
+select public.hr_admin_staff_activate(pg_temp.j(1));
+-- leave and hours after the last day, and what still waits
+select pg_temp.su();
+insert into t select 'j_mon', min(d)::date::text from generate_series(pg_temp.d('j_today') + 7, pg_temp.d('j_today') + 60, interval '1 day') d where extract(isodow from d) = 1 and not exists (select 1 from hr.public_holidays h where h.holiday_date between d::date and d::date + 13);
+insert into t select 'j_ask', hr.leave_request_create(pg_temp.j(1), jsonb_build_object('leaveTypeId', pg_temp.v('cas_unpaid'), 'startDate', pg_temp.d('j_mon') + 3, 'endDate', pg_temp.d('j_mon') + 4), false)::text;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((select (x->'leave'->0->>'status') || ' ' || (x->'leave'->0->>'after') || ' ' || jsonb_array_length(x->'leave') from (select public.hr_admin_staff_leaving_preview(pg_temp.j(1), pg_temp.d('j_mon') + 1) x) q), 'pending true 1', 'leave that still waits is shown before saving');
+select is(pg_temp.off_work(1, pg_temp.d('j_mon') + 1), 'done', 'the last day before that leave');
+select matches(pg_temp.said(format('select public.hr_leave_decide(%L, ''approved'', null)', pg_temp.v('j_ask'))), '^The last working day is .* No leave can be taken after it\.$', 'it cannot be approved any more');
+select is(pg_temp.said(format('select public.hr_leave_decide(%L, ''rejected'', ''After the last day'')', pg_temp.v('j_ask'))), 'done', '...only refused');
+select matches(pg_temp.said(format('select public.hr_admin_leave_add(%L, %L)', pg_temp.j(1), jsonb_build_object('leaveTypeId', pg_temp.v('cas_unpaid'), 'startDate', pg_temp.d('j_mon') + 1, 'endDate', pg_temp.d('j_mon') + 2))), 'No leave can be taken after it\.$', 'no leave past the last day');
+select is(pg_temp.said(format('select public.hr_admin_leave_add(%L, %L)', pg_temp.j(1), jsonb_build_object('leaveTypeId', pg_temp.v('cas_unpaid'), 'startDate', pg_temp.d('j_mon'), 'endDate', pg_temp.d('j_mon') + 1))), 'done', 'up to that day it can');
+select pg_temp.su();
+select matches(pg_temp.said(format('select pg_temp.punch(%L, ''punch_in'', pg_temp.mel(%L))', pg_temp.j(1), (pg_temp.d('j_mon') + 2) || ' 00:01')), 'No hours are added after it\.$', 'no punch in after the last day');
+select is(pg_temp.said(format('select pg_temp.shift(%L, %L, ''22:00'', %L)', pg_temp.j(1), pg_temp.d('j_mon') + 1, (pg_temp.d('j_mon') + 2) || ' 02:00')), 'done', 'a shift that began on it can be finished after midnight');
+-- classes: on the day itself, and never a class of the last day
+insert into t select 'j_class', gen_random_uuid()::text;
+set local session_replication_role = replica;
+insert into public.cms_courses(id, slug) values ('zz-job-course', 'zz-job-course');
+insert into public.course_intakes(id, course_id, start_date) values (pg_temp.v('j_class'), 'zz-job-course', pg_temp.d('j_today'));
+insert into public.intake_batches(id, intake_id, course_id, code) values (pg_temp.v('j_class'), pg_temp.v('j_class'), 'zz-job-course', 'ZZJOB1');
+insert into public.class_sessions(id, batch_id, intake_id, session_date, start_time, end_time, session_type, trainer_id) select gen_random_uuid(), pg_temp.v('j_class'), pg_temp.v('j_class'), pg_temp.d('j_today') + n, '09:00', '12:00', 'theory', pg_temp.j(4) from unnest(array[-1, 0, 1, 5]) n;
+set local session_replication_role = origin;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((select string_agg(public.hr_admin_staff_leaving_preview(pg_temp.j(4), pg_temp.d('j_today') + n)->>'classes', ' ' order by n) from unnest(array[0, 1, 4, 5]) n), '3 1 1 0', 'how many classes they have after the last day; today counts the classes of today too');
+select is(pg_temp.off_work(4, pg_temp.d('j_today') + 4), 'done', 'a trainer with a last day');
+select pg_temp.su();
+select is((select count(*)::integer from public.class_sessions where intake_id = pg_temp.v('j_class') and trainer_id = pg_temp.j(4)), 4, 'their classes stay theirs until then');
+update hr.staff_leaving set last_day = pg_temp.d('j_today') - 1 where profile_id = pg_temp.j(4); -- the days go by
+select is(public.staff_last_day_tick(), 1, 'the day after, the system tick changes one person');
+select is((select string_agg((session_date - pg_temp.d('j_today'))::text, ',' order by session_date) from public.class_sessions where intake_id = pg_temp.v('j_class') and trainer_id = pg_temp.j(4)), '-1', 'after it the upcoming classes are taken off, the class of the last day stays theirs');
+select is((select count(*)::integer from public.system_tick_tasks where task = 'staff-last-day' and kind = 'tick' and enabled) || ' ' || (strpos((select prosrc from pg_proc where oid = 'public.system_tick()'::regprocedure), 'staff_last_day_tick') > 0), '1 true', 'the system tick does it');
+-- admin access as chosen, on that day; the last Admin stays
+alter table hr.staff_profiles disable trigger staff_status_guard;
+insert into auth.users(id, email, email_confirmed_at, aud, role) values ('ca600000-0000-0000-0000-0000000000a2', 'hrms.job2@example.test', now(), 'authenticated', 'authenticated');
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password) values ('hrms-job-2', 'Bo Jobcase', 'hrms.job2@example.test', 'Admin', 'Active', 'ca600000-0000-0000-0000-0000000000a2', false);
+alter table hr.staff_profiles enable trigger staff_status_guard;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select matches(pg_temp.off_work(2, pg_temp.d('j_today') + 2), 'also has Admin access to the admin site\. Choose whether to remove it too\.$', 'also an Admin: asked when the day is set');
+select is(pg_temp.off_work(2, pg_temp.d('j_today') + 2, true), 'done', 'answered');
+select pg_temp.su();
+select is((select status from public.cms_users where id = 'hrms-job-2'), 'Active', 'they keep it until then');
+select set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.role', '', true); -- the tick has no signed-in person
+create temp table kept as select id from public.cms_users where role = 'Admin' and status = 'Active' and id <> 'hrms-job-2';
+update public.cms_users set status = 'Inactive' where id in (select id from kept);
+select is(hr.staff_last_day_due(pg_temp.mel((pg_temp.d('j_today') + 3) || ' 00:00')), 0, 'the last Admin cannot be changed');
+select is((select p.status || ' ' || l.problem from hr.staff_profiles p join hr.staff_leaving l on l.profile_id = p.id and l.ended_at is null where p.id = pg_temp.j(2)), 'active This is the last Admin. Give another person Admin access first.', 'the last Admin is not switched off overnight, and the reason is kept for their page');
+update public.cms_users set status = 'Active' where id in (select id from kept);
+select is(hr.staff_last_day_due(pg_temp.mel((pg_temp.d('j_today') + 3) || ' 00:05')), 1, 'tried again by itself');
+select is((select p.status || ' ' || l.problem || c.status from hr.staff_profiles p join hr.staff_leaving l on l.profile_id = p.id and l.ended_at is null join public.cms_users c on c.id = 'hrms-job-2' where p.id = pg_temp.j(2)), 'inactive Inactive', '...with the access as chosen');
+-- pay: up to the last day, and the final pay is done in Xero
+insert into t select 'j_per', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('cas_s') and p.start_date = date '2026-10-26';
+insert into t select 'j_before', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('cas_s') and p.start_date = date '2026-10-12';
+insert into t select 'j_after', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('cas_s') and p.start_date = date '2026-11-09';
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select public.hr_admin_employee_pay_save(pg_temp.j(n), jsonb_build_object('payScheduleId', pg_temp.v('cas_s'), 'payBasis', case n when 5 then 'salary' else 'hourly' end, 'rate', case n when 5 then 90000 else 40 end, 'ordinaryHoursWeek', 38)) from unnest(array[3, 5]) n;
+select pg_temp.su();
+update hr.employment set joining_date = '2026-02-02' where profile_id in (pg_temp.j(3), pg_temp.j(5));
+select pg_temp.shift(pg_temp.j(3), d::date, '09:00', '16:36') from generate_series(date '2026-10-26', date '2026-10-30', interval '1 day') d;
+select is((select count(*)::integer from hr.period_expected_days(pg_temp.v('j_per'), pg_temp.j(3))), 10, 'ten normal days in the fortnight');
+insert into hr.staff_leaving(profile_id, last_day) values (pg_temp.j(3), '2026-10-30'), (pg_temp.j(5), '2026-10-30');
+select hr.staff_last_day_due();
+select is((select string_agg(status, ' ') from hr.staff_profiles where id in (pg_temp.j(3), pg_temp.j(5))), 'inactive inactive', 'both left on 30 October');
+select is((select count(*)::integer from hr.period_expected_days(pg_temp.v('j_per'), pg_temp.j(3))) || ' ' || (hr.timesheet_state(pg_temp.v('j_per'), pg_temp.j(3))->>'state') || ' ' || trim_scale((pg_temp.summary('j_per', pg_temp.j(3))->>'holidayHours')::numeric), '5 ready 0', 'no normal hours and no public holiday (3 November) after the last day: their hours are ready to approve');
+select is((select string_agg((pg_temp.j(3) in (select hr.period_employees(pg_temp.v(k))))::text, ' ' order by o) from unnest(array['j_before', 'j_per', 'j_after']) with ordinality x(k, o)), 'true true false', 'they stay in the pay periods up to the last day, and in none after it');
+select is((select string_agg((s->>'name') || ' ' || (s->>'lastDay') || ' ' || (s->>'state'), ', ') from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('j_per'))->'staff') s where s->>'profileId' = pg_temp.j(3)::text), 'Bo Jobcase 2026-10-30 none', 'Payroll knows the last day in this period, and somebody who left stops nobody');
+select is((select coalesce(s->>'lastDay', 'none') from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('j_before'))->'staff') s where s->>'profileId' = pg_temp.j(3)::text), 'none', '...not in the period before');
+select ok(hr.accrue_period(pg_temp.v('j_per'), pg_temp.j(5)) > 0, 'leave is added for the fortnight of the last day');
+select is((select bool_and(reason like '% on 38.00 ordinary hours') from hr.leave_ledger where profile_id = pg_temp.j(5) and period_id = pg_temp.v('j_per')), true, 'a salary builds up leave only to the last day');
+select is((select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) from pg_proc p where (p.pronamespace = 'hr'::regnamespace and p.proname in ('department_set', 'department_follow', 'staff_leave_now', 'staff_last_day_due', 'last_day', 'leaving_json')) or p.proname = 'staff_last_day_tick') or has_table_privilege('authenticated', 'hr.staff_leaving', 'select') or has_function_privilege('anon', 'public.hr_admin_staff_deactivate(uuid,text,boolean,date)', 'execute'), false, 'nobody reaches the steps or the table past the functions');
 
 select * from finish();
 rollback;

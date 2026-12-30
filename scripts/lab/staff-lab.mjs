@@ -355,6 +355,11 @@ async function up() {
     // rule-policy: technical lab-replay-order 2026-12-22 owner (STUDENT-PROFILE-LOCK): lab copy only, replays the body hosted ran; no configurable value.
     "20261215220000_empty_batch_soft.sql": [["\n  -- rule" + "-policy: technical empty-batch-soft 2026-12-15 owner (EMPTY-BATCH-SOFT): an empty batch's released classes hold nothing; no configurable value.", ""]],
     "20261118023417_agent_agreement_required.sql": [["create function pg_temp.patch(", "create or replace function pg_temp.patch("]],
+    // HR-JOB-FORM-TIDY (2026-12-30): these two publish a rule from current_date, the other files from Melbourne's day. Replayed after 13:00 UTC the older version won;
+    // the lab copy uses Melbourne's day (hosted ran them on one day, so it has the right versions).
+    // rule-policy: technical lab-replay-order 2026-12-30 owner (HR-JOB-FORM-TIDY): lab copy only; no configurable value.
+    "20261230200000_hr_casual_leave.sql": [[/\bcurrent_date\b/g, "(now() at time zone 'Australia/Melbourne')::date"]],
+    "20261230210000_hr_casual_leave_unpaid.sql": [[/\bcurrent_date\b/g, "(now() at time zone 'Australia/Melbourne')::date"]],
     // The staff offer letter template was inserted on hosted by hand (2026-11-23); the lab has none, so the letters derived from it are skipped.
     // The repo copy reads agents.name; hosted's function (fixed there) reads agents.full_name, the only name column agents has.
     "20261125080517_email_one_role.sql": [["select 'agent', 'agents', g.id::text, g.name, 'an agent of '", "select 'agent', 'agents', g.id::text, g.full_name, 'an agent of '"]],
@@ -1073,7 +1078,7 @@ async function readyForOffer(lab, label) {
   const schedule = psql("select id from hr.pay_schedules where is_active order by name limit 1;");
   const location = labLocation();
   asAdmin(`select public.hr_admin_onboarding_pay_save('${person.id}', jsonb_build_object('jobTitle', 'Lab Trainer', 'employmentType', 'full_time', 'startDate', (current_date + 30)::text,
-    'payBasis', 'hourly', 'rate', '42.50', 'payScheduleId', '${schedule}', 'hoursPerWeek', '38', 'locationId', '${location}'));`);
+    'payBasis', 'hourly', 'rate', '42.50', 'payScheduleId', '${schedule}', 'hoursPerWeek', '38', 'locationId', '${location}', 'departmentId', '${labDepartment()}'));`);
   return { ...person, documentToken: link.token };
 }
 
@@ -1397,7 +1402,9 @@ const sessionCall = async (lab, jwt, body, ip) => {
 };
 // The work location every lab pay form uses (hr.locations, 20261113090000): made once, found again afterwards.
 const labLocation = () => psql("with l as (insert into hr.locations(name) values ('Lab Campus') on conflict (lower(btrim(name))) do update set name = excluded.name returning id) select id from l;");
-const paySave = (lab, jwt, id, over = {}) => restRpc(lab, jwt, "hr_admin_onboarding_pay_save", { p_id: id, p_details: { jobTitle: "Lab Trainer", employmentType: "full_time", locationId: labLocation(),
+// HR-JOB-FORM-TIDY: a Job form needs a department of HR settings.
+const labDepartment = () => psql("insert into hr.att_departments(division_id, name) select id, 'Lab Department' from hr.att_divisions where is_active order by created_at, id limit 1 on conflict do nothing; select id from hr.att_departments where name = 'Lab Department' limit 1;").split("\n").at(-1);
+const paySave = (lab, jwt, id, over = {}) => restRpc(lab, jwt, "hr_admin_onboarding_pay_save", { p_id: id, p_details: { jobTitle: "Lab Trainer", employmentType: "full_time", locationId: labLocation(), departmentId: labDepartment(),
   startDate: new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10), payBasis: "hourly", rate: "42.50", payScheduleId: psql("select id from hr.pay_schedules where is_active order by name limit 1;"), hoursPerWeek: "38", ...over } });
 
 async function flow() {

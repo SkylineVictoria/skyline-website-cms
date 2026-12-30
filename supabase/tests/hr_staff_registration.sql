@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(770);
+select plan(771);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -68,12 +68,13 @@ create trigger test_refresh_receipts before insert on hr.staff_documents for eac
 -- pg_temp.set_pay() stores what hr_admin_onboarding_pay_save stores, for fixtures that are not about the form.
 insert into t select 'sched', id::text from hr.pay_schedules where is_active order by name limit 1;
 -- Work locations (20261113090000): the pay form picks one from HRMS > Locations.
+insert into hr.att_departments(division_id, name) select id, 'Hospitality' from hr.att_divisions where is_active order by created_at, id limit 1;
 with l as (insert into hr.locations(name) values ('Test Campus') returning id) insert into t select 'loc', id::text from l;
 create function pg_temp.sched_name() returns text language sql stable security definer as $$ select name from hr.pay_schedules where id = (select v::uuid from t where k = 'sched') $$;
 create function pg_temp.sched_freq() returns text language sql stable security definer as $$ select frequency from hr.pay_schedules where id = (select v::uuid from t where k = 'sched') $$;
 create function pg_temp.pay(p_over jsonb) returns jsonb language sql stable as $$
  select jsonb_build_object('jobTitle', 'Trainer', 'employmentType', 'full_time', 'startDate', (current_date + 30)::text, 'payBasis', 'hourly', 'rate', '42.50',
-  'payScheduleId', (select v from t where k = 'sched'), 'hoursPerWeek', '38', 'locationId', (select v from t where k = 'loc')) || p_over $$;
+  'payScheduleId', (select v from t where k = 'sched'), 'hoursPerWeek', '38', 'department', 'Hospitality', 'locationId', (select v from t where k = 'loc')) || p_over $$;
 create function pg_temp.set_pay(p_id uuid) returns void language plpgsql as $$
 begin
  insert into hr.employment(profile_id, job_title, employment_type, joining_date, pay_details_at, location_id, work_location) values (p_id, 'Trainer', 'full_time', current_date + 30, now(), (select v::uuid from t where k = 'loc'), 'Test Campus')
@@ -386,7 +387,7 @@ select is((select count(*)::int from auth.users where lower(email) = 'student.lo
 select is((select string_agg(kind || ':' || audience || ':' || (payload->>'role'), ',') from hr.staff_emails where profile_id = pg_temp.v('s1') and kind = 'access_ready'), 'access_ready:applicant:admin', 'the existing login is told by HR that staff access is ready');
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
-select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left', true)$$, 'deactivate');
+select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left', true, (now() at time zone 'Australia/Melbourne')::date)$$, 'deactivate');
 reset role;
 select is((select status from public.cms_users where auth_user_id = 'a0000000-0000-0000-0000-000000000003'), 'Inactive', 'deactivation turns CMS access off');
 set local role authenticated;
@@ -443,7 +444,7 @@ select is((select count(*)::int from hr.job_applications where job_id = (select 
 delete from hr.jobs where title = 'Second open role';
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
-select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left again', true)$$, 'deactivate before re-applying');
+select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left again', true, (now() at time zone 'Australia/Melbourne')::date)$$, 'deactivate before re-applying');
 reset role;
 select is(public.hr_svc_apply('Sam', 'Student', 'STUDENT.login@example.test', '0400 000 501')->>'profileId', pg_temp.v('s1')::text, 'an inactive former staff member may apply again (same record)');
 select is((select status || '/' || (select count(*) from hr.staff_roles r where r.profile_id = p.id and r.revoked_at is null) from hr.staff_profiles p where p.id = pg_temp.v('s1')), 'applied/0', 'inactive -> applied, and the old role is revoked');
@@ -669,12 +670,12 @@ select ok(pg_get_functiondef('public.hr_admin_emp_save(uuid,jsonb)'::regprocedur
 select ok(pg_get_functiondef('hr.admin_save_person(uuid,jsonb)'::regprocedure) not like '%active admin console user%', 'identity (20261113250000): candidates no longer refuse a CMS user''s email');
 select lives_ok($$select public.hr_admin_staff_invite((select id from hr.staff_profiles where email = 'ada.added@example.test'), 'documents', pg_temp.h('ada-link'))$$, 'an added person (no job application) gets the document link from Employees');
 -- Employment details on Employees.
-select throws_ok($$select public.hr_admin_staff_employment_save(pg_temp.v('jc1'), '{"jobTitle":"Senior Trainer","employmentType":"part_time","workLocation":"Melbourne CBD"}')$$, '22023', 'Choose the work location from the list (HRMS > Locations).', 'a work location that is not on the list is refused');
+select throws_ok($$select public.hr_admin_staff_employment_save(pg_temp.v('jc1'), '{"jobTitle":"Senior Trainer","department":"Hospitality","employmentType":"part_time","workLocation":"Melbourne CBD"}')$$, '22023', 'Choose the work location from the list (HRMS > Locations).', 'a work location that is not on the list is refused');
 select throws_ok($$select public.hr_admin_staff_employment_save(pg_temp.v('jc1'), '{"jobTitle":"Senior Trainer","employmentType":"casual"}')$$, '22023', 'There is no offer letter for casual staff. Choose another job type, or add the person as Active.', 'HR-CASUAL-LEAVE: Casual is for people who work here already, not for an offer');
 select is(public.hr_admin_staff_employment_save(pg_temp.v('jc1'), jsonb_build_object('department', 'Hospitality', 'jobTitle', 'Senior Trainer', 'employmentType', 'part_time', 'locationId', pg_temp.v('loc')))->'employment'->>'workLocation', 'Test Campus', 'the chosen location''s name is kept on the record (for letters and exports)');
 select is(public.hr_admin_staff_employment_save(pg_temp.v('jc1'), jsonb_build_object('department', 'Hospitality', 'jobTitle', 'Senior Trainer', 'employmentType', 'part_time', 'locationId', pg_temp.v('loc')))->'employment'->>'department', 'Hospitality', 'the employment details are editable on Employees');
-select throws_ok(format($$select public.hr_admin_staff_employment_save(%L, '{"jobTitle":"x","employmentType":"full_time","managerId":"%s"}')$$, pg_temp.v('jc1'), pg_temp.v('jc1')), '23514', 'A person cannot be their own manager.', 'no self-management');
-select throws_ok(format($$select public.hr_admin_staff_employment_save(%L, '{"jobTitle":"x","employmentType":"full_time","managerId":"%s"}')$$, pg_temp.v('jc1'), pg_temp.v('jc2')), '22023', 'Choose an active employee as the manager.', 'the manager must be an active employee');
+select throws_ok(format($$select public.hr_admin_staff_employment_save(%L, '{"jobTitle":"x","department":"Hospitality","employmentType":"full_time","managerId":"%s"}')$$, pg_temp.v('jc1'), pg_temp.v('jc1')), '23514', 'A person cannot be their own manager.', 'no self-management');
+select throws_ok(format($$select public.hr_admin_staff_employment_save(%L, '{"jobTitle":"x","department":"Hospitality","employmentType":"full_time","managerId":"%s"}')$$, pg_temp.v('jc1'), pg_temp.v('jc2')), '22023', 'Choose an active employee as the manager.', 'the manager must be an active employee');
 reset role;
 select is((select p.status || '/' || e.actor_kind || '/' || e.note from hr.staff_profiles p join hr.staff_status_events e on e.profile_id = p.id where p.email = 'ada.added@example.test' and e.to_status = 'applied'),
  'invited/admin/Added by an administrator', 'an added person is logged as added by an administrator');
@@ -811,6 +812,7 @@ select is(public.hr_admin_onboarding(pg_temp.v('f1'))->>'payProblem', 'Add the p
 -- ---- Pay details: every field is checked
 select throws_ok($$select public.hr_admin_onboarding_pay_save(pg_temp.v('f1'), pg_temp.pay('{"jobTitle":"  "}'))$$, '22023', 'Enter the position (job title).', 'pay details: the position is required');
 select throws_ok($$select public.hr_admin_onboarding_pay_save(pg_temp.v('f1'), pg_temp.pay('{"employmentType":"casual"}'))$$, '22023', 'Choose the employment type.', 'pay details: casual is refused (Full time, Part time or Contract)');
+select throws_ok($$select public.hr_admin_onboarding_pay_save(pg_temp.v('f1'), pg_temp.pay('{"department":""}'))$$, '22023', 'Choose their department.', 'HR-JOB-FORM-TIDY: the offer details need a department too');
 select throws_ok($$select public.hr_admin_onboarding_pay_save(pg_temp.v('f1'), pg_temp.pay('{"locationId":""}'))$$, '22023', 'Choose the work location.', 'pay details: the work location is required');
 select throws_ok($$select public.hr_admin_onboarding_pay_save(pg_temp.v('f1'), pg_temp.pay('{"locationId":"00000000-0000-0000-0000-000000000000"}'))$$, '22023', 'Choose an active work location from the list.', 'pay details: the location must be on the list');
 select throws_ok($$select public.hr_admin_onboarding_pay_save(pg_temp.v('f1'), pg_temp.pay('{"startDate":"2027-02-31"}'))$$, '22023', 'Enter a valid start date.', 'pay details: an impossible date is refused');
@@ -1046,7 +1048,7 @@ select throws_ok($$select public.hr_svc_account_open(pg_temp.h('flow2-acct-4'))$
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select is(public.hr_admin_onboarding(pg_temp.v('f2'))->>'stage', 'pay_details', 'after a withdrawal the stage is back at Pay details added');
-select lives_ok($$select public.hr_admin_staff_employment_save(pg_temp.v('f2'), '{"jobTitle":"Trainer","employmentType":"contract"}')$$, 'Contract is an employment type');
+select lives_ok($$select public.hr_admin_staff_employment_save(pg_temp.v('f2'), '{"jobTitle":"Trainer","department":"Hospitality","employmentType":"contract"}')$$, 'Contract is an employment type');
 select throws_ok($$select public.hr_admin_staff_reject(pg_temp.v('f2'), '  ', false)$$, '22023', 'Write a reason of at least 5 characters.', 'withdrawing needs a reason');
 select lives_ok($$select public.hr_admin_staff_reject(pg_temp.v('f2'), 'Took another role', false)$$, 'an application is withdrawn at any stage with a reason');
 select is((public.hr_admin_onboarding(pg_temp.v('f2'))->>'closed') || '/' || (public.hr_admin_onboarding(pg_temp.v('f2'))->'steps'->4->>'state') || '/' || (public.hr_admin_onboarding(pg_temp.v('f2'))->'steps'->6->>'state'), 'rejected/done/todo',

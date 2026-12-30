@@ -73,21 +73,21 @@ select is(pg_temp.err($$update public.cms_users set name = 'Zz User F2' where id
 reset role;
 
 -- ---------------------------------------------------------------- deactivating
-select is(pg_temp.err($$select public.hr_admin_staff_deactivate(pg_temp.s(2), 'Left')$$), 'Zz StaffB also has Admin access to the admin site. Choose whether to remove it too.', 'also an Admin: the choice is asked');
+select is(pg_temp.err($$select public.hr_admin_staff_deactivate(pg_temp.s(2), 'Left', null, (now() at time zone 'Australia/Melbourne')::date)$$), 'Zz StaffB also has Admin access to the admin site. Choose whether to remove it too.', 'also an Admin: the choice is asked');
 select is((select status from hr.staff_profiles where id = pg_temp.s(2)), 'active', 'and nothing changed');
-select is(pg_temp.err($$select public.hr_admin_emp_set_status(pg_temp.s(2), 'inactive')$$), 'Zz StaffB also has Admin access to the admin site. Choose whether to remove it too.', 'the employee page asks too');
-select public.hr_admin_staff_deactivate(pg_temp.s(2), 'Left the company', true);
+select is(pg_temp.err($$select public.hr_admin_emp_set_status(pg_temp.s(2), 'inactive')$$), 'Choose their last working day.', 'HR-JOB-FORM-TIDY: nobody is made inactive without a last working day');
+select public.hr_admin_staff_deactivate(pg_temp.s(2), 'Left the company', true, (now() at time zone 'Australia/Melbourne')::date);
 select is((select row(x->>'staffStatus', x->>'cmsStatus', x->>'active')::text from pg_temp.who(pg_temp.k(2)) x), '(inactive,Inactive,false)', 'both removed');
-select is(public.people_access_history(pg_temp.k(2))->0->>'reason', 'Left the company', 'with the reason in the log');
+select is(public.people_access_history(pg_temp.k(2))->0->>'reason', 'Left the company. Last working day ' || to_char((now() at time zone 'Australia/Melbourne')::date, 'FMDD Mon YYYY'), 'with the reason in the log');
 select public.hr_admin_staff_activate(pg_temp.s(2), null, 'full_time');
 select is((select row(x->>'staffStatus', x->>'cmsStatus')::text from pg_temp.who(pg_temp.k(2)) x), '(active,Inactive)', 'reactivated as staff: Admin access does not come back by itself');
-select public.hr_admin_emp_set_status(pg_temp.s(3), 'inactive');
+select public.hr_admin_staff_deactivate(pg_temp.s(3), null, null, (now() at time zone 'Australia/Melbourne')::date);
 select pg_temp.be(3);
 select is(hr.me_profile(), null, 'a deactivated staff member is refused by every staff function');
 select is(pg_temp.err($$select public.hr_att_punch('in')$$) = 'ran', false, 'and cannot punch');
 select pg_temp.be(1);
 select is(public.people_counts()->>'inactive', '2', 'the count follows at once');
-select public.hr_admin_staff_deactivate(pg_temp.s(7), 'Only the office now', false);
+select public.hr_admin_staff_deactivate(pg_temp.s(7), 'Only the office now', false, (now() at time zone 'Australia/Melbourne')::date);
 select is((select row(x->>'staffStatus', x->>'cmsStatus', x->>'active')::text from pg_temp.who(pg_temp.k(7)) x), '(inactive,Active,true)', 'or the Admin access stays when the caller says so');
 
 -- ---------------------------------------------------------------- the last Admin

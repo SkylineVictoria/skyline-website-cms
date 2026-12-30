@@ -11,6 +11,7 @@ set local session_replication_role = replica;
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) select ('7d000000-0000-0000-0000-00000000000' || n)::uuid, 'zz.att' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from generate_series(1, 7) n;
 insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password) values ('zz-att-1', 'Zz Att Admin', 'zz.att1@example.test', 'Admin', 'Active', '7d000000-0000-0000-0000-000000000001', false);
 insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) select ('7d0000a0-0000-0000-0000-00000000000' || n)::uuid, ('7d000000-0000-0000-0000-00000000000' || n)::uuid, 'Zz', 'Att' || n, 'zz.att' || n || '@example.test', 'active' from generate_series(2, 7) n;
+insert into hr.employment(profile_id) values ('7d0000a0-0000-0000-0000-000000000002'), ('7d0000a0-0000-0000-0000-000000000006'); -- the managers have a job record too, as the database demands
 insert into hr.employment(profile_id, manager_id) values ('7d0000a0-0000-0000-0000-000000000003', '7d0000a0-0000-0000-0000-000000000002'), ('7d0000a0-0000-0000-0000-000000000004', '7d0000a0-0000-0000-0000-000000000002'), ('7d0000a0-0000-0000-0000-000000000005', '7d0000a0-0000-0000-0000-000000000006');
 set local session_replication_role = origin;
 

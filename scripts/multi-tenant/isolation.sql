@@ -1,0 +1,72 @@
+-- One rolled-back run: rules that must hold for every table, then two throwaway RTOs that try to reach each other. Ends with ISOLATION {...}.
+begin;
+set local statement_timeout = '55s';
+create temp table _i(what text, ok boolean, detail text) on commit drop; grant all on _i to public;
+insert into _i select 'every table is in the ownership list', count(*) = 0, string_agg(t, ', ') from (
+  select n.nspname || '.' || c.relname t from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p') and n.nspname in ('public','hr','skyline_private','integration_private','lms_allocation_private')
+  except select table_name from tenancy.tables) x;
+insert into _i select 'every table has row security', count(*) = 0, string_agg(t.table_name, ', ') from tenancy.tables t join pg_class c on c.oid = t.table_name::regclass where not c.relrowsecurity;
+insert into _i select 'every owned or child table has its isolation policy and guard', count(*) = 0, string_agg(t.table_name, ', ') from tenancy.tables t where t.kind in ('owned','child') and (
+  not exists (select 1 from pg_policy p where p.polrelid = t.table_name::regclass and p.polname = 'tenant_isolation' and not p.polpermissive and p.polcmd = '*' and pg_get_expr(p.polqual, p.polrelid) = pg_get_expr(p.polwithcheck, p.polrelid) and cardinality(p.polroles) = 4)
+  or not exists (select 1 from pg_trigger g where g.tgrelid = t.table_name::regclass and g.tgname = 'a0000_tenant' and g.tgenabled <> 'D'));
+insert into _i select 'every owner column is required and linked to an RTO', count(*) = 0, string_agg(t.table_name, ', ') from tenancy.tables t where t.kind = 'owned' and not exists (
+  select 1 from pg_attribute a join pg_constraint c on c.conrelid = a.attrelid and c.contype = 'f' and c.confrelid = 'public.tenants'::regclass and a.attnum = any(c.conkey) where a.attrelid = t.table_name::regclass and a.attname = t.owner_column and a.attnotnull);
+insert into _i select 'no function goes around row security without a listed reason', count(*) = 0, string_agg(distinct s.nspname || '.' || p.proname, ', ') from pg_proc p join pg_namespace s on s.oid = p.pronamespace join pg_roles r on r.oid = p.proowner
+  where s.nspname in ('public','hr','skyline_private','integration_private','lms_allocation_private') and p.prosecdef and (r.rolbypassrls or r.rolsuper) and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+    and not exists (select 1 from tenancy.bypass_functions b where b.function_name = s.nspname || '.' || p.proname);
+insert into _i select 'the two server roles obey row security', count(*) = 2, null from pg_roles where rolname in ('tenant_definer','tenant_service') and not rolbypassrls and not rolsuper;
+insert into _i select 'no view goes around row security', count(*) = 0, string_agg(c.relname, ', ') from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_roles r on r.oid = c.relowner
+  where c.relkind = 'v' and n.nspname in ('public','hr') and r.rolbypassrls and not coalesce('security_invoker=true' = any(c.reloptions) or 'security_invoker=on' = any(c.reloptions), false);
+do $t$
+declare a uuid; b uuid; ua uuid := gen_random_uuid(); ub uuid := gen_random_uuid(); xa uuid; r record; n bigint; m bigint; bad text; seen integer; ro text; c text;
+begin
+  -- A is the RTO with the most records, B the one made here
+  select id into a from public.tenants where is_founding;
+  insert into public.tenants(slug, name, short_name, number_prefix, email_domain, status, setup_state, details) values ('zz-isolation','ZZ Isolation','ZZISO','ZZISO','zz-isolation.invalid','inactive','new','{"state":"NSW"}') returning id into b;
+  perform tenancy.provision(b); update public.tenants set status = 'active' where id = b;
+  insert into public.tenant_domains(hostname, tenant_id, verified_at, verification_evidence) values ('zz-iso-b.invalid', b, now(), 'check'), ('zz-iso-a.invalid', a, now(), 'check');
+  insert into auth.users(id, email, aud, role, instance_id) values (ua,'zz.isolation.a@blackhole.postmarkapp.com','authenticated','authenticated','00000000-0000-0000-0000-000000000000'),(ub,'zz.isolation.b@blackhole.postmarkapp.com','authenticated','authenticated','00000000-0000-0000-0000-000000000000');
+  perform tenancy.set_ctx(a); insert into public.cms_users(id, auth_user_id, name, email, role, status) values ('zz-iso-a', ua,'ZZ A','zz.isolation.a@blackhole.postmarkapp.com','Admin','Active');
+  insert into public.agencies(name, code, status) values ('ZZ Isolation Agency','ZZISOA','Inactive') returning id into xa;
+  insert into storage.objects(bucket_id, name) values ('student-documents', ua || '/zz-iso.pdf'), ('cms-media', 'zz-iso/a.png');
+  perform tenancy.set_ctx(b); insert into public.cms_users(id, auth_user_id, name, email, role, status) values ('zz-iso-b', ub,'ZZ B','zz.isolation.b@blackhole.postmarkapp.com','Admin','Active');
+  perform tenancy.set_ctx(null);
+  perform set_config('request.headers', '{"x-tenant-domain":"zz-iso-b.invalid"}', true); perform set_config('request.jwt.claims', json_build_object('sub', ub, 'role', 'authenticated')::text, true);
+  -- read and change: every table with rows of A, as a signed-in admin of B, inside functions, and as server code of B
+  foreach ro in array array['authenticated','tenant_definer','tenant_service'] loop
+    bad := ''; seen := 0; if ro = 'tenant_service' then perform tenancy.set_ctx(b); end if;
+    for r in select table_name, owner_column from tenancy.tables where kind = 'owned' loop
+      execute format('select count(*) from %s where %I = %L', r.table_name, r.owner_column, a) into m; continue when m = 0; seen := seen + 1;
+      begin execute 'set local role ' || case when ro = 'tenant_service' then 'authenticator' else ro end; if ro = 'tenant_service' then execute 'set local role tenant_service'; end if;
+        execute format('select count(*) from %s where %I = %L', r.table_name, r.owner_column, a) into n; if n > 0 then bad := bad || ' read ' || r.table_name; end if;
+        execute format('update %1$s set %2$I = %2$I where %2$I = %3$L', r.table_name, r.owner_column, a); get diagnostics n = row_count; if n > 0 then bad := bad || ' change ' || r.table_name; end if;
+      exception when insufficient_privilege or check_violation or raise_exception or feature_not_supported or object_not_in_prerequisite_state then null; end;
+      execute 'reset role';
+    end loop;
+    insert into _i values ('B cannot read or change A as ' || ro || ' (' || seen || ' tables with rows)', bad = '' and seen > 50, bad);
+    perform tenancy.set_ctx(null);
+  end loop;
+  -- write for A, link to A
+  bad := ''; seen := 0; execute 'set local role tenant_definer';
+  begin insert into public.agencies(name, code, tenant_id) values ('ZZ x','ZZX', a); bad := bad || ' writes for A'; exception when others then seen := seen + 1; end;
+  begin insert into public.agents(full_name, email, business_id) values ('ZZ','zz.x@blackhole.postmarkapp.com', xa); bad := bad || ' links to A'; exception when others then seen := seen + 1; end;
+  begin insert into public.agency_memberships(user_id, agency_id, role, status) values (gen_random_uuid(), xa, 'agent', 'Active'); bad := bad || ' joins A'; exception when others then seen := seen + 1; end;
+  execute 'reset role'; insert into _i values ('B cannot write for A or link to A', bad = '' and seen = 3, bad);
+  -- files
+  execute 'set local role authenticated';
+  select count(*) into n from storage.objects where name like '%zz-iso%'; begin update storage.objects set metadata = '{}' where name like '%zz-iso%'; get diagnostics m = row_count; exception when others then m := 0; end;
+  bad := ''; begin insert into storage.objects(bucket_id, name, owner_id) values ('cms-media', a || '/zz.png', ub::text); bad := 'wrote in A''s folder'; exception when others then null; end;
+  begin insert into storage.objects(bucket_id, name, owner_id) values ('cms-media', 'zz-iso/a.png', ub::text); bad := bad || ' took over A''s path'; exception when others then null; end;
+  execute 'reset role'; insert into _i values ('B cannot see, change or add files of A', n = 0 and m = 0 and bad = '' and not public.tenant_files_allowed(b, 'student-documents', array[ua || '/zz-iso.pdf']) and public.tenant_files_allowed(a, 'student-documents', array[ua || '/zz-iso.pdf']), bad);
+  -- the wrong address, no address, access switched off, RTO suspended
+  execute 'set local role authenticated'; c := '';
+  perform set_config('request.headers', '{"x-tenant-domain":"zz-iso-a.invalid"}', true); if public.cms_is_admin() or (select count(*) from public.agencies) > 0 then c := c || ' admin of B at A;'; end if;
+  perform set_config('request.headers', '{"x-tenant-domain":"nobody.invalid"}', true); if public.cms_is_admin() or (select count(*) from public.communication_templates) > 0 then c := c || ' unknown address;'; end if;
+  perform set_config('request.headers', '{}', true); if public.cms_is_admin() or (select count(*) from public.communication_templates) > 0 then c := c || ' no address;'; end if;
+  perform set_config('request.headers', '{"x-tenant-domain":"zz-iso-b.invalid"}', true); if not public.cms_is_admin() then c := c || ' admin of B at B is refused;'; end if;
+  execute 'reset role'; update public.tenant_memberships set active = false where auth_user_id = ub; execute 'set local role authenticated'; if public.cms_is_admin() then c := c || ' switched off;'; end if;
+  execute 'reset role'; update public.tenant_memberships set active = true where auth_user_id = ub; update public.tenants set status = 'inactive' where id = b; execute 'set local role authenticated'; if public.cms_is_admin() or (select count(*) from public.communication_templates) > 0 then c := c || ' suspended RTO;'; end if;
+  execute 'reset role'; insert into _i values ('address, membership and suspension decide access at once', c = '', c);
+end $t$;
+do $z$ declare j jsonb; begin select jsonb_build_object('pass', count(*) filter (where ok), 'fail', count(*) filter (where ok is not true), 'failed', coalesce(jsonb_agg(jsonb_build_object('what', what, 'detail', left(detail, 400))) filter (where ok is not true), '[]'), 'passed', jsonb_agg(what) filter (where ok)) into j from _i; raise exception 'ISOLATION %', j; end $z$;
+rollback;

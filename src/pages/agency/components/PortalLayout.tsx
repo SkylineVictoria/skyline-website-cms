@@ -2,6 +2,7 @@ import { brandText } from "@/lib/brandText";
 import { RecordDrawer } from "@/router/recordDrawer";
 import StaffMfaGate from "@/components/StaffMfaGate";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { moduleOn, routeOn } from "@/lib/modules";
 import PartOutlet from "@/components/ui/PartOutlet";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -169,16 +170,16 @@ export default function PortalLayout() {
   const commissions: NavEntry = { to: "/agency/commissions", label: role === "agent" ? "Agency hub" : "Commissions", icon: "ri-hand-coin-line" };
   // STUDENT-BOARD (owner 2026-12-23): the Student board shows in the menu only while it is on and this student may use it.
   // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
-  const boardState = useBoardState(isStudent && enrolled === true);
-  const friendState = useFriendState(isStudent && enrolled === true); // BRING-A-FRIEND: a tab of the Student board; its own link only for a student without the board
+  const boardState = useBoardState(isStudent && enrolled === true && moduleOn("board"));
+  const friendState = useFriendState(isStudent && enrolled === true && moduleOn("board")); // BRING-A-FRIEND: a tab of the Student board; its own link only for a student without the board
   const studentNav = [...STUDENT_NAV.slice(0, 1), ...(boardState?.on && boardState.role === "student" ? [BOARD_NAV] : boardState && friendState?.on && friendState.role === "student" ? [FRIEND_NAV] : []), ...STUDENT_NAV.slice(1)];
-  const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : studentNav)
+  const nav = (isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : studentNav)
     : isAccountant ? [commissions, { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" }]
     // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
     : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: "Users", icon: "ri-group-line" }]
     // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin also manages their branch (its consultants and details)
     // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): the Branch Admin's page; no configurable value.
-    : role === "agent" && adminBranch ? [...agencyNav, commissions, { to: "/agency/users", label: "My branch", icon: "ri-store-2-line" }] : [...agencyNav, commissions];
+    : role === "agent" && adminBranch ? [...agencyNav, commissions, { to: "/agency/users", label: "My branch", icon: "ri-store-2-line" }] : [...agencyNav, commissions]).filter((entry) => routeOn(entry.to));
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
   // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
   const workspaceName = isSlit ? brandText("SLIT Administration") : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";

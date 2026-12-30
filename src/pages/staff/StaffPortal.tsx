@@ -5,6 +5,7 @@ import PasswordSection from "@/components/account/PasswordSection";
 import StaffMfaGate from "@/components/StaffMfaGate";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { routeOn } from "@/lib/modules";
 import PartOutlet from "@/components/ui/PartOutlet";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
@@ -169,7 +170,7 @@ export default function StaffPortalLayout() {
     <StaffMfaGate>
     <WorkspaceShell portalLabel={portal} workspaceName={me.employment?.jobTitle || portal} roleLabel={roleLabel}
       roleSuffix={me.employment?.department ? <span className="text-foreground-400">&middot; {me.employment.department}</span> : null}
-      nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
+      nav={nav.filter((entry) => routeOn(entry.to))} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
       notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut} staff>
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): forms published from Document Studio to this workspace (fixed rules UNIVERSAL-FORMS); display only, the server decides who sees a form. */}
@@ -200,7 +201,7 @@ export function StaffDashboardPage() {
       {attendance.me?.isManager || team?.isManager ? <ApprovalsCard team className="mb-5" /> : null}
       {/* PHONE-APP (2026-12-19): on a phone the punch card and today's classes come first, the shortcuts after them */}
       <div className="mb-5 grid gap-3 max-sm:order-2 sm:grid-cols-2 lg:grid-cols-4">
-        {cards.map((c) => (
+        {cards.filter((c) => routeOn(c.to)).map((c) => (
           <Link key={c.to} to={c.to} className="rounded-card border border-background-200 bg-background-50 p-4 transition-colors hover:border-primary-300 hover:bg-primary-50/40">
             <i className={`${c.icon} text-2xl text-primary-600`} aria-hidden="true" />
             <p className="mt-2 text-sm font-semibold text-foreground-950">{c.title}</p>

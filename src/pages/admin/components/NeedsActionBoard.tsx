@@ -2,6 +2,8 @@ import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { ruleNumber } from "@/lib/businessRules";
 import { QUALIFICATION_WORKSPACE_ROUTE } from "@/lib/qualification";
+import { routeOn } from "@/lib/modules";
+import { otherRto } from "@/lib/rto";
 import { needsTotal, useNeedsAction } from "@/lib/needsAction";
 
 const AREAS: { key: string; label: string; icon: string; to: string; tone: string; empty: string }[] = [
@@ -50,7 +52,9 @@ export default function NeedsActionBoard() {
         {data ? <p className="text-sm text-foreground-600">{total ? `${total} thing${total === 1 ? "" : "s"} waiting` : "All clear"}</p> : <LoadingState variant="inline" label="Loading" />}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {AREAS.filter((a) => a.key !== "planChangesCeo" || Boolean(data?.planChangesCeo)).map((a) => {
+        {AREAS.filter((a) => a.key !== "planChangesCeo" || Boolean(data?.planChangesCeo))
+          // MULTI-TENANT: nothing of a switched-off part; the timer of the whole system is looked after by the first organisation
+          .filter((a) => routeOn(a.to) && (a.key !== "scheduledJobs" || !otherRto())).map((a) => {
           const area = data?.[a.key];
           const count = area?.count ?? 0;
           return (

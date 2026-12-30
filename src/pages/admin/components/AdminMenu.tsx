@@ -6,6 +6,7 @@ import { emailSections } from "@/pages/admin/lib/emailMenu";
 import { LMS_WORKSPACES } from "@/pages/admin/lms/lmsConfig";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useAuth } from "@/pages/admin/lib/authContext";
+import { moduleOn, routeOn } from "@/lib/modules";
 import { useSocialState } from "@/pages/admin/social/api";
 import { SOCIAL_TABS } from "@/pages/admin/social/tabs";
 import { useBoardState } from "@/lib/board";
@@ -425,9 +426,9 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     const timer = window.setInterval(() => { fetchCounts(); void refreshNeedsAction(); }, 120000);
     return () => { live = false; window.clearInterval(timer); };
   }, [identity, user]);
-  const socialState = useSocialState(Boolean(user && !user.mustChangePassword));
-  const boardState = useBoardState(Boolean(user && !user.mustChangePassword));
-  const friendState = useFriendState(Boolean(user && !user.mustChangePassword));
+  const socialState = useSocialState(Boolean(user && !user.mustChangePassword) && moduleOn("social"));
+  const boardState = useBoardState(Boolean(user && !user.mustChangePassword) && moduleOn("board"));
+  const friendState = useFriendState(Boolean(user && !user.mustChangePassword) && moduleOn("board"));
   const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
   // BATCH-PROBLEM-FLAGS (owner 2026-12-10): batches needing a fix (classes without / with an off-course trainer or room) on Cohorts.
   // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): menu badge from the shared batch-problems store; no configurable value.
@@ -453,7 +454,9 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   const { list: approvals } = useApprovals(false, Boolean(user && !user.mustChangePassword));
   const attendance = attendanceWaiting(approvals);
   const badged = (entries: Entry[]): Entry[] => entries.map((e) => (e.id === "staff-attendance" ? { ...e, badge: attendance || undefined } : e.children ? { ...e, children: badged(e.children) } : e));
-  const menu = trainerOnly ? trainerMenu : badged(arranged(standardMenu, layout));
+  // MULTI-TENANT: a part that is switched off for the organisation has no entry, and a group left empty goes too
+  const inUse = (entries: Entry[]): Entry[] => entries.filter((e) => routeOn(e.route)).map((e) => (e.children ? { ...e, children: inUse(e.children) } : e)).filter((e) => e.route || !e.children || e.children.length > 0);
+  const menu = inUse(trainerOnly ? trainerMenu : badged(arranged(standardMenu, layout)));
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = terms.length ? destinations([...menu, ...footer]).filter(({ entry, trail }) =>

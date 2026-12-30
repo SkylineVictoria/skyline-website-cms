@@ -2,6 +2,7 @@
 // onboarding (EASY-PICK 2026-12-09: always open, each tick saves).
 // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): display and staff_courses_set; no configurable value.
 import { useCallback, useEffect, useState } from "react";
+import FoldCard from "@/components/hr/FoldCard";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { staffCoursesGet, useHeldQualifications, heldStatusText, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type CtSource, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
@@ -11,7 +12,7 @@ import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 const SOURCE_LABEL: Record<CtSource, string> = { onboarding: "From their documents", skyline: "By the system (classes taught)", axcelerate: "From aXcelerate", manual: "Added by HR" };
 const SOURCE_TONE: Record<CtSource, string> = { onboarding: "bg-background-200 text-foreground-800", skyline: "bg-background-200 text-foreground-800", axcelerate: "bg-background-200 text-foreground-800", manual: "bg-background-100 text-foreground-700" };
 
-export default function StaffCoursesCard({ profileId, onSaved }: { profileId: string; onSaved?: (message: string) => void }) {
+export default function StaffCoursesCard({ profileId, onSaved, folded = false }: { profileId: string; onSaved?: (message: string) => void; /** Closed, with one line that says what they teach (HR-PEOPLE-CLEAR). */ folded?: boolean }) {
   const [rows, setRows] = useState<StaffCourse[] | null>(null);
   const [error, setError] = useState("");
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -54,10 +55,12 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
 
   const live = (rows ?? []).filter((r) => r.status !== "removed");
   const confirmed = live.filter((r) => r.status === "confirmed").map((r) => r.courseId);
-  return <Card className="p-4"><div data-testid="employee-courses">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+  const codes = live.filter((r) => r.status === "confirmed").map((r) => r.code), more = codes.length > 4 ? ` and ${codes.length - 4} more` : "";
+  const summary = rows === null ? "Loading…" : `${codes.length ? `Teaches ${codes.slice(0, 4).join(", ")}${more}` : "No courses yet"}${week ? `. Up to ${week.maxHours} hours a week` : ""}`;
+  const body = <div data-testid="employee-courses">
+    {folded ? null : <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold text-foreground-950">Courses</h2>
-    </div>
+    </div>}
     {error ? <p role="alert" className="mb-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-700">{error}</p> : null}
     <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-background-200 bg-background-50 px-3 py-2" data-testid="employee-workload">
       <label className="text-sm font-semibold text-foreground-800">Teaching hours per week
@@ -128,5 +131,6 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
         </li>)}
       </ul> : null}
     </>}
-  </div></Card>;
+  </div>;
+  return folded ? <FoldCard title="Courses" summary={summary} testId="employee-courses-card">{body}</FoldCard> : <Card className="p-4">{body}</Card>;
 }

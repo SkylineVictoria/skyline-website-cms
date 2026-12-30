@@ -588,7 +588,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   expect(sql(`select joining_date::text from hr.employment where profile_id = '${who.profileId}'`)).toBe(inDays(21));
   expect(sql(`select status from hr.staff_profiles where id = '${who.profileId}'`)).toBe("active");
   await office.goto("/admin/staff/employees");
-  await office.getByRole("tab", { name: "Active", exact: true }).click();
+  await office.getByRole("tab", { name: /^Active/ }).click();
   await office.getByLabel("Search employees").fill(who.email);
   await expect(office.getByTestId("employees-table")).toContainText(who.email);
 

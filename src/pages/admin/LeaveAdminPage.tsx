@@ -1,24 +1,28 @@
-import { useDataChanged, useDataVersion } from "@/lib/liveData";
+import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
 import PersonLine from "@/components/hr/PersonLine";
-import { ALERT, Badge, FILE, LINK, NOTICE, PageHeader, Saved, SectionTabs, Toolbar } from "@/components/hr/HrUi";
+import { ALERT, Badge, PageHeader, Saved, SectionTabs, Toolbar } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Card, Field, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import Drawer from "@/components/hr/HrDrawer";
+import AddLeave, { type AddPreset } from "@/pages/admin/components/hrms/AddLeave";
+import CorrectBalance from "@/pages/admin/components/hrms/CorrectBalance";
 import LeaveApprovals from "@/pages/admin/components/hrms/LeaveApprovals";
+import PersonLeave from "@/pages/admin/components/hrms/PersonLeave";
+import { financialYear, isoOf, plainHours, round2, STARTING_REASON, todayIso } from "@/lib/leaveWords";
 import {
-  adminAddLeave, adjustLeave, leaveBalances, leaveCalendar, leaveReport, listLeaveTypes, saveLeavePolicy, saveLeaveType, uploadLeaveEvidence,
-  type LeaveBalances, type LeaveCalendar, type LeavePolicy, type LeaveReport, type LeaveType,
+  adjustLeave, leaveCalendar, leaveReport, listLeaveTypes, saveLeavePolicy, saveLeaveType,
+  type LeaveCalendar, type LeavePolicy, type LeaveReport, type LeaveType,
 } from "@/lib/hrmsApi";
 import LoadingState from "@/components/ui/LoadingState";
 import { HrRows } from "@/components/hr/HrTable";
 import { showName } from "@/lib/personName";
 import { fmtDate, hoursLabel } from "@/lib/hrTime";
 
-const METHOD_LABEL: Record<LeaveType["accrualMethod"], string> = { progressive: "Accrued progressively", long_service: "Long service", entitlement: "Entitlement per 12 months", per_occasion: "Per occasion", none: "Not tracked" };
+const METHOD_LABEL: Record<LeaveType["accrualMethod"], string> = { progressive: "Builds up with every pay period", long_service: "Long service", entitlement: "A number of days every 12 months", per_occasion: "Each time it is needed", none: "No balance" };
 // LEAVE-AU (owner 2026-12-06): an Australian leave module (NES leave types, Victorian public holidays, Xero Payroll AU leave types);
 // every CMS user and the person's manager enter, approve and adjust leave for others, never their own.
 const TABS = [
@@ -32,17 +36,8 @@ const TABS = [
 const TYPE_LETTERS: Record<string, string> = { annual: "AL", personal: "PL", compassionate: "CL", fdv: "FV", long_service: "LS", unpaid: "UL", community_service: "CS", parental_unpaid: "PA" };
 const lettersOf = (code: string, name: string) => TYPE_LETTERS[code] ?? name.slice(0, 2).toUpperCase();
 const CELL = "border-background-400 bg-background-200 text-foreground-900", WAITING = "border-dashed border-primary-400 bg-primary-50 text-primary-900";
-const pad = (n: number) => String(n).padStart(2, "0");
-const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const todayIso = () => isoOf(new Date());
-/** The Australian financial year (1 July to 30 June) that contains the date. */
-function financialYear(d = new Date()): { from: string; to: string } {
-  const y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1;
-  return { from: `${y}-07-01`, to: `${y + 1}-06-30` };
-}
 const money = (n: number) => n.toLocaleString("en-AU", { style: "currency", currency: "AUD" });
 type Staff = LeaveCalendar["staff"];
-type AddPreset = { profileIds: string[]; date: string };
 
 /** HR › Leave: calendar, approvals, leave entered for staff, opening balances, balances, reports and the NES leave types. */
 export default function LeaveAdminPage() {
@@ -51,6 +46,7 @@ export default function LeaveAdminPage() {
   const [staff, setStaff] = useState<Staff | null>(null);
   const [types, setTypes] = useState<LeaveType[] | null>(null);
   const [error, setError] = useState("");
+  const [person, setPerson] = useState(""); // on Balances: Add leave starts with them
   const [refresh, setRefresh] = useState(0);
   // the former "Add leave" tab opens the drawer
   const [preset, setPreset] = useState<AddPreset | null>(asked === "add" ? { profileIds: [], date: "" } : null);
@@ -66,14 +62,14 @@ export default function LeaveAdminPage() {
     <div>
       {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
       <PageHeader title="Leave"
-        actions={<Button icon="ri-add-line" disabled={!staff || !types} onClick={() => setPreset({ profileIds: [], date: "" })} data-testid="leave-add-open">Add leave</Button>} />
+        actions={<Button icon="ri-add-line" disabled={!staff || !types} onClick={() => setPreset({ profileIds: tab === "balances" && person ? [person] : [], date: "" })} data-testid="leave-add-open">Add leave</Button>} />
       <SectionTabs tabs={TABS} active={tab} onChange={(id) => setParams(id === "calendar" ? {} : { tab: id })} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       {tab === "calendar" ? <LeaveCalendarView refreshKey={refresh} onAdd={(p) => setPreset(p)} /> : null}
       {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
       {tab === "approvals" ? <LeaveApprovals refreshKey={refresh} /> : null}
       {tab === "opening" && types ? <OpeningBalances refreshKey={refresh} onSaved={changed} /> : null}
-      {tab === "balances" && staff && types ? <Balances staff={staff} types={types} /> : null}
+      {tab === "balances" && staff && types ? <Balances staff={staff} person={person || staff[0]?.profileId || ""} onPerson={setPerson} /> : null}
       {tab === "reports" ? <LeaveReports refreshKey={refresh} /> : null}
       {tab === "types" && types ? <TypesAdmin types={types} onChanged={(t) => setTypes(t)} /> : null}
       {preset && staff && types ? (
@@ -194,113 +190,23 @@ function LeaveDetail({ leave, name, onClose }: { leave: LeaveCalendar["leave"][n
         <p>{fmtDate(leave.start)}{leave.end !== leave.start ? ` – ${fmtDate(leave.end)}` : ""} · {hoursLabel(leave.hours)}</p>
         {leave.note ? <p className="text-foreground-700">{leave.note}</p> : null}
         {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-        <p className="text-xs text-foreground-500">Approve, reject or cancel it in the Approvals tab.</p>
-      </div>
-    </Drawer>
-  );
-}
-
-/* ------------------------------------------------------------------ add leave (one or many people) */
-function AddLeave({ staff, types, preset, onAdded, onClose }: { staff: Staff; types: LeaveType[]; preset: AddPreset; onAdded: () => void; onClose: () => void }) {
-  const active = types.filter((t) => t.isActive);
-  const [picked, setPicked] = useState<string[]>(preset.profileIds);
-  const [search, setSearch] = useState("");
-  // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
-  const [form, setForm] = useState({ leaveTypeId: active[0]?.id ?? "", startDate: preset.date, endDate: preset.date, unit: "days" as "days" | "hours" | "half", quantity: "", note: "" });
-  const [file, setFile] = useState<File | null>(null);
-  const [report, setReport] = useState<LeaveReport | null>(null);
-  const [results, setResults] = useState<{ name: string; ok: boolean; text: string }[]>([]);
-  const [busy, setBusy] = useState(false);
-  const patch = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
-  const version = useDataVersion(); // LIVE-DATA: the balances beside the names follow what was just added
-  useEffect(() => { const fy = financialYear(); leaveReport(fy.from, todayIso() < fy.to ? todayIso() : fy.to).then(setReport).catch(() => setReport(null)); }, [version]);
-  const type = active.find((t) => t.id === form.leaveTypeId);
-  const balanceOf = (profileId: string) => report?.rows.find((r) => r.profileId === profileId)?.balances[form.leaveTypeId];
-  const nameOf = (id: string) => staff.find((s) => s.profileId === id)?.name ?? "";
-  const shown = staff.filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const save = async () => {
-    setBusy(true); setResults([]);
-    const out: { name: string; ok: boolean; text: string }[] = [];
-    for (const id of picked) {
-      try {
-        // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
-        const r = await adminAddLeave(id, { leaveTypeId: form.leaveTypeId, startDate: form.startDate, endDate: form.unit === "half" ? form.startDate : form.endDate || form.startDate, unit: form.unit === "half" ? "days" : form.unit, quantity: form.unit === "half" ? 0.5 : form.quantity ? Number(form.quantity) : null, note: form.note });
-        let extra = "";
-        if (file) { try { await uploadLeaveEvidence(r.id, file); extra = " Evidence attached."; } catch (e) { extra = ` ${e instanceof Error ? e.message : "The evidence could not be attached."}`; } }
-        // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
-        out.push({ name: r.personName, ok: true, text: `${r.leaveTypeName} ${fmtDate(r.startDate)}${r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} (${hoursLabel(r.hours)}) entered and approved.${extra}` });
-      } catch (e) { out.push({ name: nameOf(id), ok: false, text: e instanceof Error ? e.message : "The leave could not be entered." }); }
-    }
-    setResults(out); setBusy(false);
-    if (out.some((o) => o.ok)) { onAdded(); setPicked(out.filter((o) => !o.ok).map((o) => staff.find((s) => s.name === o.name)?.profileId ?? "").filter(Boolean)); }
-  };
-  return (
-    <Drawer title="Add leave" subtitle="Approved at once for each person you pick." width="wide" testId="leave-add-drawer" onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Close</Button>
-      <Button disabled={busy || !picked.length || !form.startDate || !form.leaveTypeId} onClick={() => void save()} data-testid="leave-add-save">{busy ? "Saving…" : picked.length > 1 ? `Add leave for ${picked.length} people` : "Add leave"}</Button></>}>
-      <div data-testid="leave-add">
-        {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-        <p className="mb-3 text-sm text-foreground-600">Annual, personal and long service leave cannot go over the balance. Your own leave goes to your manager from My leave.</p>
-        {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,16rem)_1fr]">
-          <div>
-            {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-            <Field label={`Staff (${picked.length} picked)`} required><TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a person" data-testid="leave-add-search" /></Field>
-            <div className="mt-1 flex gap-2 text-xs"><button type="button" className={LINK} onClick={() => setPicked(shown.map((s) => s.profileId))}>Pick all shown</button><button type="button" className={LINK} onClick={() => setPicked([])}>Clear</button></div>
-            <ul className="mt-2 max-h-44 space-y-0.5 sm:max-h-72 overflow-y-auto rounded border border-background-200 p-1" data-testid="leave-add-people">
-              {shown.map((s) => {
-                const bal = balanceOf(s.profileId);
-                return <li key={s.profileId}><label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-background-100">
-                  <input type="checkbox" checked={picked.includes(s.profileId)} onChange={() => toggle(s.profileId)} data-testid={`leave-add-pick-${s.profileId}`} />
-                  <span className="min-w-0 flex-1 text-foreground-900">{showName(s.name)}<PersonLine profileId={s.profileId} /></span>
-                  {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-                  {type?.requiresBalance && bal !== undefined ? <span className="text-xs text-foreground-500">{hoursLabel(bal)}</span> : null}
-                </label></li>;
-              })}
-            </ul>
-          </div>
-          <div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-              <Field label="Leave type" required><Select value={form.leaveTypeId} onChange={(e) => patch({ leaveTypeId: e.target.value })} data-testid="leave-add-type">
-                {active.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isPaid ? "" : " (unpaid)"}</option>)}
-              </Select></Field>
-              {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-              <Field label="Unit"><Select value={form.unit} onChange={(e) => patch({ unit: e.target.value as "days" | "hours" | "half", quantity: "" })} data-testid="leave-add-unit"><option value="days">Days</option><option value="half">Half day</option><option value="hours">Hours</option></Select></Field>
-              {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-              <Field label="First day" required><TextInput type="date" value={form.startDate} onChange={(e) => patch({ startDate: e.target.value, endDate: form.endDate && form.endDate >= e.target.value ? form.endDate : e.target.value })} data-testid="leave-add-start" /></Field>
-              {form.unit === "half" ? null : <Field label="Last day"><TextInput type="date" min={form.startDate} value={form.endDate} onChange={(e) => patch({ endDate: e.target.value })} data-testid="leave-add-end" /></Field>}
-              {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-              {form.unit === "half" ? null : <Field label={form.unit === "days" ? "Days (blank = every work day in the range)" : "Hours"}><TextInput type="number" step="0.25" min="0" value={form.quantity} onChange={(e) => patch({ quantity: e.target.value })} data-testid="leave-add-quantity" /></Field>}
-              <Field label="Evidence (optional)"><input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={FILE} data-testid="leave-add-evidence" /></Field>
-            </div>
-            {type?.code === "personal" || type?.code === "compassionate" ? <p className="mt-2 text-xs text-foreground-600">A medical certificate or statutory declaration may be asked for (Fair Work Act s 107); attach it here when you have it.</p> : null}
-            {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-            <div className="mt-3"><Field label="Note"><TextArea rows={2} maxLength={1000} value={form.note} onChange={(e) => patch({ note: e.target.value })} /></Field></div>
-            {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-            {results.length ? <ul className="mt-3 space-y-1" data-testid="leave-add-results">{results.map((r, i) => <li key={i} role={r.ok ? "status" : "alert"} className={r.ok ? NOTICE : ALERT}><b>{r.name}:</b> {r.text}</li>)}</ul> : null}
-          </div>
-        </div>
+        <p className="text-xs text-foreground-500">Approve, decline or cancel it in the Approvals tab.</p>
       </div>
     </Drawer>
   );
 }
 
 /* ------------------------------------------------------------------ opening balances (everyone at once) */
+// HR-PEOPLE-CLEAR (owner 2026-12-30): the starting balances of everybody, in days or hours, each box saying what is there now and after; one person at a time with the shared form.
+// rule-policy: technical hr-people-clear 2026-12-30 owner (HR-PEOPLE-CLEAR): words and layout; the entries stay opening balances for the difference (LEAVE-AU); no configurable value.
 function OpeningBalances({ refreshKey, onSaved }: { refreshKey: number; onSaved: () => void }) {
-  const [data, setData] = useState<LeaveReport | null>(null);
-  const [error, setError] = useState(""); const [notice, setNotice] = useState("");
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [reason, setReason] = useState("Opening balance from the previous payroll");
-  const [busy, setBusy] = useState(false);
+  const [data, setData] = useState<LeaveReport | null>(null), [error, setError] = useState(""), [notice, setNotice] = useState(""), [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState(STARTING_REASON), [busy, setBusy] = useState(false), [one, setOne] = useState<{ id: string; name: string } | null>(null);
   const load = useCallback(async () => { try { setError(""); const t = todayIso(); setData(await leaveReport(t, t)); } catch (e) { setError(e instanceof Error ? e.message : "The balances could not be loaded."); } }, []);
   useEffect(() => { void load(); }, [load, refreshKey]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
-  const cols = (data?.types ?? []).filter((t) => t.requiresBalance);
-  const changes = Object.entries(drafts).filter(([, v]) => v.trim() !== "").map(([k, v]) => {
-    const [profileId, typeId] = k.split("|"); const current = Number(data?.rows.find((r) => r.profileId === profileId)?.balances[typeId] ?? 0);
-    return { profileId, typeId, target: Number(v), diff: Math.round((Number(v) - current) * 100) / 100 };
-  }).filter((c) => Number.isFinite(c.target) && c.diff !== 0);
+  const cols = (data?.types ?? []).filter((t) => t.requiresBalance), nowOf = (profileId: string, typeId: string) => Number(data?.rows.find((r) => r.profileId === profileId)?.balances[typeId] ?? 0);
+  const changes = Object.entries(drafts).filter(([, v]) => v.trim() !== "").map(([k, v]) => { const [profileId, typeId] = k.split("|"); return { profileId, typeId, target: Number(v), diff: round2(Number(v) - nowOf(profileId, typeId)) }; }).filter((c) => Number.isFinite(c.target) && c.diff !== 0);
   const save = async () => {
     setBusy(true); setError(""); setNotice("");
     let ok = 0; const failed: string[] = [];
@@ -309,41 +215,37 @@ function OpeningBalances({ refreshKey, onSaved }: { refreshKey: number; onSaved:
       catch (e) { failed.push(`${data?.rows.find((r) => r.profileId === c.profileId)?.name}: ${e instanceof Error ? e.message : "not saved"}`); }
     }
     setBusy(false); setDrafts({});
-    if (ok) { setNotice(`${ok} balance${ok === 1 ? "" : "s"} set.`); onSaved(); }
+    if (ok) { setNotice(`${ok} starting balance${ok === 1 ? "" : "s"} set.`); onSaved(); }
     if (failed.length) setError(failed.join(" · "));
     await load();
   };
   return (
     <div className="space-y-3" data-testid="leave-opening">
+      <Saved text={notice} onDone={() => setNotice("")} testId="leave-opening-saved" />
       <Card className="p-4">
-        {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-        <p className="text-sm text-foreground-700">Type each person&rsquo;s balance in hours as at today, e.g. from the last payslip or the previous payroll system. Only changed cells are saved, each as an opening-balance entry for the difference, so the ledger shows where every hour came from. Full-time 38 h a week: 4 weeks annual leave = 152 h, 10 days personal / carer&rsquo;s leave = 76 h.</p>
-        {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-        <div className="mt-3 max-w-xl"><ReasonBox rows={1} max={200} value={reason} onChange={setReason} hint="Kept with each entry" testId="leave-opening-reason" /></div>
+        <p className="text-sm text-foreground-700">Set the starting balance from the old payroll. Type the whole balance as it should be today, in hours; boxes you leave blank stay as they are. To type days, or to fix a mistake, press Correct a balance beside the person.</p>
+        <div className="mt-3 max-w-xl"><ReasonBox rows={1} max={200} value={reason} onChange={setReason} hint="Kept in their history" testId="leave-opening-reason" /></div>
       </Card>
       {error ? <p role="alert" className={ALERT}>{error}</p> : null}
-      {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-      <Saved text={notice} onDone={() => setNotice("")} />
       {data ? (
         <div className="fade-in space-y-3"><HrRows>
-            <thead><tr><th>Staff</th>{cols.map((t) => <th key={t.id}>{t.name} (h)</th>)}</tr></thead>
+            <thead><tr><th>Staff</th>{cols.map((t) => <th key={t.id}>{t.name} (hours)</th>)}<th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody className="divide-y divide-background-200">
               {data.rows.map((r) => (
                 <tr key={r.profileId}>
                   <td data-label="" className="font-semibold text-foreground-950">{showName(r.name)}<PersonLine profileId={r.profileId} /></td>
-                  {cols.map((t) => { const k = `${r.profileId}|${t.id}`; return <td key={t.id} className="px-3 py-1.5">
-                    <TextInput type="number" step="0.01" className="w-28" placeholder={String(Number(r.balances[t.id] ?? 0))} value={drafts[k] ?? ""} onChange={(e) => setDrafts({ ...drafts, [k]: e.target.value })} data-testid={`leave-opening-${r.profileId}-${t.code}`} />
-                  </td>; })}
+                  {cols.map((t) => { const k = `${r.profileId}|${t.id}`, now = nowOf(r.profileId, t.id), typed = drafts[k] ?? "", after = typed.trim() === "" || !Number.isFinite(Number(typed)) ? null : Number(typed); return <td key={t.id}>
+                    <TextInput type="number" step="0.01" className="w-28" aria-label={`${t.name} of ${showName(r.name)}, in hours`} value={typed} onChange={(e) => setDrafts({ ...drafts, [k]: e.target.value })} data-testid={`leave-opening-${r.profileId}-${t.code}`} />
+                    <span className="mt-1 block text-xs tabular-nums text-foreground-600">Now {plainHours(now)}{after === null ? "" : `, after ${plainHours(after)}`}</span></td>; })}
+                  <td data-label="" className="text-right"><Button size="sm" variant="outline" onClick={() => setOne({ id: r.profileId, name: showName(r.name) })} data-testid={`leave-correct-${r.profileId}`}>Correct a balance</Button></td>
                 </tr>
               ))}
             </tbody>
           </HrRows>
-          <div className="flex flex-wrap items-center gap-3">
-            <NeedsButton missing={[changes.length ? "" : "a changed balance", reasonMissing(reason)]} disabled={busy} onClick={() => void save()} data-testid="leave-opening-save">{busy ? "Saving…" : `Save ${changes.length || ""} balance${changes.length === 1 ? "" : "s"}`}</NeedsButton>
-            <span className="text-xs text-foreground-500">The grey number in each box is the current balance.</span>
-          </div>
+          <NeedsButton missing={[changes.length ? "" : "a changed balance", reasonMissing(reason)]} disabled={busy} onClick={() => void save()} data-testid="leave-opening-save">{busy ? "Saving…" : `Save ${changes.length || ""} starting balance${changes.length === 1 ? "" : "s"}`}</NeedsButton>
         </div>
       ) : !error ? <LoadingState variant="table" columns={4} label="Loading balances" /> : null}
+      {one ? <CorrectBalance profileId={one.id} name={one.name} onClose={() => setOne(null)} onSaved={(text) => { setNotice(`${one.name}. ${text}`); setOne(null); onSaved(); void load(); }} /> : null}
     </div>
   );
 }
@@ -406,80 +308,15 @@ function LeaveReports({ refreshKey }: { refreshKey: number }) {
   );
 }
 
-function Balances({ staff, types }: { staff: Staff; types: LeaveType[] }) {
-  const [profileId, setProfileId] = useState(staff[0]?.profileId ?? "");
-  const [data, setData] = useState<LeaveBalances | null>(null);
-  const [error, setError] = useState("");
-  const [adjust, setAdjust] = useState<{ leaveTypeId: string; hours: string; reason: string; kind: "adjustment" | "opening" } | null>(null);
-  const [busy, setBusy] = useState(false); const [dialogError, setDialogError] = useState("");
-  const load = useCallback(async () => {
-    if (!profileId) { setData(null); return; }
-    try { setError(""); setData(await leaveBalances(profileId)); } catch (e) { setError(e instanceof Error ? e.message : "The balances could not be loaded."); }
-  }, [profileId]);
-  useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
-  const save = async () => {
-    if (!adjust) return;
-    setBusy(true); setDialogError("");
-    try { setData(await adjustLeave(profileId, adjust.leaveTypeId, Number(adjust.hours), adjust.reason, adjust.kind)); setAdjust(null); }
-    catch (e) { setDialogError(e instanceof Error ? e.message : "The balance could not be adjusted."); }
-    finally { setBusy(false); }
-  };
-  return (
-    <div className="space-y-4" data-testid="leave-balances-admin">
-      <Toolbar><div className="w-full sm:w-72"><Select aria-label="Employee" value={profileId} onChange={(e) => setProfileId(e.target.value)} data-testid="leave-balances-person">
-        {staff.map((r) => <option key={r.profileId} value={r.profileId}>{showName(r.name)}</option>)}
-      </Select></div>{profileId ? <div className="min-w-0 text-sm"><PersonLine profileId={profileId} /></div> : null}</Toolbar>
-      {error ? <p role="alert" className={ALERT}>{error}</p> : null}
-      {data ? <BalanceTable data={data} onAdjust={(leaveTypeId) => { setAdjust({ leaveTypeId, hours: "", reason: "", kind: "adjustment" }); setDialogError(""); }} /> : null}
-      <Modal open={adjust !== null} title="Adjust a balance" onClose={() => setAdjust(null)}
-        footer={<><Button variant="outline" onClick={() => setAdjust(null)}>Cancel</Button><NeedsButton missing={[Number(adjust?.hours) ? "" : "the hours", reasonMissing(adjust?.reason ?? "")]} disabled={busy} onClick={() => void save()} data-testid="leave-adjust-save">Save</NeedsButton></>}>
-        {adjust ? (
-          <div className="space-y-3" data-testid="leave-adjust-dialog">
-            <Field label="Leave type"><Select value={adjust.leaveTypeId} onChange={(e) => setAdjust({ ...adjust, leaveTypeId: e.target.value })}>
-              {types.filter((t) => t.requiresBalance).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </Select></Field>
-            <Field label="Entry"><Select value={adjust.kind} onChange={(e) => setAdjust({ ...adjust, kind: e.target.value as "adjustment" | "opening" })}><option value="adjustment">Adjustment</option><option value="opening">Opening balance</option></Select></Field>
-            <Field label="Hours (negative to deduct)" required><TextInput type="number" step="0.25" value={adjust.hours} onChange={(e) => setAdjust({ ...adjust, hours: e.target.value })} data-testid="leave-adjust-hours" /></Field>
-            <ReasonBox rows={2} value={adjust.reason} onChange={(reason) => setAdjust({ ...adjust, reason })} testId="leave-adjust-reason" />
-            {dialogError ? <p role="alert" className={ALERT}>{dialogError}</p> : null}
-          </div>
-        ) : null}
-      </Modal>
-    </div>
-  );
-}
-
-
-export function BalanceTable({ data, onAdjust }: { data: LeaveBalances; onAdjust?: (leaveTypeId: string) => void }) {
-  return (
-    <div className="space-y-3"><HrRows data-testid="leave-balance-table">
-        <thead><tr>
-          <th>Leave type</th><th className="num">Balance</th><th className="num">Available</th><th className="num">Pending</th><th>Rule</th>{onAdjust ? <th className="w-28"><span className="sr-only">Actions</span></th> : null}
-        </tr></thead>
-        <tbody className="divide-y divide-background-200">
-          {data.balances.map((b) => (
-            <tr key={b.leaveTypeId} data-testid={`leave-balance-${b.code}`}>
-              <td data-label="" className="font-semibold text-foreground-950">{b.name}{b.isPaid ? "" : <span className="ml-1 text-xs text-foreground-500">(unpaid)</span>}</td>
-              <td className="num">{b.requiresBalance ? hoursLabel(b.balanceHours) : <span className="text-foreground-400">—</span>}</td>
-              <td className="num">{b.availableHours === null ? <span className="text-foreground-400">no limit</span> : hoursLabel(b.availableHours)}</td>
-              <td className={`num ${Number(b.pendingHours) ? "" : "blank"}`}>{Number(b.pendingHours) ? hoursLabel(b.pendingHours) : ""}</td>
-              <td className="px-3 py-2 text-xs text-foreground-600">{METHOD_LABEL[b.accrualMethod]}{b.accrualMethod === "long_service" && b.qualifyingYears !== null ? ` · ${Number(b.serviceYears ?? 0).toFixed(1)} of ${b.qualifyingYears} years` : ""}</td>
-              {onAdjust ? <td data-label="" className="text-right">{b.requiresBalance ? <Button size="sm" variant="outline" onClick={() => onAdjust(b.leaveTypeId)} data-testid={`leave-adjust-${b.code}`}>Adjust</Button> : null}</td> : null}
-            </tr>
-          ))}
-        </tbody>
-      </HrRows>
-      {data.ledger.length ? (
-        <div>
-          <h3 className="mb-1 text-sm font-semibold text-foreground-950">History</h3>
-          <ul className="divide-y divide-background-200 text-sm text-foreground-700 [&>li]:py-1.5">
-            {data.ledger.slice(0, 30).map((l) => <li key={l.id}>{fmtDate(l.effectiveDate)} · {l.leaveTypeName} · {l.entryKind} {Number(l.hours) > 0 ? "+" : ""}{Number(l.hours).toFixed(2)} h{l.reason ? ` · ${l.reason}` : ""}</li>)}
-          </ul>
-        </div>
-      ) : null}
-    </div>
-  );
+/** One person's leave, exactly as on their own Leave tab. */
+function Balances({ staff, person, onPerson }: { staff: Staff; person: string; onPerson: (id: string) => void }) {
+  const one = staff.find((s) => s.profileId === person);
+  return <div className="space-y-4" data-testid="leave-balances-admin">
+    <Toolbar><div className="w-full sm:w-72"><Select aria-label="Employee" value={person} onChange={(e) => onPerson(e.target.value)} data-testid="leave-balances-person">
+      {staff.map((r) => <option key={r.profileId} value={r.profileId}>{showName(r.name)}</option>)}
+    </Select></div>{person ? <div className="min-w-0 text-sm"><PersonLine profileId={person} /></div> : null}</Toolbar>
+    {one ? <PersonLeave key={person} profileId={person} name={showName(one.name)} add={false} /> : <p className="text-sm text-foreground-600">No active staff.</p>}
+  </div>;
 }
 
 function TypesAdmin({ types, onChanged }: { types: LeaveType[]; onChanged: (types: LeaveType[]) => void }) {

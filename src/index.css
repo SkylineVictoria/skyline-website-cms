@@ -837,6 +837,20 @@
 @keyframes scan-pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .scan-beam, .scan-head-live, .scan-head-live .scan-head-icon, .scan-count, .scan-page-tick { animation: none; } }
 
+/* HR-PEOPLE-CLEAR (owner 2026-12-30): the employees list: the table of Users & Permissions; fewer columns where it is narrow, and one small card per person on a phone. */
+@container (min-width: 640px) and (max-width: 979px) { .people-table .data-table .extra { display: none; } }
+@container (max-width: 639px) {
+  .people-table .data-table > tbody > tr { position: relative; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: .625rem .5rem; }
+  .people-table .data-table > tbody > tr > td { padding: .25rem .5rem; }
+  .people-table .data-table > tbody > tr > :is(.cell-main, .cell-email) { grid-column: 1 / -1; }
+  .people-table .data-table > tbody > tr > .cell-main { padding-right: 3rem; }
+  .people-table .data-table > tbody > tr > .cell-email { padding: 0 .5rem .25rem 3.375rem; margin-top: -.5rem; color: oklch(var(--foreground-600)); }
+  .people-table .data-table > tbody > tr > .cell-job { grid-column: span 2; }
+  .people-table .data-table > tbody > tr > .extra, .people-table .data-table > tbody > tr > td:not(.cell-main, .cell-email, .cell-job, .cell-status) { order: 1; }
+  .people-table .data-table > tbody > tr > td[data-label]::before { margin-bottom: .125rem; }
+  .people-table .data-table > tbody > tr > .cell-menu { position: absolute; top: .625rem; right: .25rem; }
+}
+
 /* HR-PORTAL-TIDY (owner 2026-12-25): the HR tables: the Applications table with a header that stays on screen, numbers on the right and a chosen row. */
 .hr-table .data-table > :is(thead, tbody, tfoot) > tr > :is(th, td) { padding: .625rem .75rem; }
 .hr-table .data-table > thead > tr > th { background: oklch(var(--background-100)); font-weight: 500; }

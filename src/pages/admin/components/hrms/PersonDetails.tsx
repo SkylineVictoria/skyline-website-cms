@@ -1,18 +1,18 @@
-// HR-SCREENS-COMPACT (owner 2026-12-29): Details of an employee as four small cards, each edited in place: Personal, Contact and address, Job, Emergency contact.
+// HR-SCREENS-COMPACT (owner 2026-12-29), HR-PEOPLE-CLEAR (owner 2026-12-30): Details of an employee as one card with four short sections in two even columns, each edited in place: Personal, Contact, Job, Emergency contact.
 // rule-policy: technical hr-screens-compact 2026-12-29 owner (HR-SCREENS-COMPACT): screen layout; what may be saved is decided on the server (fixedRules.ts); no configurable value.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ALERT } from "@/components/hr/HrUi";
 import InfoCard, { EmailText } from "@/components/hr/InfoCard";
 import EmergencyContactFields from "@/components/shared/wizard/EmergencyContactFields";
-import { Button } from "@/pages/admin/components/ui";
+import { Button, Card } from "@/pages/admin/components/ui";
 import { saveEmergencyContact, type EmergencyContact, type EmployeeDetail } from "@/lib/employeesApi";
 import { fmtDate } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL } from "@/lib/jobs";
 import { useDataChanged } from "@/lib/liveData";
 import { showName } from "@/lib/personName";
-import { adminStaffDetail, type StaffEmployment, type StaffProfile } from "@/lib/staffApi";
+import { adminStaffDetail, type StaffProfile } from "@/lib/staffApi";
 import { formatPhone } from "../../../../../supabase/functions/_shared/validation/phone";
-import { EmploymentPart } from "./EmploymentDialog";
+import { JobPart } from "./EmploymentDialog";
 import { PayrollPartForm } from "./PayrollCard";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -43,17 +43,16 @@ export default function PersonDetails({ employee, onSaved }: { employee: Employe
   const signIn = employee.hasLogin && employee.passwordSet ? "Can sign in" : employee.hasLogin ? "Link sent" : "No login yet";
   return <div className="space-y-4" data-testid="employee-details">
     {error ? <p role="alert" className={ALERT}>{error}</p> : null}
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2"><div className="min-w-0 space-y-4">
-      <InfoCard title="Personal" testId="employee-personal" onEdit={() => setEditing("personal")} editing={editing === "personal" ? <PayrollPartForm profileId={employee.id} part="personal" person={person} onClose={close} onDone={done} /> : null}
+    <Card className="grid grid-cols-1 items-start gap-x-12 p-4 sm:px-5 lg:grid-cols-2 [&>*]:border-background-200 [&>*]:py-4 [&>*+*]:border-t lg:[&>*:nth-child(2)]:border-t-0 lg:[&>*:nth-child(-n+2)]:pt-0 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0 lg:[&>*:nth-child(3)]:pb-0">
+      <InfoCard plain title="Personal" testId="employee-personal" onEdit={() => setEditing("personal")} editing={editing === "personal" ? <PayrollPartForm profileId={employee.id} part="personal" person={person} onClose={close} onDone={done} /> : null}
         rows={[{ label: "Name", value: showName(`${employee.firstName} ${employee.lastName}`) }, { label: "Date of birth", value: later(day(p?.date_of_birth)), testId: "employee-birth" }]} />
-      <InfoCard title="Contact and address" testId="employee-contact" onEdit={() => setEditing("contact")} editing={editing === "contact" ? <PayrollPartForm profileId={employee.id} part="contact" person={person} onClose={close} onDone={done} /> : null}
+      <InfoCard plain title="Contact" testId="employee-contact" onEdit={() => setEditing("contact")} editing={editing === "contact" ? <PayrollPartForm profileId={employee.id} part="contact" person={person} onClose={close} onDone={done} /> : null}
         rows={[{ label: "Email", value: <EmailText value={employee.email} /> }, { label: "Mobile", value: formatPhone(employee.phone) }, { label: "Home address", value: later(address), testId: "employee-address" },
           { label: "My HR sign-in", value: `${signIn}${employee.status === "active" && signIn !== "Can sign in" ? ". Cannot punch in yet." : ""}`, testId: "employee-login-state", fixed: true }]} />
-      </div><div className="min-w-0 space-y-4">
-      <InfoCard title="Job" testId="employee-job" onEdit={() => setEditing("job")} editing={editing === "job" ? <EmploymentPart profileId={employee.id} active={employee.status === "active"} employment={(job ?? null) as StaffEmployment | null} onClose={close} onSaved={() => done("Job details saved.")} /> : null}
+      <InfoCard plain title="Job" testId="employee-job" onEdit={() => setEditing("job")} editing={editing === "job" ? <JobPart employee={employee} onClose={close} onDone={done} /> : null}
         rows={[{ label: "Job title", value: job?.jobTitle }, { label: "Job type", value: job?.employmentType ? EMPLOYMENT_TYPE_LABEL[job.employmentType] : "" }, { label: "Work location", value: job?.workLocation }, { label: "Department", value: job?.department }, { label: "Manager", value: job?.managerName },
-          { label: "Start date", value: day(job?.joiningDate), testId: "employee-start", fixed: true }]} />
-      <InfoCard title="Emergency contact" testId="employee-emergency" onEdit={p ? () => setEditing("emergency") : undefined} editing={editing === "emergency" && p ? <EmergencyPart profileId={employee.id} saved={{ name: p.emergency_name, phone: p.emergency_phone_e164 ?? "", relationship: p.emergency_relationship }} onClose={close} onSaved={() => done("Emergency contact saved.")} /> : null}
+          { label: "Start date", value: day(job?.joiningDate), testId: "employee-start", fixed: employee.status !== "active" }]} />
+      <InfoCard plain title="Emergency contact" testId="employee-emergency" onEdit={p ? () => setEditing("emergency") : undefined} editing={editing === "emergency" && p ? <EmergencyPart profileId={employee.id} saved={{ name: p.emergency_name, phone: p.emergency_phone_e164 ?? "", relationship: p.emergency_relationship }} onClose={close} onSaved={() => done("Emergency contact saved.")} /> : null}
         rows={[{ label: "Name", value: later(p?.emergency_name) }, { label: "Phone", value: later(p?.emergency_phone_e164 ? formatPhone(p.emergency_phone_e164) : "") }, { label: "Relationship", value: later(p?.emergency_relationship) }]} />
-    </div></div></div>;
+    </Card></div>;
 }

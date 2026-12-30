@@ -5313,11 +5313,12 @@ test("Students (2026-11-24): the finish-application link asks for a password; ag
   assert.ok(ui.includes('action: "invite", role: "student", studentId') && ui.includes("portalPasswordResetUrl()"));
 });
 
-test("Employees list (2026-11-24): a Sign-in column; Can sign in only once a password is chosen; active staff without one get Send / Resend sign-in link", () => {
+test("Employees list (2026-11-24, HR-PEOPLE-CLEAR 2026-12-30): active staff who have not chosen a password get Send / Resend sign-in link in their menu; the others do not", () => {
   const page = read("src/pages/admin/StaffPage.tsx");
-  assert.ok(page.includes('label: "Sign-in"') && page.includes("<EmployeeSignIn row={r}"));
-  assert.ok(page.includes('if (r.hasLogin && r.passwordSet) return { label: "Can sign in"') && page.includes('return { label: "Not invited", tone: "muted" }'));
-  assert.ok(page.includes('row.status === "active" && !(row.hasLogin && row.passwordSet)') && page.includes("staffAdminActions.inviteLogin(row.id)"));
+  assert.ok(page.includes('r.status === "active" && login && login !== "active"') && page.includes('login === "invited" ? "Resend sign-in link" : "Send sign-in link"') && page.includes("testId: `employee-signin-send-${r.id}`"));
+  assert.ok(page.includes("staffAdminActions.inviteLogin(row.id)"));
+  // "active" in the list of people means a password was chosen, as the Sign-in column said
+  assert.match(read("src/lib/people.ts"), /LOGIN_LABEL: Record<LoginState, string> = \{ active: "Active", invited: "Invited, no password yet", none: "No login" \}/);
 });
 
 test("Staff offer first (2026-11-24): Full time / Part time letters, offer before documents, accept or decline, documents after signing", () => {
@@ -5388,8 +5389,9 @@ test("Offer signed last (2026-11-24): Accept and continue opens the wizard; its 
 
 test("Employees Active / Inactive (2026-11-24): Delete with the same confirmation as the other tabs", () => {
   const page = read("src/pages/admin/StaffPage.tsx");
-  assert.ok(page.includes('label: "Sign-in"') && page.includes("testId: `employee-delete-${r.id}`"));
-  assert.ok(page.includes("setDeleting({ id: r.id, name: fullName(r), email: r.email })"));
+  // HR-PEOPLE-CLEAR (2026-12-30): one table for every filter, so everybody has the same Delete, last in the menu
+  assert.equal((page.match(/label: "Delete"/g) ?? []).length, 1); assert.ok(page.includes("testId: `staff-delete-${r.id}`, onClick: () => { setDeleteError(\"\"); setDeleting(r); }"));
+  assert.ok(page.includes('confirmLabel="Yes, delete everything"') && page.includes("adminDeleteStaff(deleting.id)"));
 });
 
 test("Birth country from the passport (2026-11-25): Were you born in {issuing country}? Yes = that AVETMISS label, No = a searched country, not the passport's", async () => {
@@ -6549,7 +6551,7 @@ test("STAFF-LIST-DOC-COUNT + STAFF-EMAIL-FAILED-PERSON: the list shows every fil
   assert.match(mig, /e\.audience = 'applicant' and e\.state = 'failed'/);
   const page = read("src/pages/admin/StaffPage.tsx");
   assert.match(page, /data-testid="staff-doc-files"/);
-  assert.match(page, /of \{r\.docs\.required\} required/);
+  assert.match(page, /\{d\.uploaded\} of \{d\.required\}/); assert.match(page, /d\.files \?\? d\.uploaded/);
 });
 
 test("COMPLIANCE-REGISTERS + QI-SURVEYS + REFUND-PROVIDER-DEFAULT-14D: National Code registers with due dates; QI survey links; provider default refund in 14 days", async () => {

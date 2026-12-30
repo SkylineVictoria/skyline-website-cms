@@ -8,9 +8,9 @@ import { linkActionFor } from "@/lib/staffStatus";
  * (send_documents for Applied; send_invite "documents" for Invited, which stops the earlier link at once). With email switched off the
  * link is shown once here to copy and pass on.
  */
-export default function ResendLinkButton({ row, onDone }: { row: StaffListRow; onDone: (message: string) => void }) {
+export default function ResendLinkButton({ row, onDone, asked = false, onClose }: { row: StaffListRow; onDone: (message: string) => void; /** Opened from a menu: the question at once, without the button. */ asked?: boolean; onClose?: () => void }) {
   const kind = linkActionFor(row.status);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(asked);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [shown, setShown] = useState<{ link: string; expiresAt?: string } | null>(null);
@@ -23,20 +23,20 @@ export default function ResendLinkButton({ row, onDone }: { row: StaffListRow; o
     try {
       const result: StaffAdminResult = kind === "send" ? await staffAdminActions.sendDocuments(row.id) : await staffAdminActions.sendLink(row.id, "documents");
       if (result.link) { setShown({ link: result.link, expiresAt: result.expiresAt }); onDone(`A new link was made for ${name}. Email is switched off: copy it from the window.`); return; }
-      setOpen(false);
+      setOpen(false); onClose?.();
       onDone(result.emailSent === false ? `The link could not be emailed to ${row.email}.` : `A new document link was emailed to ${row.email}.`);
     } catch (e) {
       const cancelled = e instanceof StaffAdminError && e.result.linkCancelled;
       setError(cancelled ? `The email to ${row.email} could not be sent, so that link was cancelled. Try again later.` : e instanceof Error ? e.message : "The link could not be sent.");
     } finally { setBusy(false); }
   };
-  const close = () => { if (busy) return; setOpen(false); setShown(null); setError(""); setCopied(false); };
+  const close = () => { if (busy) return; setOpen(false); setShown(null); setError(""); setCopied(false); onClose?.(); };
 
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)} icon="ri-mail-send-line" data-testid={`resend-link-${row.id}`}>
+      {asked ? null : <Button size="sm" variant="outline" onClick={() => setOpen(true)} icon="ri-mail-send-line" data-testid={`resend-link-${row.id}`}>
         {kind === "send" ? "Send link" : "Resend link"}
-      </Button>
+      </Button>}
       {open ? (
         <Modal open title={`${kind === "send" ? "Send document link" : "Resend document link"}: ${name}`} onClose={close}
           footer={shown ? <Button onClick={close}>Done</Button> : <>

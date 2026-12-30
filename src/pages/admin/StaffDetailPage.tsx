@@ -14,7 +14,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, SidePopups } from "@/pages/admin/components/ui";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
-import LeaveBalancesCard from "@/pages/admin/components/hrms/LeaveBalancesCard";
+import PersonLeave from "@/pages/admin/components/hrms/PersonLeave";
 import PayrollCard, { PayrollNote } from "@/pages/admin/components/hrms/PayrollCard";
 import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
 import StaffOnboardingDetail from "@/pages/admin/StaffOnboardingDetail";
@@ -92,7 +92,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
 
   const active = employee.status === "active";
   // HR-SCREENS-COMPACT (owner 2026-12-29): one slim header (who, what they do, status, start date) with one main button and the rest in the menu; then the tabs, opening on Details.
-  const tab = (["details", "documents", "pay", "signing", "messages"] as const).find((t) => t === params.get("tab")) ?? "details";
+  const tab = (["details", "documents", "pay", "leave", "signing", "messages"] as const).find((t) => t === params.get("tab")) ?? "details";
   const goTab = (next: string) => setParams(next === "details" ? {} : { tab: next });
   const canSignIn = employee.hasLogin && !!employee.passwordSet, asks = active && !canSignIn, name = fullName(employee), start = employee.employment?.joiningDate;
   const menu: MenuItem[] = [
@@ -104,7 +104,8 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   const tabs: Array<{ id: string; label: string; count?: number }> = [
     { id: "details", label: "Details" },
     { id: "documents", label: "Documents", count: employee.documentList.length },
-    { id: "pay", label: "Pay and bank" },
+    { id: "pay", label: "Pay" },
+    { id: "leave", label: "Leave" },
     { id: "signing", label: "Signing" },
     { id: "messages", label: "Messages" },
   ];
@@ -112,7 +113,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
     <div>
       <PersonHeader id={employee.id} name={name} testId="employee-header" status={<Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge>} menu={menu}
         line={`${employee.employment?.jobTitle || "No job title yet"} · ${start ? `Started ${date(`${start}T00:00:00`)}` : "No start date yet"}`}
-        main={asks ? <Button onClick={() => setConfirmLink(true)} icon="ri-login-circle-line" data-testid="employee-login-link">{employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"}</Button> : <MessagePersonButton kind="staff" refId={employee.id} name={name} />} />
+        main={asks ? <Button variant={tab === "pay" || tab === "leave" ? "outline" : "primary"} onClick={() => setConfirmLink(true)} icon="ri-login-circle-line" data-testid="employee-login-link">{employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"}</Button> : <MessagePersonButton kind="staff" refId={employee.id} name={name} />} />
       <Saved text={notice} onDone={() => setNotice("")} />
       <ConfirmDialog open={!!removing} title="Remove this document?" message={removing ? `${removing.category} (${removing.filename}) is taken off this employee.` : ""} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         onConfirm={() => { const d = removing; setRemoving(null); if (d) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }} />
@@ -124,7 +125,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       {tab === "details" ? (
         <div className="space-y-4">
           <PersonDetails employee={employee} onSaved={(m) => { setNotice(m); setError(""); void load(); }} />
-          <StaffCoursesCard profileId={employee.id} onSaved={(m) => { setNotice(m); setError(""); }} />
+          <StaffCoursesCard folded profileId={employee.id} onSaved={(m) => { setNotice(m); setError(""); }} />
           <TrainerDevelopmentCard profileId={employee.id} />
         </div>
       ) : null}
@@ -149,12 +150,8 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
         </EmployeeDocumentsUpload></Card>
       ) : null}
 
-      {tab === "pay" ? (
-        <div className="space-y-4">
-          <PayrollCard key={employee.id} profileId={employee.id} />
-          <LeaveBalancesCard profileId={employee.id} />
-        </div>
-      ) : null}
+      {tab === "pay" ? <PayrollCard key={employee.id} profileId={employee.id} person={{ firstName: employee.firstName, lastName: employee.lastName, email: employee.email, phone: employee.phone, hasLogin: employee.hasLogin }} onChanged={() => void load()} /> : null}
+      {tab === "leave" ? <PersonLeave key={employee.id} profileId={employee.id} name={name} active={active} /> : null}
 
       {tab === "signing" ? <SubjectSigningPanel type="employee" id={employee.id} name={fullName(employee)} /> : null}
       {tab === "messages" ? <EmployeeMessages profileId={employee.id} /> : null}

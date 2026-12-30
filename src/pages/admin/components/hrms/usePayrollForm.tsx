@@ -26,7 +26,7 @@ import TaxFields from "./TaxFields";
 import { EMPTY_SUPER, JOB_TYPE, PAYROLL_TAX, PAY_WARNING, changeText, detailText, neededText, partOf, stillMissing, superMissing, taxText, tfnText, taxFormOf, xeroBlocked, xeroMatched, type PayPart } from "./xeroText";
 
 export interface PayPerson { firstName: string; lastName: string; email: string; phone: string; /** They sign in with this email. */ hasLogin: boolean }
-const PART_KEYS: Record<PayPart, string[]> = { personal: ["dateOfBirth"], contact: ["phone", "address"], pay: ["jobTitle", "startDate", "startReason", "startConfirm", "payScheduleId", "payBasis", "rate", "hoursWeek", "usualWorkDays", "award", "inXero", "extras"], bank: ["bank"], tax: ["tax"], super: ["super"] };
+const PART_KEYS: Record<PayPart, string[]> = { personal: ["dateOfBirth"], contact: ["phone", "address"], job: ["jobTitle", "startDate", "startReason", "startConfirm"], pay: ["payScheduleId", "payBasis", "rate", "hoursWeek", "usualWorkDays", "award", "inXero", "extras"], bank: ["bank"], tax: ["tax"], super: ["super"] };
 const STEP_NAMES = ["Personal", "Job and pay", "Bank and super", "Tax and check"], LAST = 3;
 /** The step a detail, or a box that is wrong, is on. */
 const stepOf = (key: string) => (["firstName", "lastName", "email", "phone", "dateOfBirth", "address", "line1", "line2", "suburb", "state", "postcode"].includes(key) ? 0 : ["jobTitle", "startDate", "startReason", "startWarning", "payScheduleId", "payBasis", "rate", "hoursWeek", "usualWorkDays", "award", "pay"].includes(key) || key.startsWith("extra") ? 1 : ["bank", "accountName", "bsb", "accountNumber", "statementText"].includes(key) || key.startsWith("super") ? 2 : LAST);
@@ -63,9 +63,11 @@ function formOf(d: Payroll): Form {
     extras: h.extras.filter((x) => !x.removed).map(({ kind, id, amount, description }) => ({ kind, id, amount, description })) };
 }
 
+/** Boxes that are saved beside the part "job": the rest of the job (HR-PEOPLE-CLEAR). */
+export interface PayBeside { body: ReactNode; save: (jobTitle: string) => Promise<unknown> }
 export interface PayrollFormView { title: string; body: ReactNode; footer: ReactNode; busy: boolean; fresh: string }
 /** The content of the Payroll drawer, so that it can follow another step in the same drawer. */
-export function usePayrollForm({ profileId, added, part, person, onClose, onDone }: { profileId: string | null; /** They were just added or activated: the form may wait. */ added?: boolean; /** Only this part, for the card it belongs to; otherwise the steps. */ part?: PayPart; /** Their name and email, changed with the parts "personal" and "contact". */ person?: PayPerson; onClose: () => void; onDone?: (text: string) => void }): PayrollFormView {
+export function usePayrollForm({ profileId, added, part, person, beside, onClose, onDone }: { profileId: string | null; /** They were just added or activated: the form may wait. */ added?: boolean; /** Only this part, for the card it belongs to; otherwise the steps. */ part?: PayPart; /** Their name and email, changed with the parts "personal" and "contact". */ person?: PayPerson; beside?: PayBeside; onClose: () => void; onDone?: (text: string) => void }): PayrollFormView {
   const top = useRef<HTMLDivElement>(null), [tries, setTries] = useState(0), steps = !part, [at, setAt] = useState(0), [later, setLater] = useState(-1), [opened, setOpened] = useState<string[]>([]), [more, setMore] = useState(false);
   const [who, setWho] = useState({ firstName: person?.firstName ?? "", lastName: person?.lastName ?? "", email: person?.email ?? "" }), [emailError, setEmailError] = useState<unknown>(null), [emailStops, setEmailStops] = useState(false);
   const [d, setD] = useState<Payroll | null>(null), [form, setForm] = useState<Form | null>(null), [x, setX] = useState<XeroStaff | null>(null), [problems, setProblems] = useState<Record<string, string>>({}), [asked, setAsked] = useState(false);
@@ -152,14 +154,15 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
     // what this screen showed as Xero's values: a change there since then stops the update
     const seen = Object.fromEntries(rows.map((c) => [c.field, c.there]));
     try {
+      if (named || beside) { const look = await previewPayroll(profileId, input(true)); if (Object.keys(look.errors).length) { wrong(look.errors); return; } }
       if (named) {
-        const look = await previewPayroll(profileId, input(true)); if (Object.keys(look.errors).length) { wrong(look.errors); return; }
         try { await saveEmployee(profileId, { firstName: who.firstName, lastName: who.lastName, email: who.email, phone: "" }); }
         catch (e) { if (isEmailTakenError(e)) { setEmailError(e); return; } throw e; }
       }
       const r = await savePayroll(profileId, input(!!warning));
       if ("warning" in r) { setWarning(r.warning); if (steps) setAt(1); return; }
       if ("errors" in r) { wrong(r.errors); return; }
+      if (beside) await beside.save(form.jobTitle.trim());
       setWarning(""); setProblems({}); setSaves((n) => n + 1); setDirty(0);
       const next = r.payroll, there = next.xero.person, now = xeroMatched(next.xero), pick = (there?.compare ?? []).filter((c) => c.send && (c.state === "different" || c.state === "missing_there") && !(typing && c.field === "tfn") && mine(c.field, there)).map((c) => c.field).concat(typing ? ["tfn"] : []);
       show(next); setAsked(false);
@@ -233,11 +236,11 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
     {h.address.line1 && form.address.line1 === h.address.line1 && !(form.address.suburb && form.address.state && form.address.postcode) ? <p className="mt-1 text-xs text-foreground-700" data-testid="payroll-address-part">Saved now, not complete: {[h.address.line2, h.address.line1, h.address.suburb, h.address.state, h.address.postcode].filter(Boolean).join(", ")}</p> : null}
     {there("address", now?.address ? () => { setPhoneKey((n) => n + 1); home({ line1: now.address!.line1 ?? "", line2: now.address!.line2 ?? "", suburb: now.address!.suburb ?? "", state: now.address!.state ?? "", postcode: now.address!.postcode ?? "" }); } : undefined)}</div>;
   const inXeroTick = contractor ? null : <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-500" checked={form.inXero} disabled={off} onChange={(e) => patch({ inXero: e.target.checked })} data-testid="payroll-in-xero" /><span><b className="font-semibold">Paid through Xero payroll</b><span className="block text-foreground-600">Off: everything is saved in Skyline and nothing goes to Xero.</span></span></label>;
-  const jobPay = part_("payroll-job", "", <>
-    {grid(<>{known("jobTitle", "Job title", h.jobTitle, text("jobTitle", "Job title", { maxLength: 150 }))}{d.active ? known("startDate", "Start date", day(h.startDate), text("startDate", "Start date", { type: "date" })) : null}
+  const jobBoxes = <>{known("jobTitle", "Job title", h.jobTitle, text("jobTitle", "Job title", { maxLength: 150 }))}{d.active ? known("startDate", "Start date", day(h.startDate), text("startDate", "Start date", { type: "date" })) : null}
       {moved ? <div className="sm:col-span-2"><ReasonBox rows={2} value={form.startReason} onChange={(startReason) => patch({ startReason })} label="Why the start date changes" testId="payroll-startReason" />{bad("startReason")}</div> : null}
-      {warning ? <div className="sm:col-span-2"><Message strong title={warning} testId="payroll-warning">Check the date, or press Save anyway.</Message></div> : null}
-      {known("payScheduleId", "Pay schedule", schedule ? `${schedule.name} (${schedule.frequency})` : "", <><Field label="Pay schedule" required={need} hint={d.schedules.length ? undefined : "No pay schedules yet: add one under HR › Settings."}><Select value={form.payScheduleId} disabled={off} onChange={(e) => patch({ payScheduleId: e.target.value })} data-testid="payroll-payScheduleId"><option value="">{h.payScheduleId ? "Choose…" : "Not on a schedule"}</option>{d.schedules.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.frequency})</option>)}</Select></Field>{bad("payScheduleId")}</>)}
+      {warning ? <div className="sm:col-span-2"><Message strong title={warning} testId="payroll-warning">Check the date, or press Save anyway.</Message></div> : null}</>;
+  const jobPay = part_("payroll-job", "", <>
+    {grid(<>{steps ? jobBoxes : null}{known("payScheduleId", "Pay schedule", schedule ? `${schedule.name} (${schedule.frequency})` : "", <><Field label="Pay schedule" required={need} hint={d.schedules.length ? undefined : "No pay schedules yet: add one under HR › Settings."}><Select value={form.payScheduleId} disabled={off} onChange={(e) => patch({ payScheduleId: e.target.value })} data-testid="payroll-payScheduleId"><option value="">{h.payScheduleId ? "Choose…" : "Not on a schedule"}</option>{d.schedules.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.frequency})</option>)}</Select></Field>{bad("payScheduleId")}</>)}
       {known("hoursWeek", "Weekly hours", h.weeklyHours ? `${h.weeklyHours} hours` : "", text("hoursWeek", "Weekly hours", { inputMode: "decimal" }, `At most ${hrNumber("hrms.staff_weekly_hours_cap", 80)}.`))}
       {known("rate", "Pay", h.pay.amount && h.pay.kind ? (h.pay.kind === "salary" ? `Salary ${money(h.pay.amount)} a year` : `Hourly ${money(h.pay.amount)}`) : "", grid(<>
         <div><Field label="Hourly or salary" required={need}><Select value={form.payBasis} disabled={off} onChange={(e) => patch({ payBasis: e.target.value as Form["payBasis"], rate: "" })} data-testid="payroll-payBasis"><option value="">Choose…</option><option value="hourly">Hourly</option><option value="salary">Salary (annual)</option></Select></Field>{bad("payBasis")}</div>
@@ -285,7 +288,7 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
     {part === "personal" ? grid(<>{nameBox("firstName", "First name")}{nameBox("lastName", "Last name")}{birth}</>) : null}
     {part === "contact" ? grid(<><div>{person?.hasLogin ? <Field label="Email" hint="They sign in with this email, so it stays."><TextInput value={who.email} disabled readOnly data-testid="payroll-email" /></Field>
       : <><Field label="Email" required><EmailField value={who.email} onChange={(email) => { setWho((w) => ({ ...w, email })); setEmailError(null); clear("email"); }} kind="hr_staff" context="admin" recordId={profileId} savedEmail={person?.email ?? null} serverError={emailError} onStatusChange={(_status, blocking) => setEmailStops(blocking)} aria-invalid={!!problems.email} disabled={off} maxLength={254} autoComplete="off" inputMode="email" data-testid="payroll-email" /></Field>{bad("email")}{there("email")}</>}</div>{phone}{address}</>, true) : null}
-    {part === "pay" ? jobPay : part === "bank" ? bankPart : part === "tax" ? taxPart : part === "super" ? superPart : null}
+    {part === "job" ? part_("payroll-job", "", <>{grid(jobBoxes)}{beside?.body}</>) : part === "pay" ? jobPay : part === "bank" ? bankPart : part === "tax" ? taxPart : part === "super" ? superPart : null}
     {steps ? <>{step(0, part_("payroll-contact", "", grid(<>{phone}{birth}{address}</>, true)))}{step(1, jobPay)}{step(2, <>{bankPart}{superPart}</>)}{step(LAST, <>{taxPart}{summary}{planPart}</>)}</> : planPart}
     {Object.values(problems).some(Boolean) && asked ? <p role="alert" className={ALERT} data-testid="payroll-check">Nothing was saved. Check the {steps ? "boxes" : "box"} marked above.</p> : null}
   </div>;

@@ -5,9 +5,10 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import FoldCard from "@/components/hr/FoldCard";
 import Drawer from "@/components/hr/HrDrawer";
 import DatePicker from "@/components/ui/DatePicker";
-import { Button, Card } from "@/pages/admin/components/ui";
+import { Button } from "@/pages/admin/components/ui";
 import { useDataChanged } from "@/lib/liveData";
 import { melDay } from "@/lib/annualReports";
 import { ruleNumber } from "@/lib/businessRules";
@@ -20,14 +21,14 @@ const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU",
 
 export default function TrainerDevelopmentCard({ profileId }: { profileId: string }) {
   const today = melDay(new Date().toISOString());
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Row[]>([]), [read, setRead] = useState(false);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const months = ruleNumber("hrms.trainer_currency_months", 12);
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.from("trainer_development").select("id,kind,activity_on,hours,title,details").eq("profile_id", profileId).order("activity_on", { ascending: false }).limit(500);
     if (e) { setError(e.message); return; }
-    setRows((data ?? []) as Row[]); setError("");
+    setRows((data ?? []) as Row[]); setRead(true); setError("");
   }, [profileId]);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load);
@@ -35,9 +36,10 @@ export default function TrainerDevelopmentCard({ profileId }: { profileId: strin
   const cutoff = since.toISOString().slice(0, 10);
   const recent = (k: Row["kind"]) => rows.some((r) => r.kind === k && r.activity_on >= cutoff);
 
-  return <Card className="p-4"><div data-testid="trainer-development">
+  const now = (k: Row["kind"]) => (recent(k) ? "up to date" : `none in ${months} months`), summary = error ? "Could not be read" : !read ? "Loading…" : `Training skills: ${now("vet_pd")}. Industry: ${now("industry_currency")}`;
+  return <FoldCard title="Development" summary={summary} testId="trainer-development-card"><div data-testid="trainer-development">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-base font-semibold text-foreground-950">Professional development and industry currency</h2>
+      <h3 className="text-sm font-semibold text-foreground-950">Professional development and industry currency</h3>
       <Button size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="trainer-development-add">Add activity</Button>
     </div>
     <p className="mb-3 text-sm text-foreground-500">Trainers keep their training-and-assessment skills and their industry knowledge current (Outcome Standards 2025, Standards 3.2 and 3.3). SLIT asks for both within {months} months.</p>
@@ -51,7 +53,7 @@ export default function TrainerDevelopmentCard({ profileId }: { profileId: strin
       {r.details ? <p className="text-xs text-foreground-600">{r.details}</p> : null}
     </li>)}</ul> : <p className="text-sm text-foreground-500">No activities recorded yet.</p>}
     {adding ? <AddActivity profileId={profileId} today={today} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void load(); }} /> : null}
-  </div></Card>;
+  </div></FoldCard>;
 }
 
 function AddActivity({ profileId, today, onClose, onSaved }: { profileId: string; today: string; onClose: () => void; onSaved: () => void }) {

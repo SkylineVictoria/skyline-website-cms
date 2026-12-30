@@ -1,4 +1,4 @@
-import type { PayrollInput, TaxForm, XeroCompare, XeroHoursLeave, XeroHoursState, XeroLinkState, XeroPerson, XeroPersonStatus, XeroStaff, XeroTaxHere } from "@/lib/hrmsApi";
+import type { PayReady, PayrollInput, TaxForm, XeroCompare, XeroHoursLeave, XeroHoursState, XeroLinkState, XeroPerson, XeroPersonStatus, XeroStaff, XeroTaxHere } from "@/lib/hrmsApi";
 import { fmtDate, fmtDateTime } from "@/lib/hrTime";
 
 // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): the words for each state on Payroll; the database decides the state; no configurable value.
@@ -104,6 +104,16 @@ export function likelyLeave(name: string, theirs: { id: string; name: string; is
 }
 
 /** One card of an employee: its Edit opens only these boxes, and its Save changes only them. */
-export type PayPart = "personal" | "contact" | "pay" | "bank" | "tax" | "super";
-/** The part a detail in Xero belongs to; everything about the job goes with the pay. */
-export const partOf = (field: string): PayPart => (["firstName", "middleNames", "lastName", "dateOfBirth"].includes(field) ? "personal" : ["email", "phone", "address"].includes(field) ? "contact" : field === "bank" ? "bank" : field === "tax" || field === "tfn" ? "tax" : field === "super" ? "super" : "pay");
+export type PayPart = "personal" | "contact" | "job" | "pay" | "bank" | "tax" | "super";
+/** The part a detail in Xero belongs to; the job title and the start date are on Details (HR-PEOPLE-CLEAR). */
+export const partOf = (field: string): PayPart => (["firstName", "middleNames", "lastName", "dateOfBirth"].includes(field) ? "personal" : ["email", "phone", "address"].includes(field) ? "contact" : ["jobTitle", "startDate"].includes(field) ? "job" : field === "bank" ? "bank" : field === "tax" || field === "tfn" ? "tax" : field === "super" ? "super" : "pay");
+
+const BANK = ["accountName", "bsb", "accountNumber"], TAX = ["taxResidency", "taxThreshold", "studyLoan", "jobType"];
+export interface Thing { key: string; label: string; /** Where it is typed; "" = on the whole form. */ part: PayPart | ""; /** Saved in Skyline, not in Xero yet. */ here?: boolean }
+/** What is left, one line per thing: the three bank boxes are one bank account, the tax questions one set of tax details. That they are not in Xero is a line of its own only when nothing else is left. */
+export function thingsLeft(ready: PayReady): Thing[] {
+  const of = (m: { field: string; label: string }): Thing => (BANK.includes(m.field) || m.field === "bank" ? { key: "bank", label: m.field === "bank" || m.label.startsWith("Shorter") ? m.label : "Bank account", part: "bank" } : TAX.includes(m.field) || m.field === "tax" ? { key: "tax", label: m.field === "tax" ? m.label : "Tax details", part: "tax" }
+    : ["payBasis", "rate", "pay"].includes(m.field) ? { key: "rate", label: m.field === "pay" && m.label !== "Pay" ? m.label : "Pay rate", part: "pay" } : { key: m.field, label: m.label, part: ["match", "read", "calendar", "ordinaryRate", "changes"].includes(m.field) ? "" : partOf(m.field) });
+  const all = [...new Map([...ready.missing.map(of), ...ready.warnings.map(of)].map((t) => [t.key, { ...t, here: !!t.part && /not in Xero yet/i.test(t.label) }])).values()], rest = all.filter((t) => t.key !== "match" || t.label !== "Not in Xero yet");
+  return rest.length ? rest : all;
+}

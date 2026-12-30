@@ -151,13 +151,16 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await page.goto("/admin/staff/employees");
   await page.getByRole("tab", { name: "Onboarding" }).click();
   await page.getByLabel("Search employees").fill(p.email);
-  await expect(page.getByTestId("onboarding-table")).toContainText(p.email);
-  await page.getByTestId(`onboarding-row-${p.id}`).getByRole("link").click();
+  await expect(page.getByTestId("employees-table")).toContainText(p.email);
+  await page.getByTestId(`employee-row-${p.id}`).getByRole("link").click();
   await expectStatus(page, "Documents submitted");
 
   // An uploaded PDF instead of a template: a protected one is refused before anything is sent.
+  // the preview of the only template opens by itself and takes the picker away: it is held back until the upload is chosen
+  let picked = () => undefined as void; const chosen = new Promise<void>((done) => { picked = done; });
+  await page.route("**/functions/v1/staff-admin*", async (route) => { if ((route.request().postData() ?? "").includes('"offer_preview"')) { await chosen; await route.abort(); } else await route.fallback(); });
   await staffAction(page, "send_offer");
-  await choose(page.getByTestId("offer-letter-template"), "__upload");
+  await choose(page.getByTestId("offer-letter-template"), "__upload"); picked();
   await page.getByTestId("offer-upload-file").setInputFiles({ name: "locked.pdf", mimeType: "application/pdf", buffer: await protectedPdf() });
   await page.getByTestId("offer-send-confirm").click(); // OFFER-PREVIEW-INLINE (2026-12-09): an uploaded letter is sent from the same screen, no Next
   await expect(page.getByTestId("offer-send-error")).toContainText("password-protected or encrypted");
@@ -183,7 +186,7 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await staffAction(page, "revoke_link");
   await expect(page.getByTestId("staff-action-status")).toContainText("does not change");
   await page.getByTestId("staff-decision-confirm").click();
-  expect(await staffActions(page)).not.toContain("Revoke link");
+  await expect(page.getByTestId("staff-decision-confirm")).toHaveCount(0); await expect.poll(() => staffActions(page)).not.toContain("Revoke link");
   await expectStatus(page, "Invited");
 });
 
@@ -252,7 +255,7 @@ test("Add employee: Send an offer emails nobody until the offer or the document 
   expect(refused.error?.code ?? "").toBe("23505");
   expect(sql(`select count(*) from hr.staff_profiles where email = '${second.email}'`)).toBe("0");
 
-  // Withdraw the first one: it leaves Onboarding and is found under Rejected / Withdrawn, from where it can be opened again.
+  // Withdraw the first one: it leaves Onboarding and is found under All, as Rejected / Withdrawn, from where it can be opened again.
   await page.goto(`/admin/staff/employees/${profileId}`);
   await employeeAction(page, "reject", async () => {
     await page.getByTestId("staff-decision-note").fill("Withdrew before starting");
@@ -262,11 +265,11 @@ test("Add employee: Send an offer emails nobody until the offer or the document 
   await page.goto("/admin/staff/employees");
   await page.getByRole("tab", { name: "Onboarding" }).click();
   await page.getByLabel("Search employees").fill(who.email);
-  await expect(page.getByTestId(`onboarding-row-${profileId}`)).toHaveCount(0);
-  await page.getByRole("tab", { name: "Rejected / Withdrawn" }).click();
-  await expect(page.getByTestId("closed-table")).toContainText(who.email);
+  await expect(page.getByTestId(`employee-row-${profileId}`)).toHaveCount(0);
+  await page.getByRole("tab", { name: /^All/ }).click();
+  await expect(page.getByTestId(`employee-row-${profileId}`)).toContainText(who.email); await expect(page.getByTestId(`employee-row-${profileId}`)).toContainText("Rejected / Withdrawn");
   await shot(page, "employees-rejected-withdrawn-tab");
-  await page.getByTestId(`onboarding-row-${profileId}`).getByRole("link").click();
+  await page.getByTestId(`employee-row-${profileId}`).getByRole("link").click();
   await expectStatus(page, "Rejected");
   await expect(page.getByTestId("staff-stage-hint")).toContainText("withdrawn or rejected");
   await expect(page.getByTestId("staff-action-reopen")).toBeVisible();
@@ -305,7 +308,7 @@ test("Employees > Onboarding: every person shows the stepper and the buttons of 
     await page.goto("/admin/staff/employees");
     await page.getByRole("tab", { name: "Onboarding" }).click();
     await page.getByLabel("Search employees").fill(email);
-    await page.getByTestId(`onboarding-row-${id}`).getByRole("link").click();
+    await page.getByTestId(`employee-row-${id}`).getByRole("link").click();
     await expect(page.getByTestId("onboarding-stepper")).toBeVisible();
     await expect(page.locator("[data-testid^='onboarding-step-']")).toHaveCount(9);
   };

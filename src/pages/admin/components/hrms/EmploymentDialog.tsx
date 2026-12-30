@@ -7,7 +7,9 @@ import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
 import { adminListStaff, adminSaveEmployment, type StaffDetail, type StaffEmployment, type StaffEmploymentForm, type StaffListRow } from "@/lib/staffApi";
 import { listLocations, type HrLocation } from "@/lib/hrmsApi";
+import type { EmployeeDetail } from "@/lib/employeesApi";
 import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
+import { usePayrollForm } from "./usePayrollForm";
 
 
 /**
@@ -15,7 +17,7 @@ import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
  * Full time, Part time or Contract). The manager is an active employee (searched by name); the joining date is set with the pay
  * details, and for active people on the Payroll form with a reason (PAYROLL-ONE-PLACE). Used on the onboarding page and on Staff > Employees for active people.
  */
-interface Props { profileId: string; /** They work here already: the start date and pay are on the Payroll form. */ active?: boolean; employment: StaffEmployment | null; onClose: () => void; onSaved: (detail: StaffDetail) => void }
+interface Props { profileId: string; /** They work here already: the start date is on their employee page and their pay under Pay. */ active?: boolean; employment: StaffEmployment | null; onClose: () => void; onSaved: (detail: StaffDetail) => void }
 export default function EmploymentDialog(props: Props) {
   const v = useEmployment(props);
   return <Modal closable={!v.busy} open title="Employment details" onClose={() => { if (!v.busy) props.onClose(); }} footer={v.footer}>{v.body}</Modal>;
@@ -25,7 +27,8 @@ export function EmploymentPart(props: Props) {
   const v = useEmployment(props, true);
   return <div>{v.body}<div className="mt-4 flex flex-wrap justify-end gap-2">{v.footer}</div></div>;
 }
-function useEmployment({ profileId, employment, active = false, onClose, onSaved }: Props, small = false) {
+/** `rest`: without the job title, for the Job section of an employee, where the title and the start date are saved with them (HR-PEOPLE-CLEAR). */
+function useEmployment({ profileId, employment, active = false, onClose, onSaved }: Props, small = false, rest = false) {
   const [form, setForm] = useState<StaffEmploymentForm>({
     department: employment?.department ?? "", jobTitle: employment?.jobTitle ?? "",
     employmentType: employment?.employmentType === "casual" ? "" : (employment?.employmentType ?? ""), managerId: employment?.managerId ?? "", locationId: employment?.locationId ?? "",
@@ -65,7 +68,7 @@ function useEmployment({ profileId, employment, active = false, onClose, onSaved
   const body = (
       <div className="space-y-3" data-testid="staff-employment-dialog">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Job title"><TextInput maxLength={150} value={form.jobTitle} onChange={(e) => patch({ jobTitle: e.target.value })} data-testid="staff-employment-title" /></Field>
+          {rest ? null : <Field label="Job title"><TextInput maxLength={150} value={form.jobTitle} onChange={(e) => patch({ jobTitle: e.target.value })} data-testid="staff-employment-title" /></Field>}
           <Field label="Department"><TextInput maxLength={120} value={form.department} onChange={(e) => patch({ department: e.target.value })} data-testid="staff-employment-department" /></Field>
           <Field label="Job type"><Select value={form.employmentType} onChange={(e) => patch({ employmentType: e.target.value as StaffEmploymentForm["employmentType"] })} data-testid="staff-employment-type">
             <option value="">Not set</option>{typeOptions(STAFF_EMPLOYMENT_TYPES, form.employmentType).map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as keyof typeof EMPLOYMENT_TYPE_LABEL] ?? t}</option>)}
@@ -83,11 +86,18 @@ function useEmployment({ profileId, employment, active = false, onClose, onSaved
             {managers.map((m) => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
           </Select></Field>
         </div>
-        <p className="text-xs text-foreground-600">
-          Locations are managed under <Link to={STAFF_LOCATIONS_PATH} className="font-semibold text-foreground-950 hover:underline">HR › Locations</Link>. {active ? "The start date, pay schedule and pay are on the Payroll form, under Pay and bank." : <>The pay type (fortnightly or monthly) is the pay schedule chosen in the pay details. The start date comes from the pay details and is confirmed at activation{employment?.joiningDate ? ` (${fmtDate(employment.joiningDate)})` : ""}.</>}
-        </p>
+        {rest ? null : <p className="text-xs text-foreground-600">
+          Locations are managed under <Link to={STAFF_LOCATIONS_PATH} className="font-semibold text-foreground-950 hover:underline">HR › Locations</Link>. {active ? "The start date is on their employee page, under Details, and their pay is under Pay." : <>The pay type (fortnightly or monthly) is the pay schedule chosen in the pay details. The start date comes from the pay details and is confirmed at activation{employment?.joiningDate ? ` (${fmtDate(employment.joiningDate)})` : ""}.</>}
+        </p>}
         {error ? <p role="alert" className={ALERT} data-testid="staff-employment-error">{error}</p> : null}
       </div>
   );
-  return { body, footer, busy };
+  return { body, footer, busy, saveWith: (jobTitle: string) => adminSaveEmployment(profileId, { ...form, jobTitle }) };
+}
+
+/** The whole job in one form with one Save: the title and the start date (with its reason, and sent to Xero when they are paid there) and the rest of the job. */
+export function JobPart({ employee, onClose, onDone }: { employee: EmployeeDetail; onClose: () => void; onDone: (text: string) => void }) {
+  const rest = useEmployment({ profileId: employee.id, active: employee.status === "active", employment: (employee.employment ?? null) as StaffEmployment | null, onClose, onSaved: () => undefined }, true, true);
+  const v = usePayrollForm({ profileId: employee.id, part: "job", beside: { body: rest.body, save: rest.saveWith }, onClose, onDone });
+  return <div data-testid="employee-job-form">{v.body}<div className="mt-4 flex flex-wrap justify-end gap-2">{v.footer}</div></div>;
 }

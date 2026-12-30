@@ -96,4 +96,4 @@ export function elapsedLabel(since: string | null | undefined, now: number = Dat
 }
 export const weekdayNames = (days: number[] | null | undefined): string => (days ?? []).map((d) => WEEKDAY_SHORT[d] ?? String(d)).join(", ");
 export const PERIOD_STATUS_LABEL: Record<string, string> = { open: "Open", locked: "Locked", exported: "Exported" };
-export const LEAVE_STATUS_LABEL: Record<string, string> = { pending: "Pending", approved: "Approved", rejected: "Rejected", cancelled: "Cancelled" };
+export const LEAVE_STATUS_LABEL: Record<string, string> = { pending: "Pending", approved: "Approved", rejected: "Declined", cancelled: "Cancelled" };

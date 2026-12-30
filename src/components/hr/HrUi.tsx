@@ -41,8 +41,8 @@ export function Fold({ label, children, testId, className = "" }: { label: React
     <i className="ri-arrow-right-s-line text-base leading-none transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />{label}</summary><div className="mt-1.5 pl-5">{children}</div></details>;
 }
 /** "8 details left"; the details open as a small checklist. */
-export function DetailsLeft({ items, testId }: { items: string[]; testId?: string }) {
-  return items.length ? <Fold testId={testId} label={`${items.length} ${items.length === 1 ? "detail" : "details"} left`}><ul className="grid grid-cols-1 gap-x-4 gap-y-1 text-foreground-800 sm:grid-cols-2">{items.map((t) => <li key={t} className="flex min-w-0 items-start gap-2"><i className="ri-checkbox-blank-circle-line mt-0.5 text-xs text-foreground-500" aria-hidden="true" /><span className="min-w-0 break-words">{t}</span></li>)}</ul></Fold> : null;
+export function DetailsLeft({ items, word = "detail", testId }: { items: string[]; word?: "detail" | "thing"; testId?: string }) {
+  return items.length ? <Fold testId={testId} label={`${items.length} ${word}${items.length === 1 ? "" : "s"} left`}><ul className="grid grid-cols-1 gap-x-4 gap-y-1 text-foreground-800 sm:grid-cols-2">{items.map((t) => <li key={t} className="flex min-w-0 items-start gap-2"><i className="ri-checkbox-blank-circle-line mt-0.5 text-xs text-foreground-500" aria-hidden="true" /><span className="min-w-0 break-words">{t}</span></li>)}</ul></Fold> : null;
 }
 /** A file field: its button looks like the other secondary buttons. */
 export const FILE = "block w-full cursor-pointer text-sm text-foreground-700 file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-solid file:border-background-300 file:bg-background-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground-800 hover:file:bg-background-100";

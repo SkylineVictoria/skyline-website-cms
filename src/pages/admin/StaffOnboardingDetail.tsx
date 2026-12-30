@@ -35,7 +35,7 @@ import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs"
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import { usePayrollForm } from "@/pages/admin/components/hrms/usePayrollForm";
 import PayrollCard, { PayrollNote } from "@/pages/admin/components/hrms/PayrollCard";
-import LeaveBalancesCard from "@/pages/admin/components/hrms/LeaveBalancesCard";
+import PersonLeave from "@/pages/admin/components/hrms/PersonLeave";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, useHeldQualifications, heldStatusText, type HeldCode } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
@@ -626,7 +626,7 @@ function StaffOnboardingDetailScreen() {
           {profile.tax_residency || profile.super_choice ? null : <p className="text-sm text-foreground-600">Not answered yet. The person answers the tax questions on their onboarding link, which never asks for the tax file number. Payroll takes their super.</p>}
         </InfoCard></div>}
       </div>
-      {statusPick ? <><PayrollCard profileId={profile.id} onChanged={() => void load()} /><LeaveBalancesCard profileId={profile.id} /></> : null}
+      {statusPick ? <><PayrollCard profileId={profile.id} person={{ firstName: profile.first_name, lastName: profile.last_name, email: profile.email, phone: profile.phone_e164 ?? "", hasLogin: detail.hasAccount }} onChanged={() => void load()} /><PersonLeave profileId={profile.id} name={name} active={profile.status === "active"} /></> : null}
       </div>) : null}
 
       {/* // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value. */}

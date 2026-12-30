@@ -15,10 +15,9 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const NEEDS_COURSES = /Pick the courses this trainer teaches/;
 
-export default function StaffStatusPick({ id, name, status, isTrainer, onDone, onError, size = "sm" }: {
-  id: string; name?: string; status: string; /** Known to be a Trainer: courses are checked before activating. */ isTrainer?: boolean;
-  onDone: (message: string) => void; onError: (message: string) => void; size?: "sm" | "md";
-}) {
+interface Props { id: string; name?: string; status: string; /** Known to be a Trainer: courses are checked before activating. */ isTrainer?: boolean; onDone: (message: string) => void; onError: (message: string) => void }
+/** The change itself, and the drawers it needs. */
+function useStatusChange({ id, name, status, isTrainer, onDone, onError }: Props, onStop?: () => void) {
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<{ ids: string[]; suggested: string[] } | null>(null);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -56,19 +55,33 @@ export default function StaffStatusPick({ id, name, status, isTrainer, onDone, o
     finally { setBusy(false); }
   };
 
-  const text = size === "md" ? "text-sm" : "text-xs";
-  return <>
-    <SearchableSelect aria-label="Status" value={status} disabled={busy} onChange={(e) => void change(e.target.value)} data-testid={`staff-status-${id}`}
-      className={`cursor-pointer rounded-full border px-2.5 py-1 font-semibold ${text} ${status === "active" ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
-      <option value="active">Active</option><option value="inactive">Inactive</option>
-    </SearchableSelect>
-    {leaving ? <DeactivateStaff id={id} name={name} isTrainer={isTrainer} onClose={() => setLeaving(false)} onDone={(m) => { setLeaving(false); onDone(m); }} /> : null}
-    {pick ? <Modal open title={`Courses ${name ? `${name} teaches` : "this trainer teaches"}`} width="max-w-lg" closable={!busy} onClose={() => { if (!busy) setPick(null); }}
-      footer={<><Button variant="outline" disabled={busy} onClick={() => setPick(null)}>Cancel (stay inactive)</Button>
+  const stop = (close: () => void) => () => { close(); onStop?.(); };
+  const drawers = <>
+    {leaving ? <DeactivateStaff id={id} name={name} isTrainer={isTrainer} onClose={stop(() => setLeaving(false))} onDone={(m) => { setLeaving(false); onDone(m); }} /> : null}
+    {pick ? <Modal open title={`Courses ${name ? `${name} teaches` : "this trainer teaches"}`} width="max-w-lg" closable={!busy} onClose={() => { if (!busy) stop(() => setPick(null))(); }}
+      footer={<><Button variant="outline" disabled={busy} onClick={stop(() => setPick(null))}>Cancel (stay inactive)</Button>
         <Button disabled={busy || !pick.ids.length} onClick={() => void saveAndActivate()} data-testid="staff-status-courses-save">{busy ? "Saving…" : "Save courses and activate"}</Button></>}>
       <p className="mb-2 text-sm text-foreground-700">A trainer is activated only with the courses they teach. Tick at least one: they can then be put on those courses' classes and batches (CoE, VoE, catch-up), and on no other course.</p>
       {pickError ? <p role="alert" className="mb-2 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{pickError}</p> : null}
       <CoursesMultiSelect courses={courses} value={pick.ids} onChange={(ids) => setPick({ ...pick, ids })} suggested={pick.suggested} disabled={busy} emptyNote="None ticked: pick at least one" />
     </Modal> : null}
   </>;
+  return { change, busy, drawers, asking: leaving || !!pick };
+}
+
+export default function StaffStatusPick({ size = "sm", ...props }: Props & { size?: "sm" | "md" }) {
+  const { change, busy, drawers } = useStatusChange(props), { id, status } = props;
+  return <>
+    <SearchableSelect aria-label="Status" value={status} disabled={busy} onChange={(e) => void change(e.target.value)} data-testid={`staff-status-${id}`}
+      className={`cursor-pointer rounded-full border px-2.5 py-1 font-semibold ${size === "md" ? "text-sm" : "text-xs"} ${status === "active" ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
+      <option value="active">Active</option><option value="inactive">Inactive</option>
+    </SearchableSelect>{drawers}</>;
+}
+
+/** The same change from a menu (HR-PEOPLE-CLEAR): making somebody inactive asks what happens to their work, making them active asks once. */
+export function StaffStatusChange({ onClose, ...props }: Props & { onClose: () => void }) {
+  const { change, busy, drawers, asking } = useStatusChange({ ...props, onError: (m) => { onClose(); props.onError(m); } }, onClose), who = props.name ?? "this person";
+  if (props.status === "active") return <DeactivateStaff id={props.id} name={props.name} isTrainer={props.isTrainer} onClose={onClose} onDone={props.onDone} />;
+  return <>{drawers}{asking ? null : <Modal open title={`Make ${who} active?`} width="max-w-md" closable={!busy} onClose={onClose} footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void change("active")} data-testid="staff-status-confirm">{busy ? "Saving…" : "Make active"}</Button></>}>
+    <p className="text-sm text-foreground-700">They can be put on classes, punch in and be paid again. Their record and documents are as they were.</p></Modal>}</>;
 }

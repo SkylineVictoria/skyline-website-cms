@@ -111,6 +111,7 @@ import TipPage from "@/pages/enquire/TipPage";
 import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
+import PlatformPage from "@/pages/platform/PlatformPage";
 import PrivacyPolicyPage from "@/pages/privacy/page";
 import QiSurveyPage from "@/pages/survey/QiSurveyPage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
@@ -224,6 +225,7 @@ const routes: RouteObject[] = [
   { path: "/check-tip/:token", element: <TipPage /> }, // SOCIAL: a trainer checks one car tip
   { path: "/stop/:code", element: <StopPage /> }, // SOCIAL: the stop link in every message to a lead
   { path: "/pay/:token", element: <PayLinkPage /> },
+  { path: "/platform", element: <PlatformPage /> }, // MULTI-TENANT: platform administrators only
   // QI-SURVEYS: a learner / employer Quality Indicator survey opened from its link (no account).
   { path: "/survey/:token", element: <QiSurveyPage /> },
   // APPLICATION-STUDENT-SIGNS: a parent / guardian signs a minor's application from the emailed link (no account; one-time code).

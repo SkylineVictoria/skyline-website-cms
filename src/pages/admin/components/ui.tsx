@@ -281,11 +281,14 @@ export function Toggle({
   checked,
   onChange,
   label,
+  labelHidden = false,
   disabled = false,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label?: string;
+  /** The words already stand beside the switch: they are only read out. */
+  labelHidden?: boolean;
   disabled?: boolean;
 }) {
   return (
@@ -305,7 +308,7 @@ export function Toggle({
           style={{ transform: checked ? "translateX(18px)" : "translateX(2px)" }}
         />
       </span>
-      {label ? <span className="text-sm text-foreground-700">{label}</span> : null}
+      {label ? <span className={labelHidden ? "sr-only" : "text-sm text-foreground-700"}>{label}</span> : null}
     </button>
   );
 }

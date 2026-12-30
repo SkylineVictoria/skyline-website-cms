@@ -4,7 +4,6 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { rto } from "@/lib/rto";
 import { useToast } from "@/pages/admin/components/toastContext";
 import ConfigurationPanel from "@/pages/admin/components/ConfigurationPanel";
-import PlatformPanel from "@/pages/admin/components/PlatformPanel";
 import DeliveriesPanel from "@/pages/admin/components/DeliveriesPanel";
 import { AdminError, AdminLoading, Badge, Button, Card, EmptyState, Field, Modal, PageHeader, SectionTabs, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
 
@@ -86,12 +85,12 @@ export default function InstitutionPage() {
     { id: "config", label: "Configuration", icon: "ri-settings-4-line" },
     { id: "deliveries", label: "Email deliveries", icon: "ri-mail-send-line" },
     { id: "activity", label: "Activity", icon: "ri-history-line" },
-    ...(data.isPlatformAdmin ? [{ id: "platform", label: "Platform", icon: "ri-building-4-line" }] : []),
   ];
 
   return (
     <div>
-      <PageHeader title="Institution" description="Manage this institution's details, members and domains." breadcrumb="Administration" />
+      <PageHeader title="Institution" description="Manage this institution's details, members and domains." breadcrumb="Administration"
+        actions={data.isPlatformAdmin ? <a href="/platform" className="inline-flex items-center gap-2 rounded-md border border-background-300 bg-background-50 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-building-4-line" aria-hidden="true" />All organisations</a> : undefined} />
       <SectionTabs tabs={tabs} active={tab} onChange={setTab} />
 
       {tab === "details" && (
@@ -229,8 +228,6 @@ export default function InstitutionPage() {
           )}
         </Card>
       )}
-
-      {tab === "platform" && data.isPlatformAdmin && <PlatformPanel />}
 
       {tab === "deliveries" && tenantId && <DeliveriesPanel tenantId={tenantId} />}
 

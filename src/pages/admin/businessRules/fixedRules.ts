@@ -1404,4 +1404,8 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Every date follows the organisation's own time zone", why: "Today, deadlines and printed times are worked out in the time zone saved in the organisation's settings. The first organisation stays on Melbourne time.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "A part that is switched off for an organisation is closed on every screen", why: "Its menu entries go away and its pages say that the part is switched off. Nothing is deleted, and it all comes back when the part is switched on again.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Only a platform administrator sets up, suspends or changes organisations", why: "It happens in the platform area, which every other sign-in is refused. Each action is written to the audit log of the organisation. An administrator of one organisation can never open it.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "The first organisation cannot be suspended", why: "Suspending closes the website and every sign-in at once, so the platform area refuses it for the organisation Skyline started with.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

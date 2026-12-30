@@ -120,6 +120,12 @@ export default function LoginPage() {
         return;
       }
     }
+    // MULTI-TENANT: a platform administrator may have no other access here; the platform area checks them again
+    const wantsPlatform = /^\/platform(?:[/?#]|$)/.test(next ?? "");
+    if (wantsPlatform || (!access.cms && access.portal === "no_access")) {
+      const { data: platform } = await supabase.rpc("platform_me");
+      if ((platform as { admin?: boolean } | null)?.admin) { markSessionSeen(true); navigate(wantsPlatform ? next ?? "/platform" : "/platform", { replace: true }); return; }
+    }
     const decision = decideLogin(access, next, readLastDestination(userId));
     if (decision.kind === "blocked" && access.portal === "no_access" && !access.cms) {
       const { data } = await supabase.auth.getUser();

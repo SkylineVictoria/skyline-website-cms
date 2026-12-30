@@ -407,8 +407,25 @@ test.fixme("the student document wizard: upload, reading, emergency contact and 
 });
 
 test("the enrolment wizard's intake follows the course: only open intakes from the database, cleared on a course change, a tampered pair refused (INT-01)", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const student = person("intake-student");
+  // Four published courses (lab fixtures, without their AVETMISS import), set to this run's intakes before the form opens, since it only
+  // offers courses with an open intake: A (one that has started, the next one, a later one, one switched off, and a VoE one), B (its own
+  // next intake), C (only a switched-off intake) and D (no intake at all).
+  const [courseA, courseB, courseC, courseD] = ["e2e-int01-a", "e2e-int01-b", "e2e-int01-c", "e2e-int01-d"];
+  const [labelA, labelB, labelC, labelD] = ["E2IA - E2IA intake course", "E2IB - E2IB intake course", "E2IC - E2IC closed course", "E2ID - E2ID no intakes"];
+  const courseRows = [[courseA, labelA], [courseB, labelB], [courseC, labelC], [courseD, labelD]]
+    .map(([id, label]) => `('${id}', '${id}', '${label.split(" - ")[0]}', '${label.split(" - ")[1]}', 'Published')`).join(", ");
+  sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status) values ${courseRows} on conflict (id) do update set name = excluded.name, status = 'Published';
+    set session_replication_role = origin;
+    update public.course_intakes set is_active = false where course_id in ('${courseA}', '${courseB}', '${courseC}');
+    insert into public.course_intakes(course_id, start_date, label, study_load, is_active)
+      select v.c, current_date + v.d, v.l, v.s, false from (values ('${courseA}', -5, 'INT started', 'coe'), ('${courseA}', 12, 'INT next', 'coe'), ('${courseA}', 20, 'INT off', 'coe'), ('${courseA}', 45, 'INT later', 'coe'),
+        ('${courseA}', 13, 'INT voe', 'voe'), ('${courseB}', 30, 'INT next', 'coe'), ('${courseC}', 30, 'INT off', 'coe')) v(c, d, l, s)
+      where not exists (select 1 from public.course_intakes i where i.course_id = v.c and i.label = v.l and i.start_date = current_date + v.d);
+    update public.course_intakes set is_active = true where course_id in ('${courseA}', '${courseB}') and label like 'INT %' and label <> 'INT off'
+      and start_date - current_date in (-5, 12, 13, 30, 45);`);
   await page.goto("/login?mode=enroll&as=student");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByTestId("enrol-first-name").fill("Asha");
@@ -437,86 +454,99 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   const resume = page.getByRole("button", { name: /Continue my application|Resume|Open the wizard|Continue/ }).first();
   if (!(await page.locator("#wizard-title").isVisible()) && await resume.isVisible()) await resume.click();
   await expect(page.locator("#wizard-title")).toBeVisible();
-  const wizard = page.getByRole("dialog");
-  const next = wizard.getByRole("button", { name: "Next" });
-  for (let i = 0; i < 12 && !(await wizard.locator("#wizard-course").isVisible()); i++) {
-    if (await wizard.getByRole("button", { name: "Continue without licence" }).isVisible()) await wizard.getByRole("button", { name: "Continue without licence" }).click();
-    else if (await wizard.locator("#wizard-language_other").isVisible()) { await wizard.locator("#wizard-language_other").fill("Hindi"); await next.click(); }
-    // USI-WIZARD-LOCATE: Personal details asks the town / city of birth (the USI search needs it) when it is empty.
-    else if (await wizard.locator("#wizard-place_of_birth").isVisible() && !(await wizard.locator("#wizard-place_of_birth").inputValue())) { await wizard.locator("#wizard-place_of_birth").fill("Pune"); await next.click(); }
-    else if (await wizard.locator("#wizard-usi_number").isVisible()) { await wizard.locator("#wizard-usi_number").fill("ABC234DEF5"); await next.click(); }
-    else if (await wizard.locator("#wizard-ec_name").isVisible()) { await wizard.locator("#wizard-ec_name").fill("Em Contact"); await wizard.locator("#wizard-ec_relationship-pick").selectOption("Brother"); await wizard.locator("#wizard-ec_phone").fill("0422333444"); await next.click(); }
-    else await next.click();
-    await page.waitForTimeout(300);
-  }
+  const wizard = page.getByRole("dialog", { name: /Enrollment form/ });
+  const next = wizard.getByTestId("wizard-next");
+  await answerDocumentsStep(wizard, student.email, `04${String(Date.now()).slice(-8)}`);
+  await expect(wizard.getByRole("button", { name: "Next" })).toBeEnabled({ timeout: 30_000 });
+  await wizard.getByRole("button", { name: "Next" }).click();
+  await expect(wizard.getByText("Personal details", { exact: true }).first().or(wizard.getByText("Address in Australia", { exact: true }).first())).toBeVisible({ timeout: 30_000 });
+  await wizard.getByRole("list", { name: "Progress" }).getByRole("button", { name: "Course" }).click();
   await expect(wizard.locator("#wizard-course")).toBeVisible();
 
-  // INT-01: the intake dropdown follows the course and lists only the course's open intakes, from the database.
+  // INT-01: the intake follows the course and lists only the course's open intakes, from the database. No course yet: nothing to pick.
   const intake = selectOf(wizard.locator("#wizard-preferred_intake"));
-  const finish = wizard.getByRole("button", { name: "Finish" });
   await expect(intake).toBeDisabled();
   await expect(intake.locator("option").first()).toHaveText("Choose the course first");
-  const labels = (await wizard.locator("#wizard-course + select option").allTextContents()).filter((l) => l && l !== "Select a course");
-  const slugOf = (label: string) => courses.find((c) => `${c.code} - ${c.name}` === label)!.slug;
-  const [withIntakes, withoutIntakes] = [labels[0], labels[1]];
-  // Re-runnable: the course behind each label is upserted by its slug and its intakes reset to this run's.
-  const courseFor = (slug: string, id: string, code: string) => sql(`with ins as (insert into public.cms_courses(id, slug, code, name, status) select '${id}', '${slug}', '${code}', '${code} intake course', 'Published'
-    where not exists (select 1 from public.cms_courses where slug = '${slug}') returning id) select coalesce((select id from ins), (select id from public.cms_courses where slug = '${slug}' order by id limit 1))`).split("\n").pop()!;
-  const courseA = courseFor(slugOf(withIntakes), "e2e-int-a", "E2EA"), courseB = courseFor(slugOf(withoutIntakes), "e2e-int-b", "E2EB");
-  sql(`update public.cms_courses set status = 'Published' where id in ('${courseA}', '${courseB}')`);
-  sql(`update public.course_intakes set is_active = false where course_id in ('${courseA}', '${courseB}');
-    insert into public.course_intakes(course_id, start_date, label, is_active) values ('${courseA}', current_date + 45, null, true), ('${courseA}', current_date + 12, 'Early start', true), ('${courseA}', current_date - 5, null, true), ('${courseB}', current_date + 30, null, false)
-    on conflict (course_id, start_date) do update set label = excluded.label, is_active = excluded.is_active`);
-  const expected = sql(`select string_agg(public.course_intake_display(i), '|' order by i.start_date) from public.course_intakes i where i.course_id = '${courseA}' and i.is_active and i.start_date >= current_date`).split("|");
-  await choose(wizard.locator("#wizard-course"), withIntakes);
-  await expect(intake).toBeEnabled();
-  await expect.poll(async () => (await intake.locator("option").allTextContents()).slice(1)).toEqual(expected);
-  expect(expected[0]).toMatch(/^Early start \(starts /);
-  await choose(intake, { label: expected[1] });
-  await shot(page, "student-wizard-intake-chosen");
-  // A course with no open intake (course B's only one is inactive): the previous automatic start months, from the database.
-  const months = sql(`select string_agg(x->>'display', '|' order by n) from jsonb_array_elements(public.course_intakes_open('${courseB}')) with ordinality e(x, n)`).split("|");
+  // Only the courses with an open intake are offered: not C (its only intake is switched off), nor D (none published). The database gives
+  // start months only for a course without any intake (D), never for one whose intakes are closed (C).
+  await expect.poll(async () => (await wizard.locator("#wizard-course + select option").allTextContents()).filter((l) => /^E2I[ABCD] - /.test(l)).sort()).toEqual([labelA, labelB]);
+  const months = sql(`select string_agg(x->>'display', '|' order by n) from jsonb_array_elements(public.course_intakes_open('${courseD}')) with ordinality e(x, n)`).split("|");
   expect(months).toHaveLength(12);
-  await choose(wizard.locator("#wizard-course"), withoutIntakes);
-  await expect(intake).toHaveValue("");
-  await expect.poll(async () => (await intake.locator("option").allTextContents()).slice(1)).toEqual(months);
-  await expect(wizard.getByTestId("intake-help")).toContainText("No intake dates are published for this course yet");
-  await shot(page, "student-wizard-intake-fallback");
-  await finish.click();
+  expect(sql(`select string_agg(to_char(date_trunc('month', public.course_intake_today()) + make_interval(months => n), 'FMMonth YYYY'), '|' order by n) from generate_series(1, 12) n`).split("|")).toEqual(months);
+  expect(sql(`select public.course_intakes_open('${courseC}')::text`)).toBe("[]");
+  // Course A: a student visa holder studies on a CoE (VoE cannot be picked), and the starts are the database's: the next CoE intake, not the
+  // one that has started, the one switched off, the VoE one or the one after next.
+  const startsOf = (course: string) => sql(`select string_agg(to_char((x->>'joinDate')::date, 'FMDD Mon YYYY'), '|' order by x->>'joinDate') from jsonb_array_elements(public.course_join_options('${course}')) x where x->>'studyLoad' = 'coe'`).split("|");
+  const dayText = (offset: number) => sql(`select to_char(current_date + ${offset}, 'FMDD Mon YYYY')`);
+  const starts = wizard.getByTestId("intake-start-option");
+  const shownStarts = async () => (await starts.locator("span.font-semibold").allTextContents()).map((s) => s.trim());
+  expect(startsOf(courseA)).toEqual([dayText(12)]);
+  await choose(wizard.locator("#wizard-course"), labelA);
+  await expect(wizard.getByTestId("intake-load").getByRole("radio", { name: /CoE intake/ })).toHaveAttribute("aria-checked", "true", { timeout: 30_000 });
+  await expect(wizard.getByTestId("intake-load").getByRole("radio", { name: /VoE intake/ })).toBeDisabled();
+  await expect.poll(shownStarts).toEqual(startsOf(courseA));
+  await starts.first().locator("input").check();
+  await expect(starts.first().locator("input")).toBeChecked();
+  await shot(page, "student-wizard-intake-chosen");
+  // Another course: its own start, and the one picked for course A is gone; Next asks for the intake again.
+  await choose(wizard.locator("#wizard-course"), labelB);
+  expect(startsOf(courseB)).toEqual([dayText(30)]);
+  await expect.poll(shownStarts).toEqual(startsOf(courseB));
+  await expect(starts.first().locator("input")).not.toBeChecked();
+  await next.click();
   await expect(wizard.getByText("Choose the intake.").first()).toBeVisible();
-  await choose(intake, { label: months[1] });
-  await finish.click();
-  await expect.poll(() => sql(`select coalesce(c.intake_id::text, '-') || '|' || a.intake from public.enrollment_application_courses c join public.enrollment_applications a on a.id = c.application_id where a.id = '${applicationId}'`))
-    .toBe(`-|${months[1]}`);
+  await expect(wizard.locator("#wizard-course")).toBeVisible();
+  await shot(page, "student-wizard-intake-cleared");
+  await starts.first().locator("input").check();
+  await next.click();
+  await expect(wizard.getByRole("heading", { name: "Study details" })).toBeVisible({ timeout: 30_000 });
+  const saved = () => sql(`select c.course_id || '|' || i.course_id || '|' || i.label || '|' || i.start_date || '|' || (a.intake = public.course_intake_display(i)) from public.enrollment_application_courses c
+    join public.enrollment_applications a on a.id = c.application_id join public.course_intakes i on i.id = c.intake_id where a.id = '${applicationId}'`);
+  const pair = `${courseB}|${courseB}|INT next|${sql("select current_date + 30")}|true`;
+  await expect.poll(saved).toBe(pair);
   // The server never trusts the pair: course B with an intake of course A is refused, whatever the page sends.
   const client = await signedInClient(student.email);
   const version = Number(sql(`select draft_version from public.enrollment_applications where id = '${applicationId}'`));
   const tampered = await client.rpc("portal_save_draft_v2", { p_application_id: applicationId, p_expected_version: version,
-    p_patch: { courses: [{ courseId: courseB, code: "E2EB", title: "E2E intake B", intakeId: sql(`select id from public.course_intakes where course_id = '${courseA}' and label = 'Early start'`) }] } });
+    p_patch: { courses: [{ courseId: courseB, code: "E2IB", title: "E2IB intake course", intakeId: sql(`select id from public.course_intakes where course_id = '${courseA}' and label = 'INT next' and is_active`) }] } });
   expect(tampered.error?.message).toBe("This intake is not open for the chosen course. Choose the course again and pick one of its intakes.");
+  expect(saved()).toBe(pair);
 
-  // The full form the wizard opens on its Finish stage (the declaration): four stages from the config, as segments in the top bar.
-  const stagesBar = page.getByRole("navigation", { name: "Stages" });
-  for (const title of ["About you", "Visa & identity", "Education & course", "Finish", "Review & submit"]) await expect(stagesBar.getByRole("button", { name: new RegExp(title) })).toBeVisible();
-  await expect(stagesBar.getByRole("button", { name: /Finish/ })).toHaveAttribute("aria-current", "step");
-  await expect(page.locator('[data-section="student-declaration"]')).toHaveAttribute("data-expanded", "true");
-  // Any stage, any time: a segment opens it and the URL follows.
-  await stagesBar.getByRole("button", { name: /Visa & identity/ }).click();
-  await expect(page).toHaveURL(/[?&]stage=2/);
+  // The full form (one page of cards, no stages since DRAFT-WIZARD-ONLY / ONE-PAGE): an application sent to the student opens on it.
+  sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at) values ('${applicationId}', 'with_student', now())
+    on conflict (application_id) do update set state = 'with_student', sent_at = now()`);
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes("wizard")) localStorage.removeItem(key); });
+  await page.goto(`/agency/applications/${applicationId}`);
+  const notice = page.getByRole("button", { name: "I have read this notice" });
+  await notice.waitFor({ timeout: 15_000 }).then(() => notice.click(), () => undefined);
+  const cards = page.getByTestId("application-cards");
+  await expect(cards).toBeVisible({ timeout: 30_000 });
+  const card = (title: string) => cards.getByTestId("application-card").filter({ has: page.getByRole("heading", { name: new RegExp(`${title}$`) }) }); // the heading starts with its complete / needs details icon
+  const back = page.getByRole("button", { name: "Back to the application" });
+  // Every part is a card with what it still needs; the stages and their drawer are not shown.
+  for (const title of ["Personal Details & Passport", "Address", "Emergency Contact", "Australian Visa", "English Test", "Academic Documents", "Course Information", "Student Declaration"]) await expect(card(title)).toHaveCount(1);
+  await expect(card("Address").getByLabel("needs details", { exact: true })).toBeVisible();
+  await expect(card("Address")).toContainText("Street Address");
+  // The course and intake chosen in the wizard are on their card, with nothing to fix.
+  await expect(card("Course Information").getByLabel("complete", { exact: true })).toBeVisible();
+  await expect(card("Course Information")).toContainText(labelB);
+  await expect(card("Course Information")).toContainText(sql(`select intake from public.enrollment_applications where id = '${applicationId}'`));
+  await expect(page.getByRole("button", { name: "All steps" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Stages" })).toBeHidden();
+  // Any part, any time: Edit opens only that part and the address follows; Back returns to the cards.
+  await card("Australian Visa").getByTestId("card-edit").click();
+  await expect(page).toHaveURL(/#australian-visa$/);
   await expect(page.locator('[data-section="australian-visa"]')).toBeVisible();
   await expect(page.locator('[data-section="student-declaration"]')).toBeHidden();
-  // The drawer: stages with their steps nested; Escape closes it; a step opens its stage.
-  await page.getByRole("button", { name: "All steps" }).click();
-  const drawer = page.getByRole("dialog", { name: "All steps" });
-  await expect(drawer.getByRole("button", { name: /^1\. About you/ })).toBeVisible();
-  await expect(drawer.getByRole("button", { name: /^Address/ })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(drawer).toHaveCount(0);
-  await page.getByRole("button", { name: "All steps" }).click();
-  await drawer.getByRole("button", { name: /^Address/ }).click();
-  await expect(page).toHaveURL(/[?&]stage=1/);
+  await back.click();
+  await card("Address").getByTestId("card-edit").click();
+  await expect(page).toHaveURL(/#address$/);
   const address = page.locator('[data-section="address"]');
   await expect(address).toHaveAttribute("data-expanded", "true");
+  // A part with something missing is not closed by Done: the footer names what it needs and the cursor goes there.
+  await expect(page.getByTestId("form-footer")).toContainText(/Still needed: /);
+  await page.getByTestId("section-done").click();
+  await expect(address).toBeVisible();
   // Address search: the suggestions open above the sticky footer (what is under their last row is the list), Enter picks the first.
   // The lab does not serve the signed-in address-search function, so its answer is given here (the page's request is unchanged).
   await playAddressSearch(page, "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000", "12 SMITH ST, COLLINGWOOD VIC 3066");
@@ -524,55 +554,104 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   await expect(page.locator("#address-search-results").getByRole("option").first()).toContainText("Unit 801, 200 Spencer St, Melbourne VIC 3000");
   expect(await page.evaluate(() => { const list = document.getElementById("address-search-results")!.getBoundingClientRect(); return Boolean(document.elementFromPoint(list.left + 24, list.bottom - 6)?.closest("#address-search-results")); })).toBe(true);
   await shot(page, "student-form-address-search");
+  // A mouse resting where the list opens does not change the row Enter picks (it stays the first); moving it does.
+  const option = (n: number) => page.locator("#address-search-results").getByRole("option").nth(n);
+  let rest = { x: 0, y: 0 };
+  await expect(async () => { // again when the page scrolled in between, until the list opens with its second row under the mouse
+    const box = (await option(1).boundingBox())!;
+    rest = { x: Math.round(box.x + 60), y: Math.round(box.y + box.height / 2) };
+    await page.locator("#address-search").press("Escape");
+    await expect(page.locator("#address-search-results")).toHaveCount(0);
+    await page.mouse.move(rest.x, rest.y);
+    await page.locator("#address-search").fill("200 Spencer St Mel");
+    await page.locator("#address-search").fill("200 Spencer St Melb");
+    await expect(option(1)).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[role=option]")?.getAttribute("data-index"), rest)).toBe("1");
+  }).toPass({ timeout: 30_000 });
+  await expect(option(0)).toHaveAttribute("aria-selected", "true");
+  await page.mouse.move(rest.x + 20, rest.y);
+  await expect(option(1)).toHaveAttribute("aria-selected", "true");
+  await page.locator("#address-search").press("ArrowUp");
+  await expect(option(0)).toHaveAttribute("aria-selected", "true");
   await page.locator("#address-search").press("Enter");
   await expect(page.locator('[name="au_street"]')).toHaveValue("200 Spencer St");
   await expect(page.locator('[name="au_line2"]'), "ADDRESS-UNIT-EVERYWHERE: the unit has its own field").toHaveValue("Unit 801");
   await expect(page.locator("#address-search-results")).toHaveCount(0);
-  // The pick completed the step: it closes to one line with the address.
-  await expect(address).toHaveAttribute("data-expanded", "false");
-  await expect(address).toContainText("200 Spencer St");
-  // Replace keeps the old file when the new one is refused. (This test's documents were recorded without their files, so the
-  // server's passport check refuses any new upload here; the wizard test covers a replacement that is accepted.)
-  await page.getByRole("button", { name: "All steps" }).click();
-  await drawer.getByRole("button", { name: /^English Test/ }).click();
+  // The pick completed the part: the form moves on to the next one that needs something, and its card shows the address, nothing to fix.
+  await expect(page.locator('[data-section="emergency-contact"]')).toBeVisible();
+  await expect(address).toBeHidden();
+  // Nobody is this student's consultant (sent by SLIT staff): what they enter is saved, and the consultant's details stay empty.
+  const savedAddress = () => sql(`select concat_ws('|', s.details->>'au_line2', s.details->>'au_street', s.details->>'au_zip') from public.enrollment_students s join public.enrollment_applications a on a.student_id = s.id where a.id = '${applicationId}'`);
+  await expect.poll(savedAddress, { timeout: 30_000 }).toBe("Unit 801|200 Spencer St|3000");
+  await expect(page.getByText("Draft not saved")).toHaveCount(0);
+  expect(sql(`select coalesce(data->'values'->>'agent_contact_name', '') from public.enrollment_applications where id = '${applicationId}'`)).toBe("");
+  await back.click();
+  await expect(card("Address")).toContainText("200 Spencer St");
+  await expect(card("Address")).toContainText("Unit 801");
+  await expect(card("Address").getByLabel("complete", { exact: true })).toBeVisible();
+  // Replace keeps the old file when the new one is refused. (This file names nobody, so the
+  // server's check against the passport refuses it.)
+  await card("English Test").getByTestId("card-edit").click();
   const step = page.locator('[data-section="english-test"]');
   await expect(step).toHaveAttribute("data-expanded", "true");
   await expect(step.getByText("Ready for review")).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
   await step.getByRole("button", { name: /^Replace / }).click();
   await (await chooser).setFiles({ name: `english-refused-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor("English") });
-  await expect(step.getByText("We couldn't read the current passport", { exact: false })).toBeVisible({ timeout: 30_000 });
+  await expect(step.getByText("The passport's first name wasn't found in the document holder's name", { exact: false })).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1500);
   expect(sql(`select string_agg(filename, ',') from public.enrollment_application_documents where application_id = '${applicationId}' and category = 'English Test' and is_current`)).toBe("English Test.pdf");
   await expect(step.getByText("English Test.pdf")).toBeVisible();
+  await back.click();
 
-  // Next never blocks: from Finish (the declaration is not signed yet) it moves on to Review with a soft notice.
-  await stagesBar.getByRole("button", { name: /Finish/ }).click();
-  await expect(page).toHaveURL(/[?&]stage=4/);
-  await expect(page.getByTestId("form-footer")).toContainText(/still needs? details/);
-  await page.getByTestId("stage-next").click();
-  await expect(page).toHaveURL(/[?&]stage=review/);
+  // The footer says how many parts are left and opens the first of them; it never signs an unfinished application.
+  await expect(page.getByTestId("one-page-next")).toHaveText(/Finish \d+ parts? first: /);
+  const firstOpen = ((await page.getByTestId("one-page-next").innerText()).split("first:")[1] ?? "").trim();
+  await page.getByTestId("one-page-next").click();
+  await expect(page.locator("[data-section]").filter({ visible: true }).first()).toContainText(firstOpen);
+  await back.click();
+  // The sign page: Sign and submit is blocked, every missing item is listed, and its link puts the cursor in that exact field.
+  await card("Student Declaration").getByTestId("card-edit").click();
+  await expect(page.getByTestId("one-page-sign")).toBeVisible();
   await expect(page.getByTestId("review-complete")).toBeVisible();
-  await expect(page.getByTestId("stage-notice")).toContainText("Finish:");
-  // Only Submit is blocked: every missing item is listed, and its link opens the stage with the cursor in that exact field.
   await expect(page.getByTestId("submit-application")).toBeDisabled();
+  await expect(page.getByTestId("form-footer")).toContainText(/Still to fill in: /);
   const issues = page.getByTestId("review-issues");
-  await expect(issues).toContainText("Student Declaration:");
+  // (the declaration is ticked and signed on this same page, so it is not in the list)
+  await expect(page.getByRole("group", { name: "Read and sign" }).getByRole("checkbox").first()).not.toBeChecked();
+  for (const text of ["Personal Details & Passport: Passport Number", "Emergency Contact: Full Name", "Unique Student Identifier (USI): USI Number"]) await expect(issues).toContainText(text);
+  await expect(issues).not.toContainText("Address:");
+  await expect(issues).not.toContainText("Course Information:");
   await shot(page, "student-form-review-issues");
-  const declarationIssue = issues.getByRole("button", { name: /^Student Declaration:/ }).first();
-  const label = ((await declarationIssue.innerText()).split(":")[1] ?? "").trim();
-  await declarationIssue.click();
-  await expect(page).toHaveURL(/[?&]stage=4.*#student-declaration/);
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-section]")?.getAttribute("data-section"))).toBe("student-declaration");
+  const label = "Phone Number";
+  await issues.getByRole("button", { name: `Emergency Contact: ${label}` }).click();
+  await expect(page).toHaveURL(/#emergency-contact$/);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-section]")?.getAttribute("data-section"))).toBe("emergency-contact");
   const focusedLabel = await page.evaluate(() => { const wrapper = document.activeElement?.closest("[data-field]"); return wrapper?.querySelector("label")?.textContent ?? ""; });
   expect(focusedLabel.replace("*", "").trim()).toBe(label);
-  // The URL keeps the place: a refresh returns to the same stage, and Back to the review.
+  // A refresh keeps everything entered: the cards open again with the address picked before.
   await page.reload();
-  await expect(stagesBar.getByRole("button", { name: /Finish/ })).toHaveAttribute("aria-current", "step");
-  await expect(page.locator('[data-section="student-declaration"]')).toBeVisible();
-  await page.goBack();
-  await expect(page).toHaveURL(/[?&]stage=review/);
-  await expect(page.getByTestId("review-complete")).toBeVisible();
+  await expect(card("Address")).toContainText("200 Spencer St", { timeout: 30_000 });
+  await expect(card("Address")).toContainText("Unit 801");
+  await expect.poll(saved).toBe(pair);
+  // An application with a second course: a save from the cards keeps that course's intake and start, and the first one's.
+  const secondIntake = sql(`select id from public.course_intakes where course_id = '${courseA}' and label = 'INT next' and is_active`);
+  sql(`set session_replication_role = replica;
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, variant, intake_id, join_date, sort_order) values ('${applicationId}', '${courseA}', 'E2IA', 'E2IA intake course', '', '${secondIntake}', current_date + 12, 2);
+    update public.enrollment_application_courses set sort_order = 1 where application_id = '${applicationId}' and course_id = '${courseB}';
+    update public.enrollment_applications set data = jsonb_set(data, '{values,courses_of_interest}', '["${labelB}", "${labelA}"]') where id = '${applicationId}';
+    set session_replication_role = origin;`);
+  const both = () => sql(`select string_agg(course_id || '|' || intake_id || '|' || coalesce(join_date::text, ''), ' + ' order by sort_order) from public.enrollment_application_courses where application_id = '${applicationId}'`);
+  const before = both();
+  await page.reload();
+  await expect(card("Course Information")).toContainText(labelA, { timeout: 30_000 });
+  await card("Emergency Contact").getByTestId("card-edit").click();
+  await page.locator('[data-section="emergency-contact"] [name="ec_name"]').fill("Em Contact");
+  await expect.poll(() => sql(`select s.details->>'ec_name' from public.enrollment_students s join public.enrollment_applications a on a.student_id = s.id where a.id = '${applicationId}'`), { timeout: 30_000 }).toBe("Em Contact");
+  await expect(page.getByText("Draft not saved")).toHaveCount(0);
+  expect(both()).toBe(before);
+  sql(`update public.cms_courses set status = 'Draft' where id in ('${courseA}', '${courseB}', '${courseC}', '${courseD}')`);
 });
 
 // The Documents step asks what no document gives: the student's email, mobile and country of birth (the residency comes from the visa).
@@ -1745,14 +1824,19 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   // INDUCTIONS-PAGE (owner 2026-12-18): LMS › Inductions lists the session (12-hour times, status, students, created by); it opens in a drawer
   // with its students; the student's induction date is corrected there (a new stored copy of the form); an Admin moves the session (logged)
   await expect(page.locator('nav a[href$="/admin/lms/inductions"]')).toHaveCount(1);
-  // INDUCTIONS-MENU-PLACE (owner 2026-12-21): LMS › Inductions sits between Attendance and Hours delivered (and is found by Find a page).
+  // INDUCTIONS-MENU-PLACE (owner 2026-12-21): LMS › Inductions sits right after Attendance (and is found by Find a page).
+  // HOURS-DELIVERED-REMOVED (owner 2026-12-23): Hours delivered is gone from the menu; the item after Inductions is now Reschedule.
   const menuOrder = await page.locator("nav a").evaluateAll((links) => links.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
   const at = (route: string) => menuOrder.indexOf(route);
   expect(at("/admin/lms/inductions"), menuOrder.join(" | ")).toBe(at("/admin/lms/attendance") + 1);
-  expect(at("/admin/lms/hours-delivered"), menuOrder.join(" | ")).toBe(at("/admin/lms/inductions") + 1);
+  expect(at("/admin/lms/hours-delivered"), menuOrder.join(" | ")).toBe(-1);
+  expect(menuOrder[at("/admin/lms/inductions") + 1], menuOrder.join(" | ")).toMatch(/^\/admin\/lms\/resched/);
   await page.getByLabel("Search navigation").fill("Inductions");
   await expect(page.getByRole("list", { name: "Search results" }).getByRole("link", { name: /Inductions/ }).first()).toBeVisible();
   await page.getByLabel("Search navigation").fill("");
+  // The old Hours delivered address (a bookmark) opens LMS.
+  await page.goto("/admin/lms/hours-delivered");
+  await expect(page).toHaveURL(/\/admin\/lms$/);
   await page.goto("/admin/lms/inductions");
   const srow = page.locator(`[data-testid="inductions-row"][data-session="${session}"]`);
   await expect(srow).toContainText(autoName);

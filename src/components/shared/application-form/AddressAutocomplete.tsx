@@ -200,7 +200,8 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
                     type="button"
                     tabIndex={-1}
                     onMouseDown={(event) => event.preventDefault()}
-                    onMouseEnter={() => setActive(index)}
+                    // Only a mouse that moves picks out a row: one resting where the list opens (or scrolls) must not change what Enter picks.
+                    onMouseMove={() => { if (index !== active) setActive(index); }}
                     onClick={() => choose(pick)}
                     className={`flex w-full cursor-pointer items-start gap-2 px-3 py-2 text-left text-sm text-foreground-700 transition-colors duration-100 ${index === active ? "bg-primary-50" : "hover:bg-background-100"}`}
                   >

@@ -298,7 +298,15 @@ export default function ApplicationWorkspace({
     const saved = ((application.data as { values?: DraftValues } | null)?.values?.[COURSE_FIELD] as string[] | undefined) ?? [];
     return courseChoices ? saved.filter(label => !courseChoices.some(c => c.label === label || c.row.code.toUpperCase() === courseCodeOf(label))) : [];
   }, [application.data, courseChoices]);
-  const courseLabels = useMemo(() => courseChoices ? [...courseChoices.map(c => c.label), ...legacyCourses] : [], [courseChoices, legacyCourses]);
+  // The courses the application opened with come first, in their saved order: the first ticked course is the one the intake belongs to,
+  // so a package (MC-7) listed by name gave its first intake to the wrong course.
+  const [openedWith] = useState(() => { const saved = (application.data as { values?: DraftValues } | null)?.values?.[COURSE_FIELD]; return Array.isArray(saved) ? saved.map(String) : []; });
+  const courseLabels = useMemo(() => {
+    if (!courseChoices) return [];
+    const all = [...courseChoices.map(c => c.label), ...legacyCourses];
+    const place = (label: string) => { const exact = openedWith.indexOf(label); const at = exact >= 0 ? exact : openedWith.findIndex(saved => courseCodeOf(saved) === courseCodeOf(label)); return at < 0 ? openedWith.length : at; };
+    return all.map((label, index) => ({ label, index, at: place(label) })).sort((a, b) => a.at - b.at || a.index - b.index).map(item => item.label);
+  }, [courseChoices, legacyCourses, openedWith]);
   // DYNAMIC-DOCUMENTS: the questions of the form version this application was started with (SLIT's own are on the panel above).
   const docForm = useMemo(() => { const f = pinnedForm(application.data); return f ? { ...f, added: f.added.filter((x) => x.by !== "staff") } : null; }, [application.data]);
   const sections = useMemo(() => applyForm(portalSections, docForm).map(section => ({ ...section, fields: section.fields.map(field => field.name === COURSE_FIELD ? { ...field, options: courseLabels }
@@ -625,10 +633,16 @@ export default function ApplicationWorkspace({
       const save = () => saveApplicationDraft(application.id, {
         data: {
           // INT-01: the intake goes with the course row (the server checks it belongs to the course and writes its label).
-          values: Object.fromEntries(Object.entries(snapshot.values).filter(([key]) => key !== "intake_id")),
-          // MC-7: a later course of a package keeps its own intake (the page edits the first course's intake only).
-          courses: snapshot.courses.map(resolveCourse).map((course, index) => index === 0 && String(snapshot.values.intake_id ?? "") ? { ...course, intakeId: String(snapshot.values.intake_id) }
-            : index > 0 && !course.intakeId ? { ...course, intakeId: application.courses?.find((saved) => saved.courseId === course.courseId)?.intakeId } : course),
+          // The consultant's details are view-only for a student on an application sent to them, so they are never sent (as in the
+          // wizard): with no consultant on it, the name filled in here was taken for a change and nothing the student typed was saved.
+          values: Object.fromEntries(Object.entries(snapshot.values).filter(([key]) => key !== "intake_id" && !(studentSigns && agentAnswersFixed && LOCKED_AGENT_FIELDS.has(key)))),
+          // Only once the saved course is back on the form (the course list has loaded): before that the course is left as it is.
+          // MC-7: a later course of a package keeps its own intake and start (the page edits the first course's intake only).
+          ...(coursesRestoredRef.current ? { courses: snapshot.courses.map(resolveCourse).map((course, index) => {
+            if (index === 0) return String(snapshot.values.intake_id ?? "") ? { ...course, intakeId: String(snapshot.values.intake_id) } : course;
+            const saved = application.courses?.find((row) => row.courseId === course.courseId);
+            return { ...course, intakeId: course.intakeId || saved?.intakeId, joinDate: course.joinDate || saved?.joinDate };
+          }) } : {}),
           progress: progressRef.current,
           savedAt: new Date().toISOString(),
           preparedBy: agentName,
@@ -659,7 +673,7 @@ export default function ApplicationWorkspace({
       setSaveError(error instanceof Error ? error.message : "We could not save your draft.");
       throw error;
     }
-  }, [application.id, application.courses, collectSnapshot, agentName, onSaved, resolveCourse, syncWithServer]);
+  }, [application.id, application.courses, collectSnapshot, agentName, onSaved, resolveCourse, syncWithServer, studentSigns, agentAnswersFixed]);
 
   /** Serialises saves so an older save can never overwrite a newer change. */
   const enqueueSave = useCallback(() => {

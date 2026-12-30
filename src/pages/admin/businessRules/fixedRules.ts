@@ -1420,4 +1420,6 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "A computer changes organisation only while punched out", why: "Everything still waiting is sent first, the old link ends and the computer gets a new secret, so nothing moves from one organisation to another.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "The RTO Manager permission counts only at the organisation that gave it", why: "Somebody who works at two organisations can be RTO Manager at one and not at the other. The first administrator of a new organisation gets the permission by itself.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Every organisation has its own student numbers", why: "A student number starts with the organisation's own letters and counts from 1 there. SLIT's numbers keep starting with SK.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

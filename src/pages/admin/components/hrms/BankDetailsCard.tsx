@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Modal } from "@/components/hr/HrDrawer";
 import LoadingState from "@/components/ui/LoadingState";
-import { Button, Card } from "@/pages/admin/components/ui";
+import InfoCard from "@/components/hr/InfoCard";
+import { Button } from "@/pages/admin/components/ui";
 import BankDetailsFields from "@/pages/admin/components/hrms/BankDetailsFields";
 import { Saved } from "@/components/hr/HrUi";
 import { useDataChanged } from "@/lib/liveData";
@@ -62,34 +63,17 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
     finally { setBusy(false); }
   };
 
-  const shown = full ?? bank;
+  const shown = full ?? bank, small = "cursor-pointer rounded text-label font-medium text-foreground-700 hover:text-foreground-950 hover:underline disabled:opacity-50";
   return (
-    <Card className="mb-4 p-5" data-testid="bank-card">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-foreground-950">Bank details (for pay)</h2>
-        <span className="flex flex-wrap gap-2">
-          {bank ? (full
-            ? <Button size="sm" variant="outline" icon="ri-eye-off-line" onClick={() => setFull(null)} data-testid="bank-hide">Hide</Button>
-            : <Button size="sm" variant="outline" icon="ri-eye-line" disabled={busy} onClick={() => void reveal()} data-testid="bank-reveal">{busy ? "Opening…" : "Reveal"}</Button>) : null}
-          <Button size="sm" variant="outline" icon="ri-bank-line" onClick={() => { setEditing({ ...EMPTY_BANK, statementText: bank?.statementText ?? "SLIT Pay" }); setProblems({}); setError(""); }} data-testid="bank-edit">{bank ? "Edit" : "Add bank details"}</Button>
-          {bank ? <Button size="sm" variant="outline" onClick={() => { setRemoving(true); setError(""); }} data-testid="bank-remove">Remove</Button> : null}
-        </span>
-      </div>
+    <InfoCard title="Bank" testId="bank" action={bank ? "Edit" : "Add"} onEdit={bank === undefined ? undefined : () => { setEditing({ ...EMPTY_BANK, statementText: bank?.statementText ?? "SLIT Pay" }); setProblems({}); setError(""); }}
+      more={bank ? <>{full ? <button type="button" className={small} onClick={() => setFull(null)} data-testid="bank-hide">Hide</button>
+        : <button type="button" className={small} disabled={busy} title="Shown in full and recorded in their history" onClick={() => void reveal()} data-testid="bank-reveal">{busy ? "Opening…" : "Reveal"}</button>}
+        <button type="button" className={small} onClick={() => { setRemoving(true); setError(""); }} data-testid="bank-remove">Remove</button></> : null}
+      rows={shown ? [{ label: "Account name", value: shown.accountName }, ...(shown.bankName ? [{ label: "Bank", value: shown.bankName }] : []), { label: "BSB", value: full ? formatBsb(full.bsb) : shown.bsb, testId: "bank-bsb" },
+        { label: "Account number", value: shown.accountNumber, testId: "bank-account-number" }, ...(shown.statementText ? [{ label: "Statement text", value: shown.statementText, testId: "bank-statement" }] : [])] : []}>
       <Saved text={notice} onDone={() => setNotice("")} />
-      {bank === undefined ? <LoadingState variant="panel" rows={3} label="Loading bank details" /> : shown ? (
-        <>
-          <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div><dt className="text-xs uppercase text-foreground-500">Account name</dt><dd className="mt-1">{shown.accountName}</dd></div>
-            <div><dt className="text-xs uppercase text-foreground-500">Bank</dt><dd className="mt-1">{shown.bankName || "—"}</dd></div>
-            <div><dt className="text-xs uppercase text-foreground-500">BSB</dt><dd className="mt-1" data-testid="bank-bsb">{full ? formatBsb(full.bsb) : shown.bsb}</dd></div>
-            <div><dt className="text-xs uppercase text-foreground-500">Account number</dt><dd className="mt-1" data-testid="bank-account-number">{shown.accountNumber}</dd></div>
-            <div><dt className="text-xs uppercase text-foreground-500">Statement text</dt><dd className="mt-1" data-testid="bank-statement">{shown.statementText}</dd></div>
-          </dl>
-          <p className="mt-3 text-xs text-foreground-500" data-testid="bank-state">
-            {full ? "Shown in full. This view was recorded in the history below." : "Stored encrypted and shown masked. Reveal shows them in full and is recorded in the history (who and when)."}
-          </p>
-        </>
-      ) : <p className="text-sm text-foreground-500">No bank details yet. The person adds them in the onboarding wizard, or add them here. Payroll needs them to pay the person.</p>}
+      {bank === undefined ? <LoadingState variant="panel" rows={3} label="Loading bank details" /> : shown ? <p className="mt-3 text-xs text-foreground-600" data-testid="bank-state">{full ? "Shown in full. This view was recorded in the history." : "Stored encrypted and shown masked."}</p>
+        : <p className="text-sm text-foreground-600">No bank details yet. The person adds them on their onboarding link, or add them here.</p>}
       {footer ? <div className="mt-3 border-t border-background-200 pt-3">{footer}</div> : null}
       {error && !editing && !removing ? <p role="alert" className="mt-3 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
       {editing ? (
@@ -111,6 +95,6 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
           {error ? <p role="alert" className="mt-3 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
         </Modal>
       ) : null}
-    </Card>
+    </InfoCard>
   );
 }

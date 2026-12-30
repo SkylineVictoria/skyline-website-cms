@@ -34,7 +34,7 @@ export default function SubjectSigningPanel({ type, id, name, title = "Documents
   useEffect(() => { void load().catch((e: Error) => { if (/Unknown signing action|Signing request not found/i.test(e.message)) setHidden(true); else setError(e.message); }); }, [load]);
   if (hidden) return null;
   const examples = Object.values(SIGN_CATEGORIES).filter((c) => c.audience === type).map((c) => c.label.toLowerCase()).join(", ");
-  return <Card className="p-5" >
+  return <Card className={type === "employee" ? "p-4" : "p-5"}>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3" data-testid="subject-signing-panel">
       <div className="min-w-0"><h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2><p className="text-sm text-foreground-600">{intro ?? `Documents sent for signature (${examples}).`}</p></div>
       <Button size="sm" icon="ri-quill-pen-line" className="w-full sm:w-auto" data-testid="send-for-signature" onClick={() => void signingAdmin<SigningContext>("list").then((c) => {

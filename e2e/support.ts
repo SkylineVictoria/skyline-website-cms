@@ -328,9 +328,27 @@ export async function signInAsAdmin(page: Page, email: string): Promise<void> {
   await expect(page).toHaveURL(/\/admin/);
 }
 
+/** HR-SCREENS-FINISH: the next step is the button of the header, every other action is in its menu. Brings the action into view. */
+export async function staffActionShown(page: Page, action: string) {
+  const button = page.getByTestId(`staff-action-${action}`), more = page.getByTestId("staff-header").getByRole("button", { name: /^More for / });
+  await expect(more.or(page.getByTestId("message-staff")).or(button).first()).toBeVisible();
+  if (!(await button.isVisible()) && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  await expect(button).toBeVisible();
+  return button;
+}
+export const staffAction = async (page: Page, action: string) => (await staffActionShown(page, action)).click();
+/** Every action offered now, the main one first. */
+export async function staffActions(page: Page): Promise<string[]> {
+  const more = page.getByTestId("staff-header").getByRole("button", { name: /^More for / });
+  await expect(more).toBeVisible(); if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  const names = (await page.getByTestId("staff-header").locator("[data-testid^='staff-action-']").allInnerTexts()).map((t) => t.trim());
+  await page.keyboard.press("Escape"); await expect(page.getByRole("menu")).toHaveCount(0);
+  return names;
+}
 /** Runs one Employees action through its confirmation dialog. */
 export async function employeeAction(page: Page, action: string, fill?: () => Promise<void>): Promise<void> {
-  await page.getByTestId(`staff-action-${action}`).click();
+  await staffAction(page, action);
   await expect(page.getByTestId("staff-action-dialog")).toBeVisible();
   if (fill) await fill();
   await page.getByTestId("staff-decision-confirm").click();
@@ -446,7 +464,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await shot(office, "admin-documents-approved");
 
   // Pay details: required before the offer, every field checked.
-  await office.getByTestId("staff-action-add_pay_details").click();
+  await staffAction(office, "add_pay_details");
   await expect(office.getByTestId("pay-details-dialog")).toBeVisible();
   await office.getByTestId("pay-job-title").fill(who.jobTitle ?? "Trainer");
   await choose(office.getByTestId("pay-employment-type"), "full_time");
@@ -470,7 +488,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
 
   // Send offer letter (OFFER-SEND-SIMPLE, 2026-12-09): the letter opens as the PDF that will be sent, and Send offer emails it with the sign-in link.
   const made = office.waitForResponse(async (r) => r.url().includes("/staff-admin") && r.request().method() === "POST" && Boolean(((await r.json().catch(() => ({}))) as { pdfBase64?: string }).pdfBase64));
-  await office.getByTestId("staff-action-send_offer").click();
+  await staffAction(office, "send_offer");
   const letter = String(((await (await made).json()) as { html?: string }).html ?? "");
   expect(letter).toContain("$42.50 per hour");
   expect(letter).toContain(who.jobTitle ?? "Trainer");

@@ -2,13 +2,12 @@ import { useDataChanged } from "@/lib/liveData";
 import { showName } from "@/lib/personName";
 import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
 import { ALERT, Badge, Saved } from "@/components/hr/HrUi";
-import AxcelerateBadge from "@/components/axcelerate/AxcelerateBadge";
+import { PersonHeader, PersonTabs } from "@/components/hr/PersonPage";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { hrNumber } from "@/lib/hrRules";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
-import { Avatar } from "@/pages/admin/components/cohorts-simple/batchKit";
-import { MoreMenu, type MenuItem } from "@/pages/admin/components/rto/overlay";
+import { type MenuItem } from "@/pages/admin/components/rto/overlay";
 import { openPersonMessages } from "@/lib/commPopup";
 import PersonDetails from "@/pages/admin/components/hrms/PersonDetails";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
@@ -111,31 +110,16 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   ];
   return (
     <div>
-      <Link to={STAFF_EMPLOYEES_PATH} className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-foreground-600 hover:text-foreground-900">
-        <i className="ri-arrow-left-line" aria-hidden="true" /> Employees
-      </Link>
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3" data-testid="employee-header">
-        <div className="flex min-w-0 flex-1 basis-64 items-center gap-3"><Avatar name={name} />
-          <div className="min-w-0"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><h1 className="min-w-0 break-words font-heading text-[length:var(--page-title)] font-bold leading-tight text-foreground-950">{name}</h1><Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge><AxcelerateBadge table="hr.staff_profiles" id={employee.id} /></div>
-            <p className="mt-0.5 break-words text-sm text-foreground-600">{employee.employment?.jobTitle || "No job title yet"} · {start ? `Started ${date(`${start}T00:00:00`)}` : "No start date yet"}</p></div></div>
-        <div className="flex items-center gap-1">{asks ? <Button onClick={() => setConfirmLink(true)} icon="ri-login-circle-line" data-testid="employee-login-link">{employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"}</Button> : <MessagePersonButton kind="staff" refId={employee.id} name={name} />}
-          <MoreMenu size="md" label={`More for ${name}`} items={menu} /></div>
-      </header>
+      <PersonHeader id={employee.id} name={name} testId="employee-header" status={<Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge>} menu={menu}
+        line={`${employee.employment?.jobTitle || "No job title yet"} · ${start ? `Started ${date(`${start}T00:00:00`)}` : "No start date yet"}`}
+        main={asks ? <Button onClick={() => setConfirmLink(true)} icon="ri-login-circle-line" data-testid="employee-login-link">{employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"}</Button> : <MessagePersonButton kind="staff" refId={employee.id} name={name} />} />
       <Saved text={notice} onDone={() => setNotice("")} />
       <ConfirmDialog open={!!removing} title="Remove this document?" message={removing ? `${removing.category} (${removing.filename}) is taken off this employee.` : ""} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         onConfirm={() => { const d = removing; setRemoving(null); if (d) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
 
       {active && tab !== "pay" ? <PayrollNote profileId={employee.id} onDone={setNotice} /> : null}
-      <nav className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-background-200 [scrollbar-width:none]" aria-label="Employee sections">
-        {tabs.map((item) => (
-          <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} onClick={() => goTab(item.id)} data-testid={`employee-tab-${item.id}`}
-            className={`-mb-px shrink-0 cursor-pointer whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium sm:px-4 ${tab === item.id ? "border-primary-500 text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>
-            {item.label}
-            {item.count !== undefined ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-0.5 text-2xs tabular-nums text-foreground-700">{item.count}</span> : null}
-          </button>
-        ))}
-      </nav>
+      <PersonTabs tabs={tabs} active={tab} onPick={goTab} testId="employee-tab" />
 
       {tab === "details" ? (
         <div className="space-y-4">

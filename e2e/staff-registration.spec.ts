@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { PDF, pdfFor, applyAsStaff, candidateAction, createAdmin, createEditor, expectStatus, hrMails, inDays, journeyFromDocumentLink, linkToken, onboard, person, resetRateLimits, shot, sideBySide, staffTab, signInAsAdmin, signedInClient, sql, staffAdmin, waitForHrMail, choose, selectOf } from "./support";
+import { PDF, pdfFor, applyAsStaff, candidateAction, createAdmin, createEditor, expectStatus, hrMails, inDays, journeyFromDocumentLink, linkToken, onboard, person, resetRateLimits, shot, sideBySide, staffAction, staffActionShown, staffTab, signInAsAdmin, signedInClient, sql, staffAdmin, waitForHrMail, choose, selectOf } from "./support";
 
 // Staff enrolment v2 end to end, against the LOCAL lab stack only (scripts/lab/staff-lab.mjs e2e): the public form without a login,
 // onboarding by emailed link, the admin review, the offer signed on the page, activation by the Auth invite, and My HR.
@@ -29,14 +29,14 @@ test("An applicant without a job: Enroll now offers no staff form; one full jour
   await expectStatus(office, "Applied");
   await expect(office.getByTestId("onboarding-step-applied")).toHaveAttribute("data-state", "current");
   await shot(office, "admin-applied");
-  await office.getByTestId("staff-action-send_documents_link").click();
+  await staffAction(office, "send_documents_link");
   await expect(office.getByTestId("staff-action-email-note")).toContainText(applicant.email);
   await shot(office, "admin-send-document-link-confirm");
   await office.getByTestId("staff-decision-confirm").click();
   await expectStatus(office, "Invited");
   await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_requested");
   await expect(office.getByTestId("staff-stage-hint")).toContainText("Link last sent");
-  await expect(office.getByTestId("staff-action-resend_documents_link")).toBeVisible();
+  await staffActionShown(office, "resend_documents_link"); await office.keyboard.press("Escape");
   await shot(office, "admin-documents-requested");
   // 3-7. Details and documents by link, review, offer, signing, activation, sign in to My HR (shared with the Careers journey).
   await journeyFromDocumentLink(visitor, office, baseURL!, { email: applicant.email, profileId, fullName: "E2E journey", street: "1 Journey St" });
@@ -106,7 +106,7 @@ test("Careers: the same no-login form with the job, then Candidates (shortlist, 
   await signInAsAdmin(office, admin.email);
   await office.goto(`/admin/staff/employees/${profileId}`);
   await expect(office.getByTestId("staff-hire-hint")).toContainText(job[1]);
-  await expect(office.getByTestId("staff-action-send_documents_link")).toBeVisible();
+  await staffActionShown(office, "send_documents_link"); await office.keyboard.press("Escape");
   await office.goto(`/admin/staff/candidates?job=${job[0]}`);
   await expect(office.getByTestId("candidates-table")).toContainText(who.email);
   await office.getByRole("link", { name: "Cam Careers" }).click();
@@ -325,7 +325,7 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   // STAFF-DOCS-NO-APPROVAL (2026-12-21): the uploaded documents count at once (no Approve button) and the stage moves on.
   await expect(office.locator('[data-testid^="staff-doc-approve-"]')).toHaveCount(0);
   await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_approved");
-  await expect(office.getByTestId("staff-summary")).toContainText("1 / 1");
+  await expect(office.getByTestId("staff-tab-documents")).toContainText("1 / 1");
 
   // An Editor: no bank details, masked or not.
   const editor = await createEditor("wizard-editor");

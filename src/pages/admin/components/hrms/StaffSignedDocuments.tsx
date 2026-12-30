@@ -47,12 +47,12 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
   };
 
   return (
-    <div className="mt-6 space-y-4" data-testid="staff-signed-documents">
+    <div className="mt-4 space-y-4" data-testid="staff-signed-documents">
       <ConfirmDialog open={!!removing} title="Remove this document?" message={removing?.label ?? ""} confirmLabel="Remove" onCancel={() => setRemoving(null)} onConfirm={() => { if (removing) void remove(removing.id); }} />
-      <Card className="p-5">
+      <Card className="p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-heading text-base font-bold text-foreground-950">Signed documents</h2>
+            <h2 className="font-heading text-base font-semibold text-foreground-950">Signed documents</h2>
             <p className="text-sm text-foreground-600">Before activation: send documents for e-signature below, or upload copies signed on paper.</p>
           </div>
           {signing ? <Badge tone={ready ? "success" : "warn"}>{ready ? "Ready to activate" : "Not ready"}</Badge> : null}

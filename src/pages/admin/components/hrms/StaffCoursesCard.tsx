@@ -54,7 +54,7 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
 
   const live = (rows ?? []).filter((r) => r.status !== "removed");
   const confirmed = live.filter((r) => r.status === "confirmed").map((r) => r.courseId);
-  return <Card className="p-5"><div data-testid="employee-courses">
+  return <Card className="p-4"><div data-testid="employee-courses">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold text-foreground-950">Courses</h2>
     </div>

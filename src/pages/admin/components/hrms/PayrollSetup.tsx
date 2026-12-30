@@ -107,7 +107,7 @@ export default function PayrollSetup({ periodId, xeroError = "", onClose }: { pe
 
       {s.syncedAt ? <>
         <Section title="Pay items and calendars" {...section("items")}>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 [&>*]:min-w-0">
             <Field label="Ordinary hours"><Select value={s.earningsRateId ?? ""} disabled={waiting} onChange={(e) => void setting("earningsRateId", e.target.value)} data-testid="xero-ordinary">
               <option value="">Choose…</option>{s.rates.map((r) => <option key={r.id} value={r.id} disabled={r.id === s.overtimeRateId}>{r.name}{r.id === s.overtimeRateId ? " (used for overtime)" : ""}</option>)}</Select></Field>
             <Field label="Overtime"><Select value={s.overtimeRateId ?? ""} disabled={waiting} onChange={(e) => void setting("overtimeRateId", e.target.value)} data-testid="xero-overtime">
@@ -117,7 +117,7 @@ export default function PayrollSetup({ periodId, xeroError = "", onClose }: { pe
           </div>
           <div data-testid="setup-calendars"><h3 className={HEAD}>Payroll calendars</h3><p className="mt-0.5 text-sm text-foreground-600">The calendar in Xero needs the same dates as the pay schedule.</p>
           <ul className="mt-2 divide-y divide-background-200">{s.schedules.map((q) => { const fits = q.calendarId ? q.fits.includes(q.calendarId) : false, user = (id: string) => s.schedules.find((o) => o.id !== q.id && o.calendarId === id), free = q.fits.find((id) => !user(id)), suggestion = q.calendarId && fits ? null : s.calendars.find((c) => c.id === free), used = free ? undefined : s.calendars.find((c) => c.id === q.fits[0]);
-            return <li key={q.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_16rem] sm:items-start" data-testid={`setup-schedule-${q.id}`}>
+            return <li key={q.id} className="grid grid-cols-1 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-start" data-testid={`setup-schedule-${q.id}`}>
               <div className="min-w-0 text-sm"><b>{q.name}</b><span className="block text-foreground-600">{q.from && q.to ? `Now ${fmtRange(q.from, q.to)}` : "No pay period yet"} · {q.people} {q.people === 1 ? "person" : "people"}</span>
                 {q.calendarId && !fits && q.from ? <span className="block text-foreground-900">The dates of this calendar are different in Xero.</span> : null}
                 {suggestion ? <span className="mt-1 flex flex-wrap items-center gap-2">Is it {suggestion.name}?<Button size="sm" disabled={waiting} onClick={() => void act("schedule", async () => setS(await xeroSettingsSave({ scheduleId: q.id, scheduleCalendarId: suggestion.id })))} data-testid={`setup-calendar-confirm-${q.id}`}>Confirm</Button></span>
@@ -129,7 +129,7 @@ export default function PayrollSetup({ periodId, xeroError = "", onClose }: { pe
 
         <Section title="Leave types" {...section("leave")}><div data-testid="leave-xero-match"><p className="text-sm text-foreground-600">Approved leave goes to Xero under this type. Paid leave needs a paid type; without one it stops that person. Skyline keeps the leave balances.</p>
           <ul className="mt-1 divide-y divide-background-200">{(s.skylineLeaveTypes ?? []).map((t) => { const theirs = (s.leaveTypes ?? []).filter((q) => q.isPaid === t.isPaid), hint = t.xeroLeaveTypeId ? null : likelyLeave(t.name, theirs), picked = s.leaveTypes?.find((q) => q.id === t.xeroLeaveTypeId), days = /^day/i.test(picked?.units ?? "");
-            return <li key={t.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_16rem] sm:items-start"><div className="min-w-0 text-sm"><b>{t.name}</b>{t.isPaid ? "" : " (unpaid)"}{t.xeroLeaveTypeId ? null : <> <Badge tone={t.isPaid ? "primary" : "muted"}>{t.isPaid && !hint ? "Needs a paid leave type in Xero" : "Not matched"}</Badge></>}
+            return <li key={t.id} className="grid grid-cols-1 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-start"><div className="min-w-0 text-sm"><b>{t.name}</b>{t.isPaid ? "" : " (unpaid)"}{t.xeroLeaveTypeId ? null : <> <Badge tone={t.isPaid ? "primary" : "muted"}>{t.isPaid && !hint ? "Needs a paid leave type in Xero" : "Not matched"}</Badge></>}
               {hint ? <span className="mt-1 flex flex-wrap items-center gap-2">Is it {hint.name}?<Button size="sm" disabled={waiting} onClick={() => void act("leave", async () => setS(await xeroLeaveMap(t.id, hint.id)))} data-testid={`leave-xero-confirm-${t.code}`}>Confirm</Button></span> : null}
               {days ? <span className="block text-foreground-900">Counted in days in Xero. Skyline sends hours: change it to hours in Xero.</span> : null}</div>
               <Select aria-label={`Xero leave type for ${t.name}`} value={t.xeroLeaveTypeId ?? ""} disabled={waiting} onChange={(e) => void act("leave", async () => setS(await xeroLeaveMap(t.id, e.target.value || null)))} data-testid={`leave-xero-${t.code}`}><option value="">Not matched</option>{theirs.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Select></li>; })}</ul></div></Section>
@@ -142,10 +142,10 @@ export default function PayrollSetup({ periodId, xeroError = "", onClose }: { pe
             return <li key={p.profileId} className="py-2.5" data-testid={`xero-person-${p.profileId}`}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><Avatar name={showName(p.name)} />
                 <div className="min-w-0 flex-1 basis-40 text-sm"><Link to={staffEmployeePath(p.profileId)} className="font-semibold hover:underline">{showName(p.name)}</Link><span className="block truncate text-xs text-foreground-600" title={p.email ?? undefined}>{p.email || (p.staffNumber ? `Staff ID ${p.staffNumber}` : "")}</span></div>
-                <div className="flex items-center gap-2 max-sm:w-full max-sm:pl-11"><button type="button" className="inline-flex cursor-pointer items-center gap-1 rounded sm:w-44" aria-expanded={on} aria-label={`${on ? "Hide" : "Show"} the details of ${showName(p.name)}: ${state.label}`} onClick={() => setMore((l) => (on ? l.filter((x) => x !== p.profileId) : [...l, p.profileId]))} data-testid={`xero-more-${p.profileId}`}>
+                <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap max-sm:pl-11"><button type="button" className="inline-flex cursor-pointer items-center gap-1 rounded sm:w-44" aria-expanded={on} aria-label={`${on ? "Hide" : "Show"} the details of ${showName(p.name)}: ${state.label}`} onClick={() => setMore((l) => (on ? l.filter((x) => x !== p.profileId) : [...l, p.profileId]))} data-testid={`xero-more-${p.profileId}`}>
                   <span data-testid={`xero-status-${p.profileId}`}><Badge tone={state.tone}>{state.label}</Badge></span><i className={`ri-arrow-down-s-line leading-none text-foreground-500 transition-transform duration-150 motion-reduce:transition-none ${on ? "rotate-180" : ""}`} aria-hidden="true" /></button>
                 <span className="ml-auto flex justify-end sm:w-32">{step(p)}</span></div></div>
-              {on ? <div className="mt-2 grid gap-3 rounded-md bg-background-100 p-3 text-sm sm:ml-11 sm:grid-cols-2" data-testid={`xero-details-${p.profileId}`}>
+              {on ? <div className="mt-2 grid grid-cols-1 gap-3 rounded-md bg-background-100 p-3 text-sm sm:ml-11 sm:grid-cols-2" data-testid={`xero-details-${p.profileId}`}>
                 <div className="min-w-0 space-y-1.5">{note ? <p className="break-words text-foreground-800">{note}</p> : null}
                   {items.length ? <ul className="space-y-1 text-foreground-800">{items.map((label) => <li key={label} className="flex min-w-0 items-start gap-2"><i className="ri-checkbox-blank-circle-line mt-0.5 text-xs text-foreground-500" aria-hidden="true" /><span className="min-w-0 break-words">{label}</span></li>)}</ul> : null}
                   {p.ready.warnings.map((w) => <p key={w.field} className="break-words text-foreground-700">{w.label}</p>)}

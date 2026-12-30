@@ -31,7 +31,7 @@ export default function ManageRulesLink() {
   if (!route) return null;
   return <Link to={`${rulesRoute}?menu=${encodeURIComponent(route.id)}`}
     title={`Manage rules for ${locationLabel(locations, route.id)}`}
-    className="inline-flex items-center gap-1 rounded-md border border-background-200 px-2 py-1.5 text-label text-primary-700 hover:bg-background-100">
-    <i className="ri-shield-check-line" aria-hidden="true" /> Manage Rules
+    aria-label="Manage Rules" className="inline-flex min-h-9 items-center gap-1 rounded-md border border-background-200 px-2 py-1.5 text-label text-primary-700 hover:bg-background-100">
+    <i className="ri-shield-check-line max-sm:px-0.5 max-sm:text-lg max-sm:leading-none" aria-hidden="true" /><span className="hidden sm:inline">Manage Rules</span>
   </Link>;
 }

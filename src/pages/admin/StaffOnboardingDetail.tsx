@@ -17,7 +17,11 @@ import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import OnboardingStepper from "@/pages/admin/components/hrms/OnboardingStepper";
 import PayDetailsDialog from "@/pages/admin/components/hrms/PayDetailsDialog";
-import EmploymentDialog from "@/pages/admin/components/hrms/EmploymentDialog";
+import { EmploymentPart } from "@/pages/admin/components/hrms/EmploymentDialog";
+import InfoCard, { EmailText, type InfoRow } from "@/components/hr/InfoCard";
+import { PersonHeader, PersonTabs } from "@/components/hr/PersonPage";
+import { type MenuItem } from "@/pages/admin/components/rto/overlay";
+import { openPersonMessages } from "@/lib/commPopup";
 import SendOfferDialog from "@/pages/admin/components/hrms/SendOfferDialog";
 import StaffSignedDocuments from "@/pages/admin/components/hrms/StaffSignedDocuments";
 import TrainerPayInvoices from "@/pages/admin/components/hrms/TrainerPayInvoices";
@@ -74,6 +78,10 @@ const EMAIL_TONE = { queued: "muted", sending: "muted", sent: "success", failed:
 const LINK_EMAIL_PURPOSE: Record<string, "documents" | "reupload" | "offer" | "login"> = { document_invite: "documents", reupload_invite: "reupload", offer: "offer", login_link: "login" };
 const DEFAULT_REJECT_NOTE = "Please upload this document again.";
 const HISTORY_SHOWN = 8;
+const ACTION_ICON: Record<EmployeeAction, string> = {
+  send_documents_link: "ri-mail-send-line", resend_documents_link: "ri-mail-send-line", revoke_link: "ri-link-unlink", send_reupload_link: "ri-upload-2-line", add_pay_details: "ri-money-dollar-circle-line", edit_pay_details: "ri-money-dollar-circle-line", send_offer: "ri-file-paper-2-line", resend_offer: "ri-mail-send-line",
+  resend_login: "ri-login-circle-line", withdraw_offer: "ri-arrow-go-back-line", activate: "ri-user-follow-line", resend_activation: "ri-mail-send-line", reject: "ri-close-circle-line", deactivate: "ri-user-unfollow-line", reactivate: "ri-user-follow-line", reopen: "ri-restart-line",
+};
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 // STAFF-TIDY (owner 2026-12-22, "don't show garbage"): a field with nothing in it is left out instead of showing a dash.
@@ -103,7 +111,7 @@ function RenameDoc({ doc, onSaved, onError }: { doc: StaffDocument; onSaved: () 
   return (
     <div className="flex flex-wrap items-center gap-2">
       {/* // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value. */}
-      <TextInput className="!w-56 !py-1 text-sm" value={value} maxLength={120} onChange={(e) => setValue(e.target.value)} placeholder="Name this document (e.g. Trainer matrix)" aria-label="Document name" data-testid={`staff-doc-name-${doc.id}`} />
+      <TextInput className="!w-full max-w-80 !py-1 text-sm" value={value} maxLength={120} onChange={(e) => setValue(e.target.value)} placeholder="Name this document (e.g. Trainer matrix)" aria-label="Document name" data-testid={`staff-doc-name-${doc.id}`} />
       <Button size="sm" variant="outline" disabled={busy || value.trim() === (doc.title ?? "")} onClick={() => void save()} data-testid={`staff-doc-rename-${doc.id}`}>{busy ? "Saving…" : "Rename"}</Button>
     </div>
   );
@@ -343,7 +351,7 @@ function StaffOnboardingDetailScreen() {
   const joining = employment?.joiningDate ?? null;
   // REVIEW-AFTER-OFFER (owner 2026-12-09): the offer now goes first, so documents are reviewed at any stage once submitted (the database checks the same).
   const canReview = !["applied", "invited", "rejected", "inactive"].includes(profile.status);
-  const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, profile.address_country].filter(Boolean).join(", ");
+  const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, /^(australia|au)?$/i.test((profile.address_country ?? "").trim()) ? "" : profile.address_country].filter(Boolean).join(", ");
   const checklist = staffChecklist(detail.documents, profile.is_australian_citizen);
   // STAFF-TIDY (owner 2026-12-22, "don't show garbage"): emails stay in the Emails list; uploads made together read as one line.
   type HistoryLine = { key: string; type: string; action: string; text: string; note?: string; at: string; actor: string; files?: string[] };
@@ -397,9 +405,9 @@ function StaffOnboardingDetailScreen() {
     if (next === "details") nextParams.delete("tab"); else nextParams.set("tab", next);
     setParams(nextParams);
   };
-  const tabs: Array<{ id: string; label: string; count?: number }> = [
+  const tabs: Array<{ id: string; label: string; count?: number | string }> = [
     { id: "details", label: "Details" },
-    { id: "documents", label: "Documents", count: detail.documents.length },
+    { id: "documents", label: "Documents", count: summary.required ? `${summary.uploaded} / ${summary.required}` : detail.documents.length },
     { id: "offer", label: "Offer and pay" },
     // TRAINER-PAY-INVOICES (owner 2026-12-22): a trainer's delivered hours per pay period, with their invoices.
     // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value.
@@ -409,30 +417,28 @@ function StaffOnboardingDetailScreen() {
     { id: "messages", label: "Messages" },
     { id: "emails", label: "Emails and history", count: detail.emails.length },
   ];
-  const cell = "bg-background-50 px-4 py-3";
-  const big = "mt-1 font-heading text-xl font-bold text-foreground-950";
+  // HR-SCREENS-FINISH (owner 2026-12-30): the header, menu, tabs and cards of the employee page. The step that is next is the one button; every other action is in the menu.
+  // rule-policy: technical hr-screens-finish 2026-12-30 owner (HR-SCREENS-FINISH): screen layout; which actions are possible is decided as before; no configurable value.
+  const possible = actions.filter((a) => !(statusPick && (a === "deactivate" || a === "reactivate"))), next = possible.find((a) => !EMPLOYEE_ACTION[a].danger);
+  // OFFER-FOCUS (owner 2026-12-09): while the offer details are open, the header keeps only the status; the form's own buttons do the work.
+  const menu: MenuItem[] = payOpen ? [] : [
+    ...(next ? [{ label: "Message", icon: "ri-chat-3-line", onClick: () => { void openPersonMessages("staff", profile.id).then((problem) => { if (problem) setError(`Could not open messages with ${name}: ${problem}`); }); }, testId: "message-staff" }] : []),
+    ...(statusPick ? [{ label: "Employee page", icon: "ri-user-line", onClick: () => setParams({}), testId: "staff-employee-page" }] : []),
+    ...possible.filter((a) => a !== next).map((a) => ({ label: EMPLOYEE_ACTION[a].label, icon: ACTION_ICON[a], danger: EMPLOYEE_ACTION[a].danger, onClick: () => openAction(a), testId: `staff-action-${a}` })),
+  ];
+  const role_ = activeRole ? ROLE_LABEL[activeRole] : "", job = employment?.jobTitle ?? "", started = !!joining && joining <= todayIso();
+  const has = (rows: InfoRow[]) => rows.filter((r) => r.value !== "" && r.value !== null && r.value !== undefined);
+  const trainer = (activeRole ?? application.requested_role) === "trainer";
 
   return (
     <div>
-      <Link to={STAFF_EMPLOYEES_PATH} className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-foreground-600 hover:text-foreground-900">
-        <i className="ri-arrow-left-line" aria-hidden="true" /> Employees
-      </Link>
-      <PageHeader title={name}
-        /* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */
-        subtitle={[activeRole ? ROLE_LABEL[activeRole] : "", employment?.jobTitle ?? ""].filter(Boolean).join(" · ") || undefined}
-        actions={<>
-          {/* TRAINER-STATUS-COURSES (owner 2026-12-09): Active / Inactive is a drop-down; Active for a Trainer asks for their courses first. */}
-          <span data-testid="staff-detail-status">{statusPick
-            ? <StaffStatusPick id={profile.id} name={name} status={profile.status} isTrainer={activeRole === "trainer"} size="md"
-                onDone={(m) => { setError(""); setNotice(m); void load(); }} onError={setError} />
-            : <Badge tone={STAFF_STATUS_TONE[profile.status]}>{STAFF_STATUS_LABEL[profile.status]}</Badge>}</span>
-          {/* OFFER-FOCUS (owner 2026-12-09: "remove Withdraw / reject, Send document link, Add pay details, Message"): while the offer
-              details are open, the header keeps only the status; the form's own buttons do the work. */}
-          {payOpen ? null : <MessagePersonButton kind="staff" refId={profile.id} name={name} />}
-          {payOpen ? null : actions.filter((a) => !(statusPick && (a === "deactivate" || a === "reactivate"))).map((a, i) => (
-            <Button key={a} variant={EMPLOYEE_ACTION[a].danger ? "outline" : i === 0 ? "primary" : "outline"} onClick={() => openAction(a)} data-testid={`staff-action-${a}`}>{EMPLOYEE_ACTION[a].label}</Button>
-          ))}
-        </>} />
+      <PersonHeader id={profile.id} name={name} testId="staff-header" menu={menu}
+        line={`${[role_, job].filter(Boolean).join(" · ") || "No job title yet"} · ${joining ? `${started ? "Started" : "Starts"} ${fmtDate(joining)}` : "No start date yet"}`}
+        /* TRAINER-STATUS-COURSES (owner 2026-12-09): Active / Inactive is a drop-down; Active for a Trainer asks for their courses first. */
+        status={<span data-testid="staff-detail-status">{statusPick
+          ? <StaffStatusPick id={profile.id} name={name} status={profile.status} isTrainer={activeRole === "trainer"} onDone={(m) => { setError(""); setNotice(m); void load(); }} onError={setError} />
+          : <Badge tone={STAFF_STATUS_TONE[profile.status]}>{STAFF_STATUS_LABEL[profile.status]}</Badge>}</span>}
+        main={payOpen ? null : next ? <Button onClick={() => openAction(next)} data-testid={`staff-action-${next}`}>{EMPLOYEE_ACTION[next].label}</Button> : <MessagePersonButton kind="staff" refId={profile.id} name={name} />} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       {payOpen && pay ? <PayDetailsDialog inline position={detail.application.requested_role ? ROLE_LABEL[detail.application.requested_role] : undefined} profileId={profile.id} current={pay} courses={flow?.courses} onClose={() => setPayOpen(false)}
         onSaved={(next) => { setPayOpen(false); setFlow(next); setNotice("The pay details were saved. You can send the offer letter now."); void load(); }}
@@ -445,9 +451,9 @@ function StaffOnboardingDetailScreen() {
         </p>
       ) : null}
       {flow ? (
-        <Card className="mb-4 p-5"><div data-testid="staff-onboarding-progress" data-stage={flow.stage}>
+        <Card className="mb-4 p-4"><div data-testid="staff-onboarding-progress" data-stage={flow.stage}>
           <OnboardingStepper steps={flow.steps} closed={flow.closed} />
-          <p className="mt-4 border-t border-background-200 pt-3 text-sm text-foreground-800" data-testid="staff-stage-hint">
+          <p className="mt-3 text-sm text-foreground-800" data-testid="staff-stage-hint">
             {flow.closed === "rejected" ? "This application was withdrawn or rejected. Reopen it to continue."
               : flow.closed === "inactive" ? "This person is inactive. Their record and documents are kept."
                 : stageHint}
@@ -457,26 +463,8 @@ function StaffOnboardingDetailScreen() {
           </p>
         </div></Card>
       ) : null}
-      <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-4" data-testid="staff-summary">
-        <div className={cell}><dt className="text-xs text-foreground-500">Status</dt><dd className={big}>{STAFF_STATUS_LABEL[profile.status]}</dd></div>
-        <div className={cell}><dt className="text-xs text-foreground-500">Documents in</dt><dd className="mt-1">
-        {/* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */}
-          <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{summary.required ? `${summary.uploaded} / ${summary.required}` : detail.documents.length}</button></dd></div>
-        <div className={cell}><dt className="text-xs text-foreground-500">Offer</dt><dd className="mt-1">
-          <button type="button" onClick={() => goTab("offer")} className="font-heading text-xl font-bold text-foreground-950 hover:text-primary-700">{signedOffer ? "Signed" : openOffer?.sentAt ? "Sent" : openOffer ? "Not sent" : "None yet"}</button></dd></div>
-        <div className={cell}><dt className="text-xs text-foreground-500">Start date</dt><dd className={big}>{joining ? fmtDate(joining) : "—"}</dd></div>
-      </dl>
-
-      {profile.status === "active" ? <div className="mb-4"><PayrollNote profileId={profile.id} onDone={setNotice} /></div> : null}
-      <nav className="mb-5 flex flex-wrap gap-1 border-b border-background-200" aria-label="Employee sections">
-        {tabs.map((item) => (
-          <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} onClick={() => goTab(item.id)} data-testid={`staff-tab-${item.id}`}
-            className={`-mb-px cursor-pointer border-b-2 px-4 py-2.5 text-sm font-medium ${tab === item.id ? "border-primary-500 text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>
-            {item.label}
-            {item.count !== undefined ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-0.5 text-2xs tabular-nums text-foreground-700">{item.count}</span> : null}
-          </button>
-        ))}
-      </nav>
+      {profile.status === "active" ? <PayrollNote profileId={profile.id} onDone={setNotice} /> : null}
+      <PersonTabs tabs={tabs} active={tab} onPick={goTab} testId="staff-tab" />
 
       {profile.status === "applied" && openJob ? (
         <p className={`mb-4 ${NOTICE}`} data-testid="staff-hire-hint">
@@ -488,53 +476,30 @@ function StaffOnboardingDetailScreen() {
       {summary.expiringSoon ? <p className={`mb-4 ${ALERT}`} data-testid="staff-detail-expiring">A document expires within {EXPIRING_SOON_DAYS} days or has expired. Check the dates below.</p> : null}
 
       {tab === "details" ? (<>
-        <Card className="p-5">
-          <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Details</h2>
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Row label="Email">{profile.email}</Row><Row label="Mobile">{formatPhone(profile.phone_e164)}</Row>
-            <Row label="Date of birth">{profile.date_of_birth}</Row><Row label="Address">{address}</Row>
-            <Row label="Australian citizen">{profile.is_australian_citizen === null ? "" : profile.is_australian_citizen ? "Yes" : "No"}</Row>
-            <Row label="Nationality">{profile.nationality}</Row><Row label="Passport number">{profile.passport_number}</Row>
-            {profile.is_australian_citizen === false || profile.visa_subclass ? <Row label="Visa">{[profile.visa_subclass, profile.visa_conditions].filter(Boolean).join(" · ")}</Row> : null}
-            <Row label="Emergency contact">{[profile.emergency_name, profile.emergency_relationship, profile.emergency_phone_e164].filter(Boolean).join(" · ")}</Row>
-            <Row label="Applied">{when(profile.created_at)}</Row>
-            <Row label="Documents submitted">{when(application.submitted_at)}</Row>
-            <Row label="Resume">
-              {application.resume_path && !application.files_purged_at ? (
-                <button type="button" className="cursor-pointer font-semibold text-foreground-950 hover:underline" data-testid="staff-resume-view"
-                  onClick={() => void view(`Resume: ${application.resume_filename ?? "resume"}`, application.resume_path!, application.resume_mime)}>
-                  {application.resume_filename ?? "Open resume"}
-                </button>
-              ) : ""}
-            </Row>
-            <Row label="Login"><span data-testid="staff-login-state">{flow ? accountText(flow.account, when) : detail.hasAccount ? "Yes" : "None yet"}</span></Row>
-            <Row label="Admin console access">{detail.hasCmsAccess ? "Yes (Admin)" : "No"}</Row>
-          </dl>
-          {liveLinks.length ? (
-            <div className="mt-4 border-t border-background-200 pt-3 text-xs text-foreground-600" data-testid="staff-live-link">
-              {liveLinks.filter((l) => l.purpose !== "offer").map((l) => <p key={l.id}>Live {l.purpose === "account" ? "sign-in" : l.purpose === "reupload" ? "re-upload" : "document"} link until {fmtDay(l.expiresAt)}{l.lastSeenAt ? ` · last opened ${when(l.lastSeenAt)}` : " · not opened yet"}</p>)}
-            </div>
-          ) : null}
-        </Card>
-        <Card className="mt-6 p-5"><div data-testid="staff-employment">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-heading text-base font-bold text-foreground-950">Employment</h2>
-          <Button size="sm" variant="outline" onClick={() => setEditingEmployment(true)} data-testid="staff-employment-edit">{employment ? "Edit employment" : "Add employment details"}</Button>
-        </div>
-        {employment ? (
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Row label="Job title">{employment.jobTitle}</Row><Row label="Department">{employment.department}</Row>
-            <Row label="Job type">{employment.employmentType ? EMPLOYMENT_TYPE_LABEL[employment.employmentType] : ""}</Row>
-            <Row label="Work location">{employment.workLocation || (employment.locationId ? "" : <span className="text-foreground-500">Choose one from HR › Locations</span>)}</Row>
-            <Row label="Pay type">{employment.payType ? PAY_TYPE_LABEL[employment.payType] : <span className="text-foreground-500">Set with the pay details</span>}</Row>
-            <Row label="Manager">{employment.managerId ? <Link to={`${STAFF_EMPLOYEES_PATH}/${employment.managerId}`} className="font-semibold text-foreground-950 hover:underline">{employment.managerName ?? "Manager"}</Link> : ""}</Row>
-            <Row label="Joining date">{joining ? fmtDate(joining) : <span className="text-foreground-500">Set with the pay details</span>}</Row>
-          </dl>
-        ) : <p className="text-sm text-foreground-600">No employment details yet. Hiring from Candidates fills them in from the job; the pay details add the rest.</p>}
-      </div></Card>
+        <div className="space-y-4">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2"><div className="min-w-0 space-y-4">
+          <InfoCard title="Personal" testId="staff-personal" rows={has([{ label: "Name", value: name }, { label: "Date of birth", value: profile.date_of_birth ? fmtDate(profile.date_of_birth) : "" },
+            { label: "Australian citizen", value: profile.is_australian_citizen === null ? "" : profile.is_australian_citizen ? "Yes" : "No" }, { label: "Nationality", value: profile.nationality }, { label: "Passport number", value: profile.passport_number },
+            { label: "Visa", value: [profile.visa_subclass, profile.visa_conditions].filter(Boolean).join(" · ") }])} />
+          <InfoCard title="Contact and address" testId="staff-contact" rows={has([{ label: "Email", value: <EmailText value={profile.email ?? ""} /> }, { label: "Mobile", value: formatPhone(profile.phone_e164) }, { label: "Home address", value: address },
+            { label: "Login", value: flow ? accountText(flow.account, when) : detail.hasAccount ? "Yes" : "None yet", testId: "staff-login-state" }, { label: "Admin console access", value: detail.hasCmsAccess ? "Yes (Admin)" : "No" }])} />
+          {profile.emergency_name || profile.emergency_phone_e164 ? <InfoCard title="Emergency contact" testId="staff-emergency" rows={has([{ label: "Name", value: profile.emergency_name }, { label: "Phone", value: profile.emergency_phone_e164 ? formatPhone(profile.emergency_phone_e164) : "" }, { label: "Relationship", value: profile.emergency_relationship }])} /> : null}
+        </div><div className="min-w-0 space-y-4">
+          <InfoCard title="Job" testId="staff-employment" onEdit={() => setEditingEmployment(true)}
+            editing={editingEmployment ? <EmploymentPart profileId={profile.id} active={profile.status === "active"} employment={employment} onClose={() => setEditingEmployment(false)} onSaved={(saved) => { setEditingEmployment(false); setDetail(saved); setNotice("The employment details were saved."); }} /> : null}
+            rows={[{ label: "Job title", value: employment?.jobTitle }, { label: "Job type", value: employment?.employmentType ? EMPLOYMENT_TYPE_LABEL[employment.employmentType] : "" }, { label: "Work location", value: employment?.workLocation }, { label: "Department", value: employment?.department },
+              { label: "Manager", value: employment?.managerId ? <Link to={`${STAFF_EMPLOYEES_PATH}/${employment.managerId}`} className="font-semibold text-foreground-950 hover:underline">{employment.managerName ?? "Manager"}</Link> : "" },
+              { label: "Pay type", value: employment?.payType ? PAY_TYPE_LABEL[employment.payType] : <span className="text-foreground-600">Set with the pay details</span>, fixed: true }, { label: "Start date", value: joining ? fmtDate(joining) : <span className="text-foreground-600">Set with the pay details</span>, fixed: true }]} />
+          <InfoCard title="Application" testId="staff-application" rows={has([{ label: "Applied", value: when(profile.created_at) }, { label: "Documents submitted", value: when(application.submitted_at) },
+            { label: "Resume", value: application.resume_path && !application.files_purged_at ? <button type="button" className="cursor-pointer break-all text-left font-semibold text-foreground-950 hover:underline" data-testid="staff-resume-view"
+              onClick={() => void view(`Resume: ${application.resume_filename ?? "resume"}`, application.resume_path!, application.resume_mime)}>{application.resume_filename ?? "Open resume"}</button> : "" }])}>
+            {liveLinks.some((l) => l.purpose !== "offer") ? <div className="mt-3 border-t border-background-200 pt-3 text-xs text-foreground-600" data-testid="staff-live-link">
+              {liveLinks.filter((l) => l.purpose !== "offer").map((l) => <p key={l.id}>Live {l.purpose === "account" ? "sign-in" : l.purpose === "reupload" ? "re-upload" : "document"} link until {fmtDay(l.expiresAt)}{l.lastSeenAt ? ` · last opened ${when(l.lastSeenAt)}` : " · not opened yet"}</p>)}</div> : null}
+          </InfoCard>
+        </div></div>
       {detail.jobApplications.length ? (
-        <Card className="mt-6 p-5"><div data-testid="staff-job-applications">
-          <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Job applications</h2>
+        <Card className="p-4"><div data-testid="staff-job-applications">
+          <h2 className="mb-3 font-heading text-base font-semibold text-foreground-950">Job applications</h2>
           <ul className="space-y-3 text-sm">
             {detail.jobApplications.map((j) => (
               <li key={j.id} className="rounded-md border border-background-200 px-3 py-2">
@@ -554,10 +519,10 @@ function StaffOnboardingDetailScreen() {
         </div></Card>
       ) : null}
       {/* // rule-policy: technical trainer-drawer-courses 2026-12-21 owner (TRAINER-DRAWER-COURSES, "Add on employees plz"): a trainer's courses and training.gov.au qualifications, as Employee › Courses; display only, no configurable value. */}
-      {(activeRole ?? application.requested_role) === "trainer" ? <div className="mt-6"><StaffCoursesCard profileId={profile.id} onSaved={(m) => { setNotice(m); setError(""); }} /></div> : null}
+      {trainer ? <StaffCoursesCard profileId={profile.id} onSaved={(m) => { setNotice(m); setError(""); }} /> : null}
       {/* // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the questions SLIT added to the staff registration form, shown as they were asked (fixed rules STUDIO-FORMS-REST); no configurable value. */}
-      {detail.registrationForm ? <Card className="mt-6 p-5"><div data-testid="staff-registration-questions">
-        <div className="mb-1 flex flex-wrap items-center gap-3"><h2 className="flex-1 font-heading text-base font-bold text-foreground-950">Registration form</h2>
+      {detail.registrationForm ? <Card className="p-4"><div data-testid="staff-registration-questions">
+        <div className="mb-1 flex flex-wrap items-center gap-3"><h2 className="flex-1 font-heading text-base font-semibold text-foreground-950">Registration form</h2>
           <Button size="sm" variant="outline" disabled={printing} title="The form with this person's answers, as a PDF on the letterhead in use. Nothing is stored." data-testid="staff-registration-pdf"
             onClick={() => { setPrinting(true); setPrintError(""); const form = detail.registrationForm!, d = detailsOf(profile as unknown as Record<string, unknown>);
               void import("@/lib/staffFormPdf").then(async (m) => { const bytes = await m.staffFormPdf(m.staffFormHtml(d, form.added, form.answers, name, form.label)); const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
@@ -567,39 +532,40 @@ function StaffOnboardingDetailScreen() {
         {printError ? <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{printError}</p> : null}
         {detail.registrationForm.added.length ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{staffFormAsked(detail.registrationForm, detailsOf(profile as unknown as Record<string, unknown>), detail.registrationForm.answers).map((x) => <Row key={x.field.key} label={x.field.label}>{answerText(x.field, detail.registrationForm!.answers[x.field.key] ?? "") || <span className="text-foreground-500">Not answered</span>}</Row>)}</dl> : null}
       </div></Card> : null}
-      </>) : null}
+      </div></>) : null}
 
       {tab === "documents" ? (<>
-        <Card className="p-5">
-          <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Documents</h2>
+        <Card className="p-4">
+          <h2 className="mb-3 font-heading text-base font-semibold text-foreground-950">Documents</h2>
           {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Documents are not reviewed at this stage."}</p> : null}
           {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE, "make documents as table format ... show all uploaded docs"): every file on the person's record in one table; display only, no configurable value. */}
           {/* // rule-policy: technical staff-docs-compact 2026-12-22 owner (STAFF-DOCS-COMPACT, "table is coming clutter"): one line per file; optional types without a file in one line below; display only. */}
           <div className="overflow-x-auto rounded-md border border-background-200">
-          <table className="w-full text-sm" data-testid="staff-documents">
-            <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600">
+          <table className="w-full text-sm max-md:block" data-testid="staff-documents">
+            <thead className="bg-background-100 max-md:hidden text-left text-xs font-semibold text-foreground-600">
               {/* // rule-policy: technical staff-docs-compact 2026-12-22 owner (STAFF-DOCS-COMPACT): display / design data; no configurable value. */}
-              <tr><th className="px-3 py-2">Document</th><th className="px-3 py-2">File</th><th className="px-3 py-2">Added</th><th className="px-3 py-2">Expires</th><th className="px-3 py-2">Status</th><th className="w-20 px-2 py-2"><span className="sr-only">Actions</span></th></tr>
+              <tr><th className="px-3 py-2">Document</th><th className="px-3 py-2 max-md:hidden">File</th><th className="px-3 py-2 max-md:hidden">Added</th><th className="px-3 py-2 max-md:hidden">Expires</th><th className="px-3 py-2">Status</th><th className="w-20 px-2 py-2"><span className="sr-only">Actions</span></th></tr>
             </thead>
-            <tbody className="divide-y divide-background-200">
+            <tbody className="divide-y divide-background-200 max-md:block">
             {docLines.filter((l) => !(l.muted && !l.required)).map((l) => {
               const d = l.doc;
               const expanded = !!d && openDocs.includes(d.id);
               return (
                 <Fragment key={l.key}>
-                <tr className={l.muted ? "bg-background-50 text-foreground-500" : ""} data-testid={d ? `staff-doc-row-${d.id}` : `staff-doc-line-${l.key}`}>
-                  <td className="px-3 py-1.5 font-medium text-foreground-950">{l.label}{l.type ? <span className="ml-1.5 text-xs font-normal text-foreground-500">{l.type}</span> : null}{l.note ? <span className="block text-xs font-normal text-foreground-950">{l.note}</span> : null}</td>
-                  <td className="max-w-[16rem] truncate px-3 py-1.5 text-xs text-foreground-600" title={l.file ?? ""}>{l.file ?? "—"}</td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600">{l.date ? fmtDate(l.date) : "—"}</td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600">{l.expiry ? <Expiry date={l.expiry} bare /> : "—"}</td>
-                  <td className="whitespace-nowrap px-3 py-1.5">{l.badge}</td>
+                <tr className={`max-md:flex max-md:flex-wrap max-md:items-start max-md:py-1.5 ${l.muted ? "bg-background-50 text-foreground-500" : ""}`} data-testid={d ? `staff-doc-row-${d.id}` : `staff-doc-line-${l.key}`}>
+                  <td className="min-w-0 px-3 py-1.5 font-medium text-foreground-950 max-md:flex-1">{l.label}{l.type ? <span className="ml-1.5 text-xs font-normal text-foreground-500">{l.type}</span> : null}{l.note ? <span className="block text-xs font-normal text-foreground-950">{l.note}</span> : null}
+                    {l.file ? <span className="block text-xs font-normal text-foreground-600 [overflow-wrap:anywhere] md:hidden">{l.file}{l.date ? ` · ${fmtDate(l.date)}` : ""}</span> : null}{l.expiry ? <span className="block text-xs font-normal md:hidden"><Expiry date={l.expiry} /></span> : null}</td>
+                  <td className="max-w-[16rem] truncate px-3 py-1.5 max-md:hidden text-xs text-foreground-600" title={l.file ?? ""}>{l.file ?? "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600 max-md:hidden">{l.date ? fmtDate(l.date) : "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600 max-md:hidden">{l.expiry ? <Expiry date={l.expiry} bare /> : "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 max-md:order-last max-md:w-full max-md:pt-0">{l.badge}</td>
                   <td className="whitespace-nowrap px-2 py-1 text-right">
                     {l.open && !application.files_purged_at ? <Button size="sm" variant="ghost" icon="ri-eye-line" onClick={l.open} aria-label={`Preview ${l.label}`} data-testid={d ? `staff-doc-view-${d.id}` : undefined} /> : null}
                     {d ? <Button size="sm" variant="ghost" icon={expanded ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-label={expanded ? "Hide details" : "Show details"} aria-expanded={expanded}
                       onClick={() => setOpenDocs((h) => (h.includes(d.id) ? h.filter((x) => x !== d.id) : [...h, d.id]))} data-testid={`staff-doc-details-${d.id}`} /> : null}
                   </td>
                 </tr>
-                {expanded && d ? <tr><td colSpan={6} className="space-y-2 bg-background-50 px-3 pb-3 pt-1">
+                {expanded && d ? <tr className="max-md:block"><td colSpan={6} className="space-y-2 max-md:block bg-background-50 px-3 pb-3 pt-1">
                     <RenameDoc doc={d} onSaved={async () => { await load(); }} onError={setError} />
                     <ExtractedDetails doc={d} held={held?.held} />
                     {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): Reject as before (reviewable stage, not already rejected), now inside the row's details. */}
@@ -621,47 +587,20 @@ function StaffOnboardingDetailScreen() {
       ) : null}
       </>) : null}
 
-      {tab === "offer" ? (<>
-      
-
+      {tab === "offer" ? (<div className="space-y-4">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2"><div className="min-w-0 space-y-4">
       {pay && (flow?.documentsApproved || pay.completedAt || OFFER_DETAILS_STATUSES.includes(profile.status)) ? (
-        <Card className="mt-6 p-5"><div data-testid="staff-pay-details">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-heading text-base font-bold text-foreground-950">Pay details <span className="ml-2 align-middle"><Badge tone={flow?.payComplete ? "success" : "warn"}>{flow?.payComplete ? "Complete" : "Needed before the offer"}</Badge></span></h2>
-            {OFFER_DETAILS_STATUSES.includes(profile.status) ? <Button size="sm" variant="outline" onClick={() => setPayOpen(true)} data-testid="staff-pay-details-edit">{pay.completedAt ? "Edit offer details" : "Add offer details"}</Button> : null}
-          </div>
-          {pay.completedAt ? (
-            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Row label="Position">{pay.employment?.jobTitle}</Row>
-              <Row label="Job type">{pay.employment?.employmentType ? EMPLOYMENT_TYPE_LABEL[pay.employment.employmentType] : ""}</Row>
-              <Row label="Work location">{pay.employment?.workLocation}</Row>
-              <Row label="Start date">{pay.employment?.joiningDate ? fmtDate(pay.employment.joiningDate) : ""}</Row>
-              <Row label="Pay">{pay.pay.payBasis === "salary" ? `${money(pay.pay.rate)} a year` : pay.pay.payBasis === "hourly" ? `${money(pay.pay.rate)} an hour` : ""}</Row>
-              <Row label="Pay type">{pay.pay.payScheduleName}{pay.employment?.payType ? ` (${PAY_TYPE_LABEL[pay.employment.payType]})` : ""}</Row>
-              <Row label="Hours per week">{pay.pay.ordinaryHoursWeek ?? (pay.employment?.employmentType === "contract" || pay.employment?.employmentType === "casual" ? "As agreed" : "")}</Row>
-              <Row label="Reporting manager">{pay.employment?.managerName}</Row>
-              <Row label="Xero employee">{pay.pay.xeroEmployeeName || pay.pay.xeroEmployeeId || <span className="text-foreground-500">Not set yet</span>}</Row>
-            </dl>
-          ) : <p className="text-sm text-foreground-600">{flow?.payProblem ?? "Add the pay details to continue."} They fill the offer letter and set up payroll.</p>}
-        </div></Card>
+        <InfoCard title="Pay details" testId="staff-pay-details" status={<Badge tone={flow?.payComplete ? "success" : "warn"}>{flow?.payComplete ? "Complete" : "Needed before the offer"}</Badge>}
+          action={pay.completedAt ? "Edit" : "Add"} onEdit={OFFER_DETAILS_STATUSES.includes(profile.status) ? () => setPayOpen(true) : undefined}
+          rows={pay.completedAt ? has([{ label: "Position", value: pay.employment?.jobTitle }, { label: "Job type", value: pay.employment?.employmentType ? EMPLOYMENT_TYPE_LABEL[pay.employment.employmentType] : "" }, { label: "Work location", value: pay.employment?.workLocation },
+            { label: "Start date", value: pay.employment?.joiningDate ? fmtDate(pay.employment.joiningDate) : "" }, { label: "Pay", value: pay.pay.payBasis === "salary" ? `${money(pay.pay.rate)} a year` : pay.pay.payBasis === "hourly" ? `${money(pay.pay.rate)} an hour` : "" },
+            { label: "Pay type", value: `${pay.pay.payScheduleName ?? ""}${pay.employment?.payType ? ` (${PAY_TYPE_LABEL[pay.employment.payType]})` : ""}` }, { label: "Hours per week", value: pay.pay.ordinaryHoursWeek ?? (pay.employment?.employmentType === "contract" || pay.employment?.employmentType === "casual" ? "As agreed" : "") },
+            { label: "Reporting manager", value: pay.employment?.managerName }, { label: "Xero employee", value: pay.pay.xeroEmployeeName || pay.pay.xeroEmployeeId || <span className="text-foreground-600">Not set yet</span> }]) : []}>
+          {pay.completedAt ? null : <p className="text-sm text-foreground-600">{flow?.payProblem ?? "Add the pay details to continue."} They fill the offer letter and set up payroll.</p>}
+        </InfoCard>
       ) : null}
-
-      {/* PAYROLL-ONE-PLACE (owner 2026-12-29): active and former staff have the one Payroll card; before that, what the person entered is checked here */}
-      {profile.status === "active" || profile.status === "inactive" ? <><div className="mt-6"><PayrollCard profileId={profile.id} onChanged={() => void load()} /></div><LeaveBalancesCard className="mt-4" profileId={profile.id} /></> : <><BankDetailsCard profileId={profile.id} onChanged={() => void load()} />
-      <Card className="mt-6 p-5"><div data-testid="staff-tax-super">
-        <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Tax and super</h2>
-        {profile.tax_residency || profile.super_choice ? (
-          <>
-            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{taxSuperRows(profile).map(([label, value]) => <Row key={label} label={label}>{value}</Row>)}</dl>
-          </>
-        ) : <p className="text-sm text-foreground-600">Not answered yet. The person answers the tax questions on their onboarding link, which never asks for the tax file number. Payroll takes their super.</p>}
-      </div></Card>
-      </>}
-
-
-
-        <Card className="mt-6 p-5"><div data-testid="staff-offer-card">
-          <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Offer</h2>
+        <Card className="p-4"><div data-testid="staff-offer-card">
+          <h2 className="mb-3 font-heading text-base font-semibold text-foreground-950">Offer</h2>
           {openOffer || signedOffer ? (
             <ul className="space-y-2 text-sm">
               {[signedOffer, openOffer].filter(Boolean).map((o) => (
@@ -680,16 +619,24 @@ function StaffOnboardingDetailScreen() {
           ) : <p className="text-sm text-foreground-600">No offer yet. It is made from a template once the documents are in and the pay details are added.</p>}
           {flow?.offerLetter ? <p className="mt-2 text-xs text-foreground-600" data-testid="staff-offer-template">Letter “{flow.offerLetter.title}” made from the “{flow.offerLetter.templateName}” template on {when(flow.offerLetter.createdAt)}. Later template edits do not change it.</p> : null}
         </div></Card>
-      </>) : null}
+      </div>
+      {/* PAYROLL-ONE-PLACE (owner 2026-12-29): active and former staff have the one Payroll card; before that, what the person entered is checked here */}
+      {statusPick ? null : <div className="min-w-0 space-y-4"><BankDetailsCard profileId={profile.id} onChanged={() => void load()} />
+        <InfoCard title="Tax and super" testId="staff-tax-super" rows={profile.tax_residency || profile.super_choice ? has(taxSuperRows(profile).map(([label, value]) => ({ label, value }))) : []}>
+          {profile.tax_residency || profile.super_choice ? null : <p className="text-sm text-foreground-600">Not answered yet. The person answers the tax questions on their onboarding link, which never asks for the tax file number. Payroll takes their super.</p>}
+        </InfoCard></div>}
+      </div>
+      {statusPick ? <><PayrollCard profileId={profile.id} onChanged={() => void load()} /><LeaveBalancesCard profileId={profile.id} /></> : null}
+      </div>) : null}
 
       {/* // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value. */}
-      {tab === "hours" ? ((activeRole ?? application.requested_role) === "trainer" ? <TrainerPayInvoices profileId={profile.id} /> : <EmployeePayHours profileId={profile.id} />) : null}
+      {tab === "hours" ? (trainer ? <TrainerPayInvoices profileId={profile.id} /> : <EmployeePayHours profileId={profile.id} />) : null}
       {tab === "signing" ? <SubjectSigningPanel type="employee" id={profile.id} name={name} /> : null}
       {tab === "messages" ? <EmployeeMessages profileId={profile.id} /> : null}
 
-      {tab === "emails" ? (<>
-        <Card className="p-5"><div data-testid="staff-emails">
-          <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Emails</h2>
+      {tab === "emails" ? (<div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <Card className="min-w-0 p-4"><div data-testid="staff-emails">
+          <h2 className="mb-3 font-heading text-base font-semibold text-foreground-950">Emails</h2>
           {detail.emails.length ? (
             <ul className="divide-y divide-background-200 text-sm">
               {detail.emails.map((e) => (
@@ -710,9 +657,9 @@ function StaffOnboardingDetailScreen() {
           ) : <p className="text-sm text-foreground-600">No emails yet.</p>}
         </div></Card>
 
-      <Card className="mt-6 p-5"><div data-testid="staff-history">
-        <h2 className="mb-1 font-heading text-base font-bold text-foreground-950">History</h2>
-        <p className="mb-3 text-xs text-foreground-600">Newest first. Emails are listed above.</p>
+      <Card className="min-w-0 p-4"><div data-testid="staff-history">
+        <h2 className="mb-1 font-heading text-base font-semibold text-foreground-950">History</h2>
+        <p className="mb-3 text-xs text-foreground-600">Newest first.</p>
         {flow ? (
           <>
           <ol className="relative space-y-2.5 border-l border-background-200 pl-4" data-testid="staff-timeline">
@@ -742,7 +689,7 @@ function StaffOnboardingDetailScreen() {
           </ol>
         )}
       </div></Card>
-      </>) : null}
+      </div>) : null}
       </>}
 
       <Modal open={preview !== null} title={preview?.title ?? ""} onClose={() => setPreview(null)}
@@ -823,9 +770,6 @@ function StaffOnboardingDetailScreen() {
 
       {offerOpen ? <SendOfferDialog profileId={profile.id} name={name} email={profile.email} resend={offerOpen === "resend"} autoSend={offerAuto && offerOpen === "send"} onClose={() => { setOfferOpen(null); setOfferAuto(false); void load(); }}
         onDone={(result, message) => { setOfferOpen(null); setOfferAuto(false); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
-
-      {editingEmployment ? <EmploymentDialog profileId={profile.id} active={profile.status === "active"} employment={employment} onClose={() => setEditingEmployment(false)}
-        onSaved={(next) => { setEditingEmployment(false); setDetail(next); setNotice("The employment details were saved."); }} /> : null}
 
       <Modal open={shownLink !== null} title="Email is switched off: pass this link on" onClose={() => setShownLink(null)}
         footer={<Button onClick={() => setShownLink(null)}>I have copied it</Button>}>

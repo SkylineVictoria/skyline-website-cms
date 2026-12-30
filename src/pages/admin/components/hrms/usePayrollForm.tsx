@@ -11,6 +11,7 @@ import { Steps } from "@/pages/admin/components/cohorts-simple/batchKit";
 import LoadingState from "@/components/ui/LoadingState";
 import ReasonBox from "@/components/ui/ReasonBox";
 import AddressFields from "@/components/shared/wizard/AddressFields";
+import { withUnit } from "@/lib/addressUnit";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { getPayroll, previewPayroll, savePayroll, xeroCall, xeroMap, type Payroll, type PayrollInput, type TaxForm, type XeroAddResult, type XeroArrived, type XeroStaff } from "@/lib/hrmsApi";
@@ -219,7 +220,8 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
   };
   const day = (v: string) => (v ? fmtDate(v, { day: "numeric", month: "short", year: "numeric" }) : ""), schedule = d.schedules.find((s) => s.id === h.payScheduleId), taxed = taxText(h.tax), superSaved = !!h.super.choice && !superMissing({ ...EMPTY_SUPER, ...h.super, bsb: "", accountNumber: "" }, !!h.super.last3).length;
   const part_ = (id: string, heading: string, children: ReactNode, note?: ReactNode) => <section className="space-y-3" data-testid={id}>{heading && steps ? <h3 className={HEAD}>{heading}</h3> : null}{note ? <p className="text-xs text-foreground-600">{note}</p> : null}{children}</section>;
-  const grid = (children: ReactNode) => <div className="grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-2">{children}</div>;
+  // boxes beside the phone and the address are as high as they are
+  const grid = (children: ReactNode, high = false) => <div className={`grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-2 ${high ? "[&_input]:min-h-[46px]" : ""}`}>{children}</div>;
   const nameBox = (key: "firstName" | "lastName", label: string) => <div><Field label={label} required><TextInput value={who[key]} maxLength={100} disabled={off} autoComplete="off" aria-invalid={!!problems[key]} onChange={(e) => { setWho((w) => ({ ...w, [key]: e.target.value })); clear(key); }} data-testid={`payroll-${key}`} /></Field>{bad(key)}{there(key)}</div>;
 
   const birth = known("dateOfBirth", "Date of birth", day(h.dateOfBirth), text("dateOfBirth", "Date of birth", { type: "date" }));
@@ -228,7 +230,7 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
     {/* rule-policy: technical payroll-address-tfn 2026-12-29 owner (PAYROLL-ADDRESS-TFN): the address is searched and picked, as in the application form; typed only when the search is unavailable; the rules are in fixedRules.ts; no configurable value. */}
     <fieldset disabled={off} className="min-w-0"><AddressFields key={`address-${phoneKey}`} idPrefix="payroll-address-" testIdPrefix="payroll-" searchOnly australiaOnly searchLabel="Home address" value={{ street: form.address.line1, line2: form.address.line2, suburb: form.address.suburb, state: form.address.state, postcode: form.address.postcode, country: "Australia" }}
       errors={{ street: problems.line1, line2: problems.line2, suburb: problems.suburb, state: problems.state, postcode: problems.postcode }} onChange={(field, value) => { if (field !== "country") home({ [field === "street" ? "line1" : field]: value }); }}
-      onPick={(pick) => home({ line1: pick.line, line2: pick.line2, suburb: pick.suburb, state: pick.state.toUpperCase(), postcode: pick.postcode })} /></fieldset>
+      onPick={(found) => { const pick = withUnit(found); home({ line1: pick.line, line2: pick.line2, suburb: pick.suburb, state: pick.state.toUpperCase(), postcode: pick.postcode }); }} /></fieldset>
     {h.address.line1 && form.address.line1 === h.address.line1 && !(form.address.suburb && form.address.state && form.address.postcode) ? <p className="mt-1 text-xs text-foreground-700" data-testid="payroll-address-part">Saved now, not complete: {[h.address.line2, h.address.line1, h.address.suburb, h.address.state, h.address.postcode].filter(Boolean).join(", ")}</p> : null}
     {there("address", now?.address ? () => { setPhoneKey((n) => n + 1); home({ line1: now.address!.line1 ?? "", line2: now.address!.line2 ?? "", suburb: now.address!.suburb ?? "", state: now.address!.state ?? "", postcode: now.address!.postcode ?? "" }); } : undefined)}</div>;
   const inXeroTick = contractor ? null : <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-500" checked={form.inXero} disabled={off} onChange={(e) => patch({ inXero: e.target.checked })} data-testid="payroll-in-xero" /><span><b className="font-semibold">Paid through Xero payroll</b><span className="block text-foreground-600">Off: everything is saved in Skyline and nothing goes to Xero.</span></span></label>;
@@ -283,9 +285,9 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
     {elsewhere.length && !part ? <Message title="Their name or email is missing.">Add it on their page, under Details.</Message> : null}
     {part === "personal" ? grid(<>{nameBox("firstName", "First name")}{nameBox("lastName", "Last name")}{birth}</>) : null}
     {part === "contact" ? grid(<><div>{person?.hasLogin ? <Field label="Email" hint="They sign in with this email, so it stays."><TextInput value={who.email} disabled readOnly data-testid="payroll-email" /></Field>
-      : <><Field label="Email" required><EmailField value={who.email} onChange={(email) => { setWho((w) => ({ ...w, email })); setEmailError(null); clear("email"); }} kind="hr_staff" context="admin" recordId={profileId} savedEmail={person?.email ?? null} serverError={emailError} onStatusChange={(_status, blocking) => setEmailStops(blocking)} aria-invalid={!!problems.email} disabled={off} maxLength={254} autoComplete="off" inputMode="email" data-testid="payroll-email" /></Field>{bad("email")}{there("email")}</>}</div>{phone}{address}</>) : null}
+      : <><Field label="Email" required><EmailField value={who.email} onChange={(email) => { setWho((w) => ({ ...w, email })); setEmailError(null); clear("email"); }} kind="hr_staff" context="admin" recordId={profileId} savedEmail={person?.email ?? null} serverError={emailError} onStatusChange={(_status, blocking) => setEmailStops(blocking)} aria-invalid={!!problems.email} disabled={off} maxLength={254} autoComplete="off" inputMode="email" data-testid="payroll-email" /></Field>{bad("email")}{there("email")}</>}</div>{phone}{address}</>, true) : null}
     {part === "pay" ? jobPay : part === "bank" ? bankPart : part === "tax" ? taxPart : part === "super" ? superPart : null}
-    {steps ? <>{step(0, part_("payroll-contact", "", grid(<>{phone}{birth}{address}</>)))}{step(1, jobPay)}{step(2, <>{bankPart}{superPart}</>)}{step(LAST, <>{taxPart}{summary}{planPart}</>)}</> : planPart}
+    {steps ? <>{step(0, part_("payroll-contact", "", grid(<>{phone}{birth}{address}</>, true)))}{step(1, jobPay)}{step(2, <>{bankPart}{superPart}</>)}{step(LAST, <>{taxPart}{summary}{planPart}</>)}</> : planPart}
     {Object.values(problems).some(Boolean) && asked ? <p role="alert" className={ALERT} data-testid="payroll-check">Nothing was saved. Check the {steps ? "boxes" : "box"} marked above.</p> : null}
   </div>;
   const saving = part || at === LAST || warning || failed, size = part ? "sm" as const : "md" as const;

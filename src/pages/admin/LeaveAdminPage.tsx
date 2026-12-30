@@ -463,7 +463,7 @@ export function BalanceTable({ data, onAdjust }: { data: LeaveBalances; onAdjust
               <td data-label="" className="font-semibold text-foreground-950">{b.name}{b.isPaid ? "" : <span className="ml-1 text-xs text-foreground-500">(unpaid)</span>}</td>
               <td className="num">{b.requiresBalance ? hoursLabel(b.balanceHours) : <span className="text-foreground-400">—</span>}</td>
               <td className="num">{b.availableHours === null ? <span className="text-foreground-400">no limit</span> : hoursLabel(b.availableHours)}</td>
-              <td className="num">{Number(b.pendingHours) ? hoursLabel(b.pendingHours) : ""}</td>
+              <td className={`num ${Number(b.pendingHours) ? "" : "blank"}`}>{Number(b.pendingHours) ? hoursLabel(b.pendingHours) : ""}</td>
               <td className="px-3 py-2 text-xs text-foreground-600">{METHOD_LABEL[b.accrualMethod]}{b.accrualMethod === "long_service" && b.qualifyingYears !== null ? ` · ${Number(b.serviceYears ?? 0).toFixed(1)} of ${b.qualifyingYears} years` : ""}</td>
               {onAdjust ? <td data-label="" className="text-right">{b.requiresBalance ? <Button size="sm" variant="outline" onClick={() => onAdjust(b.leaveTypeId)} data-testid={`leave-adjust-${b.code}`}>Adjust</Button> : null}</td> : null}
             </tr>

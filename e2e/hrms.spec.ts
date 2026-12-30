@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createAdmin, resetRateLimits, setHrMailMode, signInAsAdmin, signInThroughTheForm, signOutEverywhere, signedInClient, sql, staffAt, choose, selectOf, applyAsStaff, inDays, linkToken, onboard, pdfFor, staffAdmin, waitForHrMail } from "./support";
+import { createAdmin, resetRateLimits, setHrMailMode, signInAsAdmin, signInThroughTheForm, signOutEverywhere, signedInClient, sql, staffAt, choose, selectOf, applyAsStaff, inDays, linkToken, onboard, pdfFor, staffAction, staffActions, staffAdmin, staffTab, waitForHrMail } from "./support";
 
 /**
  * HRMS (time & attendance, leave, public holidays, pay periods, Payroll and Xero) in the browser, against the LOCAL lab only.
@@ -525,7 +525,7 @@ const unlinkXero = (before: string, people: string, sid: string) => sql(`set ses
 async function playAddresses(page: Page) {
   const world = { down: false, asked: [] as string[] };
   await page.route("**/functions/v1/address-search*", (route) => { if (route.request().method() === "OPTIONS") return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" } }); world.asked.push((route.request().postDataJSON() as { q: string }).q);
-    return route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(world.down ? { ok: false } : { ok: true, suggestions: [{ line: "9 New St", line2: "", suburb: "Coburg", state: "VIC", postcode: "3058" }, { line: "9 New St", line2: "Unit 4", suburb: "Coburg", state: "VIC", postcode: "3058" }] }) }); });
+    return route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(world.down ? { ok: false } : { ok: true, suggestions: [{ line: "9 New St", line2: "", suburb: "Coburg", state: "VIC", postcode: "3058" }, { line: "Unit 4 9 New St", line2: "", suburb: "Coburg", state: "VIC", postcode: "3058" }] }) }); });
   const pick = async (text: string, n: number) => { await page.getByTestId("payroll-address_search").fill(text); await page.locator("#payroll-address-street-results").getByRole("option").nth(n).click(); };
   return { world, pick };
 }
@@ -674,7 +674,7 @@ test("Payroll after activating somebody from onboarding: the form follows in the
     if (route.request().method() !== "POST" || (route.request().postDataJSON() as { action?: string }).action !== "activate") return route.continue();
     sql(`set session_replication_role = replica; update hr.staff_profiles set status = 'active' where id = '${who.id}'`); await route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ ok: true, activated: true }) });
   });
-  await signOutEverywhere(page); await signInAsAdmin(page, admin.email); await page.goto(`/admin/staff/employees/${who.id}`); await page.getByTestId("staff-action-activate").click(); await page.getByTestId("staff-joining-date").fill(today()); await page.getByTestId("staff-decision-confirm").click();
+  await signOutEverywhere(page); await signInAsAdmin(page, admin.email); await page.goto(`/admin/staff/employees/${who.id}`); await staffAction(page, "activate"); await page.getByTestId("staff-joining-date").fill(today()); await page.getByTestId("staff-decision-confirm").click();
   await expect(page.getByTestId("payroll-form")).toBeVisible(); await expect(page.getByRole("dialog")).toHaveCount(1); await expect(page.getByTestId("payroll-changes")).toContainText("Choose the payroll calendar"); await page.getByTestId("payroll-cancel").click(); await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByTestId("payroll-note")).toContainText("Not in Xero yet"); unlinkXero(before, `'${who.id}'`, "");
 });
@@ -691,5 +691,51 @@ for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone
     await page.getByTestId("staff-tax_residency-resident").click(); await page.getByTestId("staff-tax_free_threshold-yes").click(); await page.getByTestId("staff-study_loan-no").click(); if (process.env.E2E_SHOTS_DIR) await takeShot(page, `${process.env.E2E_SHOTS_DIR}/wizard-tax-${label}.png`);
     await page.getByTestId("staff-tax_residency-foreign").click(); await expect(page.getByTestId("staff-tax-foreign")).toBeVisible(); await expect(page.getByTestId("staff-tax_free_threshold-yes")).toHaveCount(0); expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width); await page.getByTestId("staff-next").click();
     await expect(page.getByTestId("staff-review-tax")).toContainText("Foreign resident"); await expect(page.getByTestId("staff-problems")).toContainText("All required fields are complete."); await expect.poll(() => sql(`select tax_residency || '/' || tax_free_threshold || '/' || study_loan from hr.staff_profiles where id = '${p.id}'`)).toBe("foreign//no"); await page.getByTestId("staff-submit").click(); await expect.poll(() => sql(`select status from hr.staff_profiles where id = '${p.id}'`)).toBe("documents_submitted");
+  });
+}
+
+// HR-SCREENS-FINISH (owner 2026-12-30): somebody still onboarding has the header, menu, tabs and cards of the employee page, with every action and stage.
+for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone", { width: 390, height: 844 }]] as const) {
+  test(`Onboarding page (${label}): one header, one main button, every action in the menu, cards, nothing cut off`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const admin = await createAdmin(`onb-${label}`), client = await signedInClient(admin.email), shot = async (name: string) => { if (process.env.E2E_SHOTS_DIR) await takeShot(page, `${process.env.E2E_SHOTS_DIR}/onboarding-${name}-${label}.png`); };
+    const applied = await applyAsStaff(`onba${label}`), offer = await staffAt(client, `onbo${label}`, "offer_sent");
+    await signInAsAdmin(page, admin.email); await page.setViewportSize(size);
+    await page.goto(`/admin/staff/employees/${applied.id}`);
+    const header = page.getByTestId("staff-header"); await expect(header).toContainText("No start date yet"); await expect(page.getByTestId("staff-summary")).toHaveCount(0);
+    expect(await staffActions(page)).toEqual(["Add pay details", "Send document link", "Withdraw / reject"]); await expect(page.locator("[data-testid^='onboarding-step-']")).toHaveCount(9);
+    await fitsAll(page, size, "the new applicant"); await shot("applied");
+    await page.goto(`/admin/staff/employees/${offer.id}`);
+    expect(await staffActions(page)).toEqual(["Send the offer email again", "Withdraw offer", "Withdraw / reject"]); await header.getByRole("button", { name: /^More for / }).click(); await shot("menu"); await expect(page.getByTestId("message-staff")).toBeVisible(); await page.keyboard.press("Escape");
+    await expect(page.getByTestId("staff-personal")).toContainText("6 May 1990"); await expect(page.getByTestId("staff-contact")).toContainText("Melbourne"); await expect(page.getByTestId("staff-emergency")).toContainText("Sibling"); await fitsAll(page, size, "Details"); await shot("details");
+    // the job is edited in its card
+    await page.getByTestId("staff-employment-edit").click(); await page.getByTestId("staff-employment-department").fill("Kitchen"); await fitsAll(page, size, "the job form"); await page.getByTestId("staff-employment-save").click(); await expect(page.getByTestId("staff-employment")).toContainText("Kitchen");
+    for (const tab of ["documents", "offer", "emails"] as const) { await staffTab(page, tab); await expect(page.getByTestId(tab === "documents" ? "staff-documents" : tab === "offer" ? "bank-bsb" : "staff-timeline")).toBeVisible(); await fitsAll(page, size, tab); await shot(tab); }
+    await staffTab(page, "documents"); await page.locator("[data-testid^='staff-doc-details-']").first().click(); await fitsAll(page, size, "a document's details"); expect(await page.getByTestId("staff-documents").evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), "the documents fit without sliding").toBeLessThanOrEqual(1); await shot("document-open");
+  });
+
+  // "The floating Logi button must never cover a button or field, on desktop or phone, on any admin screen or drawer."
+  test(`Logi (${label}) never covers a button, field or word, wherever it was put, and is always there`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const admin = await createAdmin(`logi-${label}`); await signInAsAdmin(page, admin.email); await page.setViewportSize(size);
+    const uid = sql(`select id from auth.users where email = '${admin.email}'`), logi = page.getByTestId("assistant-launcher");
+    const covered = () => page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("[data-testid=assistant-launcher]"); if (!el) return ["Logi is missing"]; const r = el.getBoundingClientRect(); if (!el.checkVisibility({ visibilityProperty: true })) return ["Logi is hidden"];
+      if (r.left < 0 || r.top < 0 || r.right > document.documentElement.clientWidth || r.bottom > innerHeight) return ["Logi is off the screen"]; if (!el.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))) return ["Logi is behind something"];
+      // a button or field counts with its whole box, a text with its words (the empty rest of a row is free); in the page header only the header counts, the page scrolls behind it
+      return [...document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [role=button], [role=combobox], td, dd, dt, h1, h2")].filter((e) => { if (el.contains(e) || !e.checkVisibility({ visibilityProperty: true }) || (el.dataset.docked === "true" && !e.closest("header"))) return false; const words = document.createRange(); words.selectNodeContents(e); return [...(e.matches("td, dd, dt, h1, h2") ? words.getClientRects() : [e.getBoundingClientRect()])].some((b) => b.width > 1 && b.height > 1 && b.left < r.right - 1 && b.right > r.left + 1 && b.top < r.bottom - 1 && b.bottom > r.top + 1); }).map((e) => (e.getAttribute("aria-label") ?? e.textContent ?? e.tagName).slice(0, 40)); });
+    const person = sql("select id from hr.staff_profiles where status = 'active' order by created_at desc limit 1");
+    const places = [{ edge: "right", offset: 700, min: false }, { edge: "right", offset: 300, min: false }, { edge: "top", offset: 860, min: false }, { edge: "bottom", offset: 700, min: false }, { edge: "left", offset: 400, min: true }];
+    for (const [i, at] of ["/admin/staff/employees", `/admin/staff/employees/${person}`, `/admin/staff/employees/${person}?view=onboarding`, "/admin/staff/payroll", "/admin/staff/leave", "/admin/students", "/admin/settings"].entries()) for (const place of i < 2 ? places : [places[0], places[2]]) {
+      await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`logi-launcher:${uid}`, JSON.stringify(place)]); await page.goto(at); await expect(logi).toBeVisible(); await expect(page.locator("main h1").first()).toBeVisible();
+      for (const y of [0, 170, 390, 2000]) { await page.evaluate((to) => scrollTo(0, to), y); await expect.poll(covered, { message: `${at}, ${place.edge} ${place.offset}, scrolled ${y}`, timeout: 4000 }).toEqual([]); }
+      if (label === "phone" || place.edge === "top") await expect(logi).toHaveAttribute("data-docked", "true");
+    }
+    // a menu opened under it moves it away; in a drawer it is behind the drawer; a press opens it; dragged out of the header it stays where it is put
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [`logi-launcher:${uid}`, JSON.stringify(places[2])]); await page.goto(`/admin/staff/employees/${person}`); await expect(logi).toBeVisible();
+    if (process.env.E2E_SHOTS_DIR) await takeShot(page, `${process.env.E2E_SHOTS_DIR}/logi-${label}.png`);
+    if (label === "desktop") { const b = (await logi.boundingBox())!; await page.mouse.move(b.x + 18, b.y + 18); await page.mouse.down(); await page.mouse.move(1000, 600, { steps: 5 }); await page.mouse.move(1380, 760, { steps: 5 }); await page.mouse.up(); await expect(logi).toHaveAttribute("data-docked", "false"); await expect(logi).toHaveAttribute("data-edge", "right"); await expect.poll(covered).toEqual([]); if (process.env.E2E_SHOTS_DIR) await takeShot(page, `${process.env.E2E_SHOTS_DIR}/logi-dragged.png`); }
+    await page.getByTestId("assistant-open").or(page.getByTestId("assistant-restore")).click(); await expect(page.getByTestId("assistant-drawer")).toBeVisible();
+    await page.waitForTimeout(500); expect(await page.evaluate(() => { const l = document.querySelector("[data-testid=assistant-launcher]")!.getBoundingClientRect(), d = document.querySelector("[data-testid=assistant-drawer]")!, x = document.elementFromPoint((l.left + l.right) / 2, (l.top + l.bottom) / 2); return d.contains(x) || !!x?.closest("[data-testid=assistant-drawer-layer]"); }), "a drawer is above Logi").toBe(true);
   });
 }

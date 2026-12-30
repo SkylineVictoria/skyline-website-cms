@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 
 export interface InfoRow { label: string; value: ReactNode; testId?: string; /** Cannot be added here. */ fixed?: boolean; wide?: boolean }
+/** An email address that breaks after its @ when it has to. */
+export function EmailText({ value }: { value: string }) { const at = value.indexOf("@") + 1; return <span className="[overflow-wrap:anywhere]">{value.slice(0, at)}<wbr />{value.slice(at)}</span>; }
 export default function InfoCard({ title, status, rows = [], action = "Edit", onEdit, editing, more, children, className = "", testId }: {
   title: string; status?: ReactNode; rows?: InfoRow[]; /** The words of its one button. */ action?: string; onEdit?: () => void; /** The form, in place of the values. */ editing?: ReactNode; /** Small extra buttons beside Edit. */ more?: ReactNode; /** Under the values. */ children?: ReactNode; className?: string; testId?: string;
 }) {

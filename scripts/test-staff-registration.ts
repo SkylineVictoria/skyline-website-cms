@@ -4823,6 +4823,17 @@ test("onboarding classify (STAFF-BULK-SCAN): the student scanner says which docu
   assert.equal(refused.status, 400, "a sent link cannot scan");
 });
 
+test("HR-SCREENS-FINISH: a unit the address service writes before the number goes to its own line on the Payroll form", async () => {
+  const { withUnit } = await import("../src/lib/addressUnit");
+  const split = (line: string, line2 = "") => { const r = withUnit({ line, line2 }); return [r.line2, r.line]; };
+  assert.deepEqual(split("Unit 801 200 Spencer St"), ["Unit 801", "200 Spencer St"]);
+  assert.deepEqual(split("Shop 5 200 Spencer St"), ["Shop 5", "200 Spencer St"]);
+  assert.deepEqual(split("Unit 5 Level 2 10a-12 Lab Rd"), ["Unit 5 Level 2", "10a-12 Lab Rd"]);
+  // left as they are: no unit, no number after it, a street that starts with such a word, a unit that has its own line already
+  for (const same of ["200 Spencer St", "Unit 12 Smith St", "Lot 5 Smith Rd", "10 Shop St"]) assert.deepEqual(split(same), ["", same]);
+  assert.deepEqual(split("12 Smith St", "Unit 3"), ["Unit 3", "12 Smith St"]);
+});
+
 test("onboarding address_search: the student form's Geoscape lookup through the private link, typing as the fallback", async () => {
   assert.ok((onboard.ACTIONS as readonly string[]).includes("address_search"));
   const open = { hr_svc_onboarding_open: { data: { readOnly: false, mode: "documents" } } };

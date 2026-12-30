@@ -39,7 +39,7 @@ export default function AddressFields({ idPrefix, value, errors, onChange, testI
     const problem = errors.street || errors.suburb || errors.state || errors.postcode || errors.line2 || errors.country;
     if (picked && !searching) {
       return <div data-testid={testId("address_picked")}>
-        <WizardLabel htmlFor={`${idPrefix}street`}>Address</WizardLabel>
+        <WizardLabel htmlFor={`${idPrefix}street`}>{australiaOnly && searchLabel ? searchLabel : "Address"}</WizardLabel>
         <div className="flex items-start gap-3 rounded-md border border-background-300 bg-background-50 px-3 py-2.5">
           <i className="ri-map-pin-line mt-0.5 text-base leading-none text-primary-600" aria-hidden="true" />
           <span className="min-w-0 flex-1 text-sm text-foreground-950">{(australian ? [value.line2, value.street, `${value.suburb} ${value.state.toUpperCase()} ${value.postcode}`]

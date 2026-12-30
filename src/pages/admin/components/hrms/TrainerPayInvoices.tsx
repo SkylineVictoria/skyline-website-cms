@@ -41,7 +41,7 @@ export default function TrainerPayInvoices({ profileId }: { profileId: string })
   const totals = (data?.periods ?? []).reduce((t, p) => ({ hours: t.hours + p.hours, billable: t.billable + p.billable, non: t.non + p.nonBillable }), { hours: 0, billable: 0, non: 0 });
 
   return (
-    <Card className="p-5" data-testid="trainer-pay-invoices">
+    <Card className="p-4" data-testid="trainer-pay-invoices">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
         <h2 className="font-heading text-base font-bold text-foreground-950">Hours and invoices</h2>

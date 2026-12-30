@@ -66,7 +66,7 @@ export default function PayrollCard({ profileId, onChanged }: { profileId: strin
   const load = useCallback(async () => { try { setD(await getPayroll(profileId)); setError(""); } catch (e) { setError(messageOf(e)); } }, [profileId]);
   useEffect(() => { setFull(null); void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
-  if (!d) return <Card className="p-5">{error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="panel" rows={5} label="Loading payroll" />}</Card>;
+  if (!d) return <Card className="p-4">{error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="panel" rows={5} label="Loading payroll" />}</Card>;
 
   const h = d.here, x = d.xero, p = x.person, matched = xeroMatched(x), rows = p?.compare ?? [], pay = d.pay, bank = full ? { ...full, bsb: formatBsb(full.bsb) } : null;
   const differs = matched ? rows.filter((c) => c.here && c.there && ["different", "payroll"].includes(c.state)) : [];

@@ -35,7 +35,7 @@ export default function TrainerDevelopmentCard({ profileId }: { profileId: strin
   const cutoff = since.toISOString().slice(0, 10);
   const recent = (k: Row["kind"]) => rows.some((r) => r.kind === k && r.activity_on >= cutoff);
 
-  return <Card className="p-5"><div data-testid="trainer-development">
+  return <Card className="p-4"><div data-testid="trainer-development">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold text-foreground-950">Professional development and industry currency</h2>
       <Button size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="trainer-development-add">Add activity</Button>

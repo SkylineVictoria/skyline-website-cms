@@ -34,7 +34,7 @@ export default function EmployeePayHours({ profileId }: { profileId: string }) {
 
     // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
   return (
-    <Card className="p-5" data-testid="employee-pay-hours">
+    <Card className="p-4" data-testid="employee-pay-hours">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
         <h2 className="font-heading text-base font-bold text-foreground-950">Hours</h2>

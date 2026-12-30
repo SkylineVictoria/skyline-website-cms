@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_API_URL } from "./env";
-import { PASSWORD, choose, createAdmin, createAuthUser, createStudentLogin, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, sql } from "./support";
+import { PASSWORD, choose, createAdmin, createAuthUser, createStudentLogin, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, sql, staffAction } from "./support";
 
 /**
  * STAFF-ATTENDANCE / SKYLINE-DESKTOP (owner 2026-12-24) in the browser, against the LOCAL lab only: the switches, a punch from the website, the phone and the
@@ -374,7 +374,7 @@ test("ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a com
     await page.goto(`/admin/staff/timesheets?period=${pid}`); await expect(page).toHaveURL(/staff\/attendance\?.*tab=hours/);
     await page.getByTestId(`timesheet-row-${P}`).click(); await page.getByTestId(`timesheet-reject-${P}`).click(); await check("decision-note", page.getByTestId("decision-confirm"));
     await page.getByTestId(`timesheet-row-${P}`).click(); await page.locator("[data-testid^='punch-correct-']").first().click(); await check("correction-reason", page.getByTestId("correction-save"));
-    await page.goto(`/admin/staff/employees/${apid}`); await page.getByTestId("staff-action-reject").first().click(); await check("staff-decision-note", page.getByTestId("staff-decision-confirm"));
+    await page.goto(`/admin/staff/employees/${apid}`); await staffAction(page, "reject"); await check("staff-decision-note", page.getByTestId("staff-decision-confirm"));
     await page.goto("/admin/users"); await page.getByRole("button", { name: "Invite user" }).click(); await check("invite-reason", page.getByRole("dialog").last().getByRole("button", { name: "Send invite" }));
     await c.close();
   }

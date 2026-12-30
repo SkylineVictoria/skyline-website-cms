@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import {
-  PASSWORD, PDF, anonClient, signOutEverywhere, createStudentLogin, latestLink, signInThroughTheForm, candidateAction, createAdmin, createAuthUser, createEditor, employeeAction, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, staffTab, waitForHrMail, choose, selectOf } from "./support";
+  PASSWORD, PDF, anonClient, signOutEverywhere, createStudentLogin, latestLink, signInThroughTheForm, candidateAction, createAdmin, createAuthUser, createEditor, employeeAction, staffAction, staffActionShown, staffActions, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, staffTab, waitForHrMail, choose, selectOf } from "./support";
 
 // Staff > Employees (HR-02g) in the browser, against the LOCAL lab stack only: the sidebar, tabs, every lifecycle action with its
 // confirmation dialog (withdraw, deactivate, reactivate, reject, reopen, links), failed emails with Retry, and the status history.
@@ -81,7 +81,7 @@ test("withdraw an offer: the dialog needs a note, the status goes back and the o
   await signInAsAdmin(page, admin.email);
   await page.goto(`/admin/staff/employees/${p.id}`);
   await expectStatus(page, "Offer sent");
-  await page.getByTestId("staff-action-withdraw_offer").click();
+  await staffAction(page, "withdraw_offer");
   await expect(page.getByTestId("staff-action-status")).toContainText("Offer sent");
   await expect(page.getByTestId("staff-action-status")).toContainText("Documents submitted");
   await expect(page.getByTestId("staff-decision-confirm")).toBeDisabled(); await expect(page.getByTestId("still-missing")).toContainText("a reason of at least 5 characters"); // ATTENDANCE-APPROVALS
@@ -131,7 +131,7 @@ test("a staff offer asks its question before the letter is shown", async ({ page
     sql(`update hr.sign_templates set body_html = body_html || '<p>Your desk: {{x_desk}}</p>' where id = '${id}'`);
     await signInAsAdmin(page, admin.email);
     await page.goto(`/admin/staff/employees/${p.id}`);
-    await page.getByTestId("staff-action-send_offer").click();
+    await staffAction(page, "send_offer");
     await choose(page.getByTestId("offer-letter-template"), id);
     await expect(page.getByTestId("offer-questions")).toContainText("Desk");
     await expect(page.getByTestId("offer-preview-next")).toBeDisabled();
@@ -156,7 +156,7 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await expectStatus(page, "Documents submitted");
 
   // An uploaded PDF instead of a template: a protected one is refused before anything is sent.
-  await page.getByTestId("staff-action-send_offer").click();
+  await staffAction(page, "send_offer");
   await choose(page.getByTestId("offer-letter-template"), "__upload");
   await page.getByTestId("offer-upload-file").setInputFiles({ name: "locked.pdf", mimeType: "application/pdf", buffer: await protectedPdf() });
   await page.getByTestId("offer-send-confirm").click(); // OFFER-PREVIEW-INLINE (2026-12-09): an uploaded letter is sent from the same screen, no Next
@@ -179,11 +179,11 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await expectStatus(page, "Applied");
   await employeeAction(page, "send_documents_link");
   await expectStatus(page, "Invited");
-  await expect(page.getByTestId("staff-action-resend_documents_link")).toHaveText("Resend link");
-  await page.getByTestId("staff-action-revoke_link").click();
+  await expect(await staffActionShown(page, "resend_documents_link")).toHaveText("Resend link");
+  await staffAction(page, "revoke_link");
   await expect(page.getByTestId("staff-action-status")).toContainText("does not change");
   await page.getByTestId("staff-decision-confirm").click();
-  await expect(page.getByTestId("staff-action-revoke_link")).toHaveCount(0);
+  expect(await staffActions(page)).not.toContain("Revoke link");
   await expectStatus(page, "Invited");
 });
 
@@ -309,7 +309,7 @@ test("Employees > Onboarding: every person shows the stepper and the buttons of 
     await expect(page.getByTestId("onboarding-stepper")).toBeVisible();
     await expect(page.locator("[data-testid^='onboarding-step-']")).toHaveCount(9);
   };
-  const buttons = async () => (await page.locator("[data-testid^='staff-action-']").allInnerTexts()).filter((t) => !/^Now:/.test(t));
+  const buttons = () => staffActions(page);
   const stage = () => page.getByTestId("staff-onboarding-progress");
 
   await open(manual.email, manualId);
@@ -338,7 +338,7 @@ test("Employees > Onboarding: every person shows the stepper and the buttons of 
 
   // The buttons work for the older kinds of record: the manual candidate gets the document link (which hires them for the job)...
   await open(manual.email, manualId);
-  await page.getByTestId("staff-action-send_documents_link").click();
+  await staffAction(page, "send_documents_link");
   await expect(page.getByTestId("staff-action-hire-note")).toContainText("E2E Stages");
   await page.getByTestId("staff-decision-confirm").click();
   await expectStatus(page, "Invited");
@@ -432,7 +432,7 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await expect(copy).not.toContainText("Archived");
   // Choose the template explicitly before previewing the letter.
   await page.goto(`/admin/staff/employees/${p.id}`);
-  await page.getByTestId("staff-action-send_offer").click();
+  await staffAction(page, "send_offer");
   await expect(page.getByTestId("offer-letter-template")).toHaveValue("");
   await choose(page.getByTestId("offer-letter-template"), { label: name });
   await expect(page.getByTestId("offer-letter-preview")).toContainText("Dear E2E, you start as Trainer on");

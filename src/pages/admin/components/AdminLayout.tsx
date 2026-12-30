@@ -159,6 +159,8 @@ export default function AdminLayout() {
             <div id="admin-header-slot" className="mx-3 hidden min-w-0 max-w-xl flex-1 md:block" />
 
             <div className="relative flex items-center gap-2">
+              {/* HR-SCREENS-FINISH: Logi's place when it would cover something (LogiLauncher) */}
+              <div id="logi-dock" className="empty:hidden" />
               {user.role === "Admin" ? <><ManageRulesLink /><CommPopup /></> : null}
               {/* Weekly: courses whose last scheduled cycle ends within a year. */}
               {user.role === "Admin" ? <MasterTimetableDue weeklyPopup /> : null}

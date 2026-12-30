@@ -20781,5 +20781,32 @@
       "ef2c05fc52fb81d496597b0298d26892f496a40670870e45dcd3b34adfaf0518",
       "f88ee192e34669917b416a3b3e8d2cdc4843785567e087a3d3d225f5c73ec5c1"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "hr-screens-finish",
+    "reason": "HR-SCREENS-FINISH (owner 2026-12-30): the looks and layout of the HR screens and where the Logi button sits; the database and the functions decide what is allowed, as before.",
+    "fingerprints": [
+      "034ba25280068a89adf2d519fc7bea1a8aa54ef323ec47c618231753ab859011",
+      "1b40a6a6c0266e18fa40757cc95e2b3e0401770ab67c0cf22f5565315a2afd54",
+      "258e2f51f0b18c7c2559602b820b63486f801ac1ca07533ae8a2a10f9a47e7dc",
+      "2eafb3576d4a14d046bf59b6d07bd8995fc5c396fc9c7473a1c041fa190495a5",
+      "3cb88aff1ddf23b130674673c77d469779b9e02163f81ec001395778664e4215",
+      "42161997c61412df3a9cf452969dfe43fa56415a51daf8b476db1c29b59c8a2c",
+      "48f836347e0e24aa6a91f3eb07c14b02cb484ead5b1eed78ec4512da91ba41f5",
+      "4f77d302373763cf7b718d64b86c6ec09ec1e985fcc021cb0e025e020679bfaf",
+      "6dccc9fe7a679921843d33d5f5f3da0dfb76c22c996172f30c86739ce5cc1fac",
+      "7cac8557ae9cd6394b9f1370b6c2c57cf1c7ff58f925252b7d4bfbed65c113fb",
+      "ba03925b86d70e1a5867e9ae37f8b82f23e0a2faec249609ed6938a15b0d3d39",
+      "ba3797987c7b267a3bee49d1caac5a0198f8e66f83dc117fe8786e0b2f6acd5c",
+      "bf298dd3e8d4db24fd0dc64c1030a3a5e2388e842bd698663146b198c1c8b3c0",
+      "c3b443d83ea4c9709d2f6932b87c1b1b9e583bcabf83a6aa393beb1314f38c6a",
+      "ca557292a3ec849445cbe3acd1dff9aee4e8d56e3ed2da75a7b9c8da55adf09b",
+      "dd92bc73019e71c097f06c12da37456d2c46a01e82cd673dfd86ea2c80d6d459",
+      "e749f0d5510c9061155a458a64904f2dab4b22c00c8303ce994de6f7bf1dcaba",
+      "f320b3463689543d96959d2c9c79910a411db51dacd4168a0345f20b4c4a1b65",
+      "f99908dffa63dac8ee5d927daf21b26acf359edbafb1a7b20dd04cc4e59453db",
+      "fbb573af1fc1338a92a11cee0d1a096fb321f13876f8ae790dc320619a3577c5"
+    ]
   }
 ]

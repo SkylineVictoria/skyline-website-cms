@@ -2,7 +2,7 @@
 // rule-policy: technical hr-screens-compact 2026-12-29 owner (HR-SCREENS-COMPACT): screen layout; what may be saved is decided on the server (fixedRules.ts); no configurable value.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ALERT } from "@/components/hr/HrUi";
-import InfoCard from "@/components/hr/InfoCard";
+import InfoCard, { EmailText } from "@/components/hr/InfoCard";
 import EmergencyContactFields from "@/components/shared/wizard/EmergencyContactFields";
 import { Button } from "@/pages/admin/components/ui";
 import { saveEmergencyContact, type EmergencyContact, type EmployeeDetail } from "@/lib/employeesApi";
@@ -47,7 +47,7 @@ export default function PersonDetails({ employee, onSaved }: { employee: Employe
       <InfoCard title="Personal" testId="employee-personal" onEdit={() => setEditing("personal")} editing={editing === "personal" ? <PayrollPartForm profileId={employee.id} part="personal" person={person} onClose={close} onDone={done} /> : null}
         rows={[{ label: "Name", value: showName(`${employee.firstName} ${employee.lastName}`) }, { label: "Date of birth", value: later(day(p?.date_of_birth)), testId: "employee-birth" }]} />
       <InfoCard title="Contact and address" testId="employee-contact" onEdit={() => setEditing("contact")} editing={editing === "contact" ? <PayrollPartForm profileId={employee.id} part="contact" person={person} onClose={close} onDone={done} /> : null}
-        rows={[{ label: "Email", value: <span className="break-all">{employee.email}</span> }, { label: "Mobile", value: formatPhone(employee.phone) }, { label: "Home address", value: later(address), testId: "employee-address" },
+        rows={[{ label: "Email", value: <EmailText value={employee.email} /> }, { label: "Mobile", value: formatPhone(employee.phone) }, { label: "Home address", value: later(address), testId: "employee-address" },
           { label: "My HR sign-in", value: `${signIn}${employee.status === "active" && signIn !== "Can sign in" ? ". Cannot punch in yet." : ""}`, testId: "employee-login-state", fixed: true }]} />
       </div><div className="min-w-0 space-y-4">
       <InfoCard title="Job" testId="employee-job" onEdit={() => setEditing("job")} editing={editing === "job" ? <EmploymentPart profileId={employee.id} active={employee.status === "active"} employment={(job ?? null) as StaffEmployment | null} onClose={close} onSaved={() => done("Job details saved.")} /> : null}

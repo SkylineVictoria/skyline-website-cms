@@ -10,7 +10,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(316);
+select plan(318);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 -- SLIT's day is Melbourne's: from 13:00 UTC it is already tomorrow there, so the dates below never come from the server's own clock (current_date).
@@ -761,6 +761,11 @@ select pg_temp.as_postgres();
 select is((select string_agg(changed_as || ':' || field, ',' order by changed_as, field) from public.student_profile_changes where student_id = 'e8000000-0000-0000-0000-0000000000a0'),
   'agent:dob,agent:first_name,agent:mobile,staff:dob,staff:first_name,staff:last_name', 'PROFILE-LOCK staff and agent changes are logged with who made them');
 select is((select (details->>'first_name') || '|' || (details->>'dob') from public.enrollment_students where id = 'e8000000-0000-0000-0000-0000000000a0'), 'Zz Agentfix|2000-07-08', 'PROFILE-LOCK the corrections are on the student record');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
+-- ADDRESS-UNIT-EVERYWHERE (owner 2026-12-30): the unit (line 2) is changed with the street from the profile, and documents to sign print it with the postcode
+select is(public.student_profile_save('e8000000-0000-0000-0000-000000000020', '{"address_type": "Australian Address", "au_line2": "Unit 801", "au_street": "200 Spencer St", "au_suburb": "Melbourne", "au_state": "VIC", "au_zip": "3000"}') ? 'changed', true, 'ADDRESS-UNIT the student changes the unit with the street');
+select pg_temp.as_postgres();
+select is(hr.sign_subject('student', 'e8000000-0000-0000-0000-000000000020') -> 'values' ->> 'student.address', 'Unit 801, 200 Spencer St, Melbourne, VIC, 3000', 'ADDRESS-UNIT a document to sign keeps the unit and the postcode');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
 -- INDUCTION-COMPLETES (owner 2026-12-16): a student in no running session is told the induction has not started (no code asked, no failure counted)
 select is((select (j->>'ok') || '|' || coalesce(j->>'notStarted', '-') || '|' || (j->>'error') from (select public.induction_session_join() j) x), 'false|true|Your induction hasn''t started yet.',

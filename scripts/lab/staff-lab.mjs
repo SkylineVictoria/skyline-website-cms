@@ -652,7 +652,7 @@ function startMockGeoscape() {
         geoscape.calls++;
         geoscape.queries.push(String(body.query ?? ""));
         if (/outage/i.test(String(body.query))) { res.writeHead(500); return res.end("{}"); }
-        const results = /nowhere/i.test(String(body.query)) ? [] : [{ formatted: "12 SMITH ST, MELBOURNE VIC 3000" }, { formatted: "UNIT 3, 12 SMITH ST, CARLTON VIC 3053" }];
+        const results = /nowhere/i.test(String(body.query)) ? [] : [{ formatted: "12 SMITH ST, MELBOURNE VIC 3000" }, { formatted: "UNIT 3 12 SMITH ST, CARLTON VIC 3053" }];
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ results, attribution: "Lab mock" }));
       });

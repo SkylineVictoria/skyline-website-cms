@@ -86,7 +86,7 @@ Supabase secrets are project-wide; the prefix gives no function isolation. Exist
 | EF_HR_EMAIL_FROM, EF_HR_ADMIN_NOTIFY_TO (comma-separated, <= 10), EF_HR_PUBLIC_SITE_URL (https origin for link emails) | staff-register, staff-onboarding, staff-admin (HR-02d) | not secret; missing = that mail is marked failed / links refused with 503 |
 | EF_OPENAI_API_URL | staff-onboarding reader | LAB ONLY: redirects the OpenAI reader to a mock, honoured only with a local SUPABASE_URL; never set hosted |
 | EF_ADDRESS_SEARCH_GEOSCAPE_KEY | address-search (student form), staff-onboarding `address_search` (staff wizard) | Geoscape Verify Autocomplete key, sent from the server only (never the browser); set hosted since 2026-10-29 |
-| EF_ADDRESS_SEARCH_API_URL | staff-onboarding `address_search` | LAB ONLY: redirects the Geoscape lookup to a mock, honoured only with a local SUPABASE_URL; never set hosted |
+| EF_ADDRESS_SEARCH_API_URL | staff-onboarding and document-signing `address_search` | LAB ONLY: redirects the Geoscape lookup to a mock, honoured only with a local SUPABASE_URL; never set hosted |
 | EF_POSTMARK_API_URL | HR mail | LAB ONLY: redirects Postmark to a mock, honoured only with a local SUPABASE_URL; never set hosted |
 | EF_CAPTCHA_SECRET_KEY (secret) | staff-register | Cloudflare Turnstile secret; `local-mock` works only against a local SUPABASE_URL; unset = every application refused |
 | EF_HR_RETENTION_MONTHS | staff-admin `purge` | 1-120, default 6: files of applications rejected longer ago are deleted by the retention job |

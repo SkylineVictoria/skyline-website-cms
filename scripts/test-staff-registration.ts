@@ -4823,15 +4823,27 @@ test("onboarding classify (STAFF-BULK-SCAN): the student scanner says which docu
   assert.equal(refused.status, 400, "a sent link cannot scan");
 });
 
-test("HR-SCREENS-FINISH: a unit the address service writes before the number goes to its own line on the Payroll form", async () => {
-  const { withUnit } = await import("../src/lib/addressUnit");
-  const split = (line: string, line2 = "") => { const r = withUnit({ line, line2 }); return [r.line2, r.line]; };
-  assert.deepEqual(split("Unit 801 200 Spencer St"), ["Unit 801", "200 Spencer St"]);
-  assert.deepEqual(split("Shop 5 200 Spencer St"), ["Shop 5", "200 Spencer St"]);
-  assert.deepEqual(split("Unit 5 Level 2 10a-12 Lab Rd"), ["Unit 5 Level 2", "10a-12 Lab Rd"]);
-  // left as they are: no unit, no number after it, a street that starts with such a word, a unit that has its own line already
-  for (const same of ["200 Spencer St", "Unit 12 Smith St", "Lot 5 Smith Rd", "10 Shop St"]) assert.deepEqual(split(same), ["", same]);
-  assert.deepEqual(split("12 Smith St", "Unit 3"), ["Unit 3", "12 Smith St"]);
+test("ADDRESS-UNIT-EVERYWHERE: the unit the address service writes before the street goes to line 2, in every form; anything uncertain stays as written", async () => {
+  const { parseGeoscapeAddress, parseGeoscapeResponse, searchAddresses } = await import("../supabase/functions/_shared/validation/address");
+  const read = (street: string) => { const r = parseGeoscapeAddress(`${street}, MELBOURNE VIC 3000`)!; assert.deepEqual([r.suburb, r.state, r.postcode], ["Melbourne", "VIC", "3000"], street); return [r.line2, r.line]; };
+  const numbers = (text: string) => (text.match(/\d+[a-z]?/gi) ?? []).map((n) => n.toUpperCase()).sort().join();
+  const apart: Record<string, [string, string]> = {
+    "UNIT 801 200 SPENCER ST": ["Unit 801", "200 Spencer St"], "UNIT 801, 200 SPENCER ST": ["Unit 801", "200 Spencer St"], "801/200 SPENCER ST": ["Unit 801", "200 Spencer St"], "UNIT 801/200 SPENCER ST": ["Unit 801", "200 Spencer St"],
+    "U 5 200 SPENCER ST": ["U 5", "200 Spencer St"], "U5 200 SPENCER ST": ["U5", "200 Spencer St"], "FLAT 3 200 SPENCER ST": ["Flat 3", "200 Spencer St"], "APARTMENT 12A 200 SPENCER ST": ["Apartment 12A", "200 Spencer St"],
+    "APT 7 200 SPENCER ST": ["Apt 7", "200 Spencer St"], "SUITE 4 200 SPENCER ST": ["Suite 4", "200 Spencer St"], "SHOP 5 200-210 SPENCER ST": ["Shop 5", "200-210 Spencer St"], "SHOP G05 12A SMITH ST": ["Shop G05", "12A Smith St"],
+    "LEVEL 2 UNIT 5 200 SPENCER ST": ["Level 2 Unit 5", "200 Spencer St"], "LEVEL 2, UNIT 5, 200 SPENCER ST": ["Level 2, Unit 5", "200 Spencer St"], "LEVEL 2, 5/200 SPENCER ST": ["Level 2, Unit 5", "200 Spencer St"],
+    "LEVEL 2 200 SPENCER ST": ["Level 2", "200 Spencer St"], "12A/200-210 SPENCER ST": ["Unit 12A", "200-210 Spencer St"], "UNIT 5 200 2ND AVE": ["Unit 5", "200 2nd Ave"], "UNIT 5 10A-12 LAB RD": ["Unit 5", "10A-12 Lab Rd"],
+  };
+  for (const [written, want] of Object.entries(apart)) { assert.deepEqual(read(written), want, written); assert.equal(numbers(want.join(" ")), numbers(written), `no number lost or made up: ${written}`); }
+  // left as the service wrote them: no unit, no street number after it, a unit range, two numbers left over, a building already on its own line, a word that is no unit
+  for (const [written, line2, line] of [["200 SPENCER ST", "", "200 Spencer St"], ["200-210 SPENCER ST", "", "200-210 Spencer St"], ["12A SMITH ST", "", "12A Smith St"], ["UNIT 12 SMITH ST", "", "Unit 12 Smith St"],
+    ["UNIT 200-210 SPENCER ST", "", "Unit 200-210 Spencer St"], ["LOT 5 SMITH RD", "", "Lot 5 Smith Rd"], ["UNIT 5 3RD AVE", "", "Unit 5 3rd Ave"], ["5/2 200 SMITH ST", "", "5/2 200 Smith St"], ["5/7/200 SMITH ST", "", "5/7/200 Smith St"],
+    ["UNIT 3 12 1/2 SMITH ST", "", "Unit 3 12 1/2 Smith St"], ["UNITY HOUSE 12 SMITH ST", "", "Unity House 12 Smith St"], ["10 SHOP ST", "", "10 Shop St"], ["TOWER B, UNIT 801 200 SPENCER ST", "Tower B", "Unit 801 200 Spencer St"]]) assert.deepEqual(read(written), [line2, line], written);
+  // the two spellings of one address are one suggestion; every function that searches uses this reader
+  assert.equal(parseGeoscapeResponse({ results: [{ formatted: "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000" }, { formatted: "UNIT 801, 200 SPENCER ST, MELBOURNE VIC 3000" }] }).length, 1);
+  const found = await searchAddresses("200 Spencer", "key", (async () => Response.json({ results: [{ formatted: "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000" }] })) as typeof fetch);
+  assert.ok(found.kind === "ok" && found.suggestions[0].line2 === "Unit 801" && found.suggestions[0].line === "200 Spencer St");
+  for (const fn of ["address-search", "document-signing", "staff-onboarding"]) assert.match(readFileSync(`supabase/functions/${fn}/index.ts`, "utf8"), /searchAddresses[^;]*_shared\/validation\/address\.ts/, fn);
 });
 
 test("onboarding address_search: the student form's Geoscape lookup through the private link, typing as the fallback", async () => {
@@ -4875,7 +4887,7 @@ test("onboarding address_search: the student form's Geoscape lookup through the 
   // The same helper, key name and endpoint as the live address-search function; the browser uses the same search box.
   const index = read("supabase/functions/staff-onboarding/index.ts");
   assert.ok(index.includes('from "../_shared/validation/address.ts"') && index.includes("EF_ADDRESS_SEARCH_GEOSCAPE_KEY") && index.includes("isLocalSupabaseUrl(SUPABASE_URL)"));
-  assert.equal(read("supabase/functions/_shared/validation/address.ts"), read("recovered/live-edge-functions-2026-11-02/_shared/validation/address.ts"), "the helper is the one the live address-search function runs");
+  assert.ok(read("supabase/functions/address-search/index.ts").includes('from "../_shared/validation/address.ts"'), "the helper is the one the address-search function runs (one reader since ADDRESS-UNIT-EVERYWHERE)");
   for (const file of ["src/pages/agency/components/ApplicationWorkspace.tsx", "src/pages/staff/StaffOnboardingPage.tsx"]) assert.ok(read(file).includes("@/components/shared/wizard/AddressSearch"), `${file} uses the shared address search`);
   assert.ok(!/console\.(log|info|warn|error)\([^)]*\b(q|query)\b/.test(read("supabase/functions/staff-onboarding/core.ts") + index), "the search text is never logged");
 });

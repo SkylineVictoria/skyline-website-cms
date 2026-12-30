@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-NO-JUNK (20261127050517): application answers are checked on every write (changed answers only, blanks pass, old answers
 -- kept), and every AVETMISS column has a guard. The installed trigger function is exercised on a scratch copy of the table, so no real
 -- application is touched. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(39);
+select plan(44);
 
 -- Every AVETMISS code column has a foreign key, a check or a validating trigger: a new column added without one fails here.
 select is((select count(*)::int from public.avetmiss_guard_gaps()), 0, 'no AVETMISS column without a guard');
@@ -45,6 +45,16 @@ select ok('year highest school level completed' = any(public.avetmiss_answers_mi
 
 -- MIGRATION-SYNC (2026-11-27): the street address split (20261125113726) and residency (20261125123147), restored from hosted.
 select is((select row(flat, street_number, street_name)::text from public.avetmiss_split_street('Unit 4/12-14 Smith Street')), '(4,12-14,"Smith Street")', 'a unit / number / street address is split into the NAT00080 parts');
+-- ADDRESS-UNIT-EVERYWHERE (20261230100000): the address search keeps the unit in line 2; every way of writing it gives the same NAT00080 parts, each part once
+select is((select string_agg(distinct row(building, flat, street_number, street_name)::text, ' ') from (values ('Unit 801 200 Spencer St', null), ('Unit 801, 200 Spencer St', ''), ('200 Spencer St', 'Unit 801'), ('Unit 801 200 Spencer St', '200 Spencer St'), ('Unit 801 200 Spencer St', 'unit 801')) v(s, l), public.avetmiss_split_street(v.s, v.l)),
+  '(,"Unit 801",200,"Spencer St")', 'ADDRESS-UNIT: the unit in the street or in line 2 is reported the same, never twice');
+select is((select string_agg(row(building, flat, street_number, street_name)::text, ' ' order by v.n) from (values (1, '200-210 Spencer St', 'Level 2 Unit 5'), (2, '12A Smith St', 'Unit 12A'), (3, '200 Spencer St', 'Tower B'), (4, '200 Spencer St', 'Unity House')) v(n, s, l), public.avetmiss_split_street(v.s, v.l)),
+  '(,"Level 2 Unit 5",200-210,"Spencer St") (,"Unit 12A",12A,"Smith St") ("Tower B",,200,"Spencer St") ("Unity House",,200,"Spencer St")', 'ADDRESS-UNIT: a level, a range, letters and a building keep every number and letter');
+select is((select string_agg(skyline_private.address_street_line(s, l), '|' order by n) from (values (1, '200 Spencer St', 'Unit 801'), (2, '200 Spencer St', 'Tower B'), (3, 'U5 200 Spencer St', '200 Spencer St'), (4, '200 Spencer St', null), (5, null, 'Unit 801'), (6, '', ' ')) v(n, s, l)),
+  'Unit 801, 200 Spencer St|200 Spencer St, Tower B|U5 200 Spencer St|200 Spencer St|Unit 801|', 'ADDRESS-UNIT: an address is printed with the unit first, nothing twice');
+select is((select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.prosrc like '%skyline_private.address_street_line(%'),
+  'application_letter_values,payment_scholarship_letter_data,sign_subject,student_invoice_document,student_letter_data,studio_values,template_values', 'ADDRESS-UNIT: every letter, invoice and document to sign prints the address the same way');
+select ok(not has_function_privilege('authenticated', 'skyline_private.address_street_line(text,text)', 'execute') and not has_function_privilege('anon', 'skyline_private.address_street_line(text,text)', 'execute'), 'ADDRESS-UNIT: the helper is not callable from the app');
 select is((select needs_review from public.avetmiss_split_street('PO Box 99')), true, 'a PO box is flagged for staff review (no street number)');
 select ok(exists (select 1 from pg_constraint where conrelid = 'public.enrollment_students'::regclass and conname = 'enrollment_students_address_street_number_check'), 'the street number is length-checked (AVETMISS 15)');
 select ok(pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.enrollment_students'::regclass and conname = 'enrollment_students_residency_status_check')) like '%permanent_resident%', 'residency status accepts only the four kinds');

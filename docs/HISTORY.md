@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 ADDRESS-UNIT-EVERYWHERE commit A: the unit of a searched address goes to its own line, in every form (functions, migration, tests)
+Owner task "ADDRESS-UNIT-EVERYWHERE". rules-register: ADDRESS-UNIT-EVERYWHERE (fixedRules.ts)
+- _shared/validation/address.ts splitUnit: "Unit 801 200 Spencer St", "Unit 801, 200 Spencer St" and "801/200 Spencer St" give unit "Unit 801" and street "200 Spencer St" (Unit, U, Flat, Apartment, Apt, Suite, Shop, Level, alone or together; ranges; letters). Not certain (no street number after it, a unit range, two numbers left over, a building on its own line, another word such as Office): exactly as the service wrote it. address-search, document-signing and staff-onboarding use it.
+- Migration 20261230100000: documents to sign for a student left line 2 and the postcode out, so the unit would have been lost there; they, the offer, scholarship, student and staff letters, the invoice and Document Studio now print "Unit 801, 200 Spencer St" through skyline_private.address_street_line. student_profile_save takes line 2, the one NAT00080 reads. avetmiss_split_street keeps "Unit 12A" and no longer reports a line 2 that repeats the street as the building. No saved row changed.
+- Tests: scripts/test-staff-registration.ts (32 written forms), avetmiss_nat, avetmiss_no_junk, qualification_brief, studio_relations.
+
 ## 2026-12-30 HR-SCREENS-FINISH: the onboarding page like the employee page, Logi never covers anything, and faults seen on the live screens (frontend only)
 Owner task "HR-SCREENS-FINISH". rules-register: none layout only, no rule changed
 - Somebody still onboarding (and "Onboarding and offer" of an employee) has the header, three-dot menu, tabs and cards of the employee page (PersonPage.tsx: PersonHeader, PersonTabs; InfoCard). The next step is the one button; every other action is in the menu, with the same stages, dialogs and checks. The four boxes are gone: the status and start date are in the header, the documents received are the count of the Documents tab ("1 / 1"), the offer is in the progress bar and on Offer and pay. The job is edited in its card. On a phone each document is a small card (name, file, dates, status), so nothing slides sideways.

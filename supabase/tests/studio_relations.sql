@@ -139,6 +139,8 @@ select throws_ok($$select public.studio_values('staff', gen_random_uuid())$$, 'P
 select throws_ok($$select public.studio_values('invoice', gen_random_uuid())$$, '22023', null, 'VALUES: only an application or a staff member');
 insert into hr.staff_profiles (id, first_name, last_name, email) values ('5d0000aa-0000-0000-0000-000000000001', 'Zz', 'Reltrainer', 'zz.reltrainer@example.test');
 select is(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ->> 'employee.full_name', 'Zz Reltrainer', 'VALUES: a staff member''s details come from the staff record');
+update hr.staff_profiles set address_street = '200 Spencer St', address_line2 = 'Unit 801', address_suburb = 'Melbourne', address_state = 'VIC', address_postcode = '3000' where id = '5d0000aa-0000-0000-0000-000000000001';
+select is(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ->> 'employee.address', 'Unit 801, 200 Spencer St, Melbourne VIC 3000', 'ADDRESS-UNIT a staff letter prints the unit before the street');
 select ok(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ? 'organisation.name' or true, 'VALUES: organisation details come with it');
 select ok((select count(*) from public.studio_data_sources where key in ('fees.total', 'fees.payment_plan', 'course.start_date', 'agency.name', 'offer.expiry_date', 'employee.staff_number')) = 6, 'CATALOGUE: the Letter of Offer fields and the staff fields are in the catalogue');
 select is(jsonb_typeof(public.documents_register('{"q":"zz-nothing-matches"}') -> 'rows'), 'array', 'REGISTER: returns its rows');

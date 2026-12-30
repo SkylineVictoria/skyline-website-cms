@@ -78,13 +78,32 @@ function titleCase(value: string): string {
     .replace(/\b(\d+)([a-z])\b/g, (_m, digits: string, letter: string) => digits + letter.toUpperCase());
 }
 
-/** "UNIT 3, 12 SMITH ST, MELBOURNE VIC 3000" -> line "12 Smith St", line2 "Unit 3", suburb, state, postcode; null when it cannot be read. */
+/* ADDRESS-UNIT-EVERYWHERE (owner 2026-12-30): the service often writes the unit in front of the street with no comma ("UNIT 801 200 SPENCER ST")
+ * or as "801/200 SPENCER ST". Only the words the AVETMISS address split knows as a unit are read (public.avetmiss_split_street), and only
+ * when a street number and a street name follow; anything else stays exactly as the service wrote it. */
+const UNIT = String.raw`(?:unit|u|flat|apartment|apt|suite|shop|level)(?:\s*[a-z]{0,2}\d{1,5}[a-z]?|\s+[a-z])`;
+const STREET = String.raw`(\d{1,5}[a-z]?(?:\s*-\s*\d{1,5}[a-z]?)?\s+(?:[a-z]|\d+(?:st|nd|rd|th)\s+[a-z]).*)`;
+const UNIT_THEN_STREET = new RegExp(String.raw`^(${UNIT}(?:\s*,?\s+${UNIT})*)\s*,?\s+${STREET}$`, "i");
+const UNIT_SLASH_STREET = new RegExp(String.raw`^((?:${UNIT}\s*,?\s+)*)(?:(${UNIT})|([a-z]{0,2}\d{1,5}[a-z]?|[a-z]))\s*/\s*${STREET}$`, "i");
+const ONLY_UNITS = new RegExp(String.raw`^${UNIT}(?:\s*,?\s+${UNIT})*$`, "i");
+
+/** The unit in front of a street, on its own: "Unit 801 200 Spencer St" and "801/200 Spencer St" -> "Unit 801" + "200 Spencer St"; when it is not certain, the address as it was. */
+export function splitUnit(line: string, line2 = ""): { line: string; line2: string } {
+  const slash = UNIT_SLASH_STREET.exec(line), plain = slash ? null : UNIT_THEN_STREET.exec(line);
+  // A building already on line 2 ("Tower B") is not joined with the unit: the two are different parts of the address.
+  if ((!slash && !plain) || (line2 && !ONLY_UNITS.test(line2))) return { line, line2 };
+  const unit = slash ? `${slash[1]}${slash[2] ?? `Unit ${slash[3]}`}` : plain![1];
+  return { line: slash ? slash[4] : plain![2], line2: line2 && line2.toLowerCase() !== unit.toLowerCase() ? `${line2}, ${unit}` : unit };
+}
+
+/** "UNIT 3, 12 SMITH ST, MELBOURNE VIC 3000" and "UNIT 3 12 SMITH ST, MELBOURNE VIC 3000" -> line "12 Smith St", line2 "Unit 3", suburb, state, postcode; null when it cannot be read. */
 export function parseGeoscapeAddress(address: string): AddressSuggestion | null {
   const match = TAIL.exec(String(address ?? "").trim());
   if (!match) return null;
   const parts = match[1].split(",").map((part) => part.trim()).filter(Boolean);
   if (parts.length === 0) return null;
-  return { line: titleCase(parts[parts.length - 1]), line2: titleCase(parts.slice(0, -1).join(", ")), suburb: titleCase(match[2]), state: match[3].toUpperCase(), postcode: match[4], country: "Australia" };
+  const { line, line2 } = splitUnit(titleCase(parts[parts.length - 1]), titleCase(parts.slice(0, -1).join(", ")));
+  return { line, line2, suburb: titleCase(match[2]), state: match[3].toUpperCase(), postcode: match[4], country: "Australia" };
 }
 
 /** Up to six readable suggestions from the provider's `{ results: [{ formatted }] }` body; anything unreadable is dropped. */

@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(60);
+select plan(62);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -147,6 +147,18 @@ create function pg_temp.nat_addr() returns jsonb language sql as $$
 select is((select (x->>'postcode') || '/' || (x->>'state') || '/' || (x->>'suburb') || '/' || (x->>'survey') from pg_temp.nat_addr() x), 'OSPC/99/Andheri/O',
   'an overseas usual residence: postcode OSPC, state 99, the overseas suburb, survey contact status O');
 select is((select (x->>'street_no') || ' ' || (x->>'street_name') from pg_temp.nat_addr() x), '5 Sample Road', 'the overseas street is split into number and name');
+-- ADDRESS-UNIT-EVERYWHERE (owner 2026-12-30): an address picked in a form (unit in line 2) reaches NAT00080 as unit, number and street, the same as before when the unit was in the street
+create temp table zz_addr as select details, date_of_birth from public.enrollment_students where student_number = 'ZZNATR1';
+create function pg_temp.addr_parts(p_street text, p_line2 text) returns text language plpgsql as $$
+begin
+  update public.enrollment_students set details = details || jsonb_build_object('address_type', 'Australian Address', 'au_street', p_street, 'au_line2', p_line2, 'au_suburb', 'Melbourne', 'au_state', 'VIC', 'au_zip', '3000') where student_number = 'ZZNATR1';
+  return (select concat_ws('/', coalesce(x->>'building', '-'), x->>'flat', x->>'street_no', x->>'street_name') from pg_temp.nat_addr() x);
+end $$;
+select is(pg_temp.addr_parts('200 Spencer St', 'Unit 801'), '-/Unit 801/200/Spencer St', 'ADDRESS-UNIT NAT00080: the unit from line 2, the number and the street, nothing repeated');
+select is(pg_temp.addr_parts('Unit 801 200 Spencer St', ''), '-/Unit 801/200/Spencer St', 'ADDRESS-UNIT NAT00080: an address saved earlier with the unit in the street reports the same');
+set local session_replication_role = replica;
+update public.enrollment_students s set details = z.details, date_of_birth = z.date_of_birth, address_building = null, address_flat = null, address_street_number = null, address_street_name = null from zz_addr z where s.student_number = 'ZZNATR1';
+set local session_replication_role = origin;
 insert into public.avetmiss_report_locks(id, period_from, period_to, status) values ('7f000000-0000-0000-0000-000000000001', '2026-01-01', '2026-12-31', 'submitted');
 insert into public.avetmiss_reported_activity(lock_id, intake_id, unit_id, student_id, start_date) values
   ('7f000000-0000-0000-0000-000000000001', '7a000000-0000-0000-0000-000000000001', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000b', '2026-03-02');

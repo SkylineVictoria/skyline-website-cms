@@ -7,7 +7,8 @@ export type OAuthRpc = (name: string, args: Record<string, unknown>) => PromiseL
 
 export function oauthCallback(env: OAuthEnv) {
  const url = new URL(env('EF_INTEGRATIONS_OAUTH_REDIRECT_URI') || defaultCallback);
- if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/admin/integrations/credentials') {
+ // A made-up organisation on this computer (….localhost) has no certificate; every real address needs https.
+ if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname.endsWith('.localhost'))) || url.username || url.password || url.search || url.hash || url.pathname !== '/admin/integrations/credentials') {
   throw Error('oauth_callback_invalid');
  }
  return url.href;
@@ -62,7 +63,7 @@ export function oauthConfig(provider:string, env: OAuthEnv, stored?: OAuthCreden
  // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): the DocuSign host follows the app in use; no configurable value.
  const ds=docusignIsProduction(env,own)?'account.docusign.com':'account-d.docusign.com';
  const providers:Record<string,{authorize:string;token:string;scope:string;basic:boolean}>={
-  stripe:{authorize:'https://connect.stripe.com/oauth/authorize',token:'https://connect.stripe.com/oauth/token',scope:'read_only',basic:false},
+  stripe:{authorize:'https://connect.stripe.com/oauth/authorize',token:'https://connect.stripe.com/oauth/token',scope:env('EF_STRIPE_CONNECT_SCOPE')==='read_write'?'read_write':'read_only',basic:false},
   calendly:{authorize:'https://auth.calendly.com/oauth/authorize',token:'https://auth.calendly.com/oauth/token',scope:'users:read',basic:true},
   xero:{authorize:'https://login.xero.com/identity/connect/authorize',token:'https://identity.xero.com/connect/token',scope:'openid profile email offline_access accounting.settings.read payroll.employees payroll.settings payroll.timesheets payroll.payruns payroll.payslip.read',basic:true},
   microsoft365:{authorize:'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize',token:'https://login.microsoftonline.com/organizations/oauth2/v2.0/token',scope:'openid offline_access https://graph.microsoft.com/User.Read',basic:false},

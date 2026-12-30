@@ -16,10 +16,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isServiceCaller } from "./service-role.ts";
 import { sayBuiltIn, sayFor, setRtoHook } from "./per-rto.ts";
 
-export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; timezone?: string; cricos?: string; hosts: string[]; env: Record<string, string>; modulesOff?: string[]; inactive?: boolean }
+export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; timezone?: string; cricos?: string; microsoft?: string | null; hosts: string[]; env: Record<string, string>; modulesOff?: string[]; inactive?: boolean }
 type Store = { rto: Rto | null; host: string | null; site: string | null; platform: boolean; proven?: boolean };
 export type PlatformRpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>;
-/** Answers what the database is asked: ["device", hash], ["connection", id], ["certificate_key", id], ["founding", ""]. */
+/** Answers what the database is asked: ["device", hash], ["connection", id], ["stripe_account", id], ["founding", ""]. */
 export type Finder = (request: Request) => Promise<[string, string] | null> | [string, string] | null;
 export interface TenantOptions { find?: Finder; platform?: boolean; allowNone?: (request: Request) => boolean }
 
@@ -29,6 +29,18 @@ const env = (name: string) => { try { return Deno.env.get(name) ?? ""; } catch {
 const realFetch: typeof fetch = globalThis.fetch.bind(globalThis);
 /** Settings that belong to one organisation. The ones not named here belong to the platform (its app registrations, official lookups, switches). */
 const OWN = /^(EF_(POSTMARK_SERVER_TOKEN|HR_EMAIL_FROM|HR_ADMIN_NOTIFY_TO|CLICKSEND_|MICROSOFT365_|SHAREPOINT_BACKUP_|USI_|AZURE_DOCUMENT_|DOCUMENT_EXTRACTION_(PROVIDER|ROUTES)|GOOGLE_MAPS_KEY|ADDRESS_SEARCH_GEOSCAPE_KEY|PAYMENT_RETURN_ORIGINS)|OPENAI_API_KEY)/;
+
+/** The app an organisation connects its own account through is Skyline's, kept under its own names: the first organisation's keys are never used for another one. */
+const PLATFORM_APP: Record<string, string> = { EF_STRIPE_CLIENT_ID: "EF_PLATFORM_STRIPE_CLIENT_ID", EF_STRIPE_CLIENT_SECRET: "EF_PLATFORM_STRIPE_CLIENT_SECRET" };
+const MICROSOFT_APP: Record<string, string> = { EF_MICROSOFT365_CLIENT_ID: "EF_PLATFORM_MICROSOFT_CLIENT_ID", EF_MICROSOFT365_CLIENT_SECRET: "EF_PLATFORM_MICROSOFT_CLIENT_SECRET" };
+function ownSetting(name: string, rto: Rto, store: Store | undefined): string {
+  if (PLATFORM_APP[name]) return env(PLATFORM_APP[name]);
+  if (name === "EF_STRIPE_CONNECT_SCOPE") return "read_write";
+  if (name === "EF_INTEGRATIONS_OAUTH_REDIRECT_URI") return siteOf(store) ? `${siteOf(store)}/admin/integrations/credentials` : "";
+  // Microsoft 365: all of the organisation's own app, or Skyline's app in the organisation that approved it. Never a mix.
+  if (!rto.env.EF_MICROSOFT365_CLIENT_SECRET && rto.microsoft && (MICROSOFT_APP[name] || name === "EF_MICROSOFT365_TENANT_ID")) return MICROSOFT_APP[name] ? env(MICROSOFT_APP[name]) : rto.microsoft;
+  return OWN.test(name) || rto.env[name] ? rto.env[name] ?? "" : env(name);
+}
 
 /** The RTO in hand, or null in platform work. */
 export const currentRto = (): Rto | null => scope.getStore()?.rto ?? null;
@@ -52,8 +64,7 @@ setRtoHook({
   env: (name) => {
     const store = scope.getStore(), rto = store?.rto;
     if (name === "EF_HR_PUBLIC_SITE_URL") return (!rto || rto.founding ? env(name) : siteOf(store)) || undefined;
-    if (rto && !rto.founding && (OWN.test(name) || rto.env[name])) return rto.env[name] || undefined;
-    return env(name) || undefined;
+    return (rto && !rto.founding ? ownSetting(name, rto, store) : env(name)) || undefined;
   },
   words,
   short: () => { const rto = currentRto(); return !rto || rto.founding ? "Skyline" : rto.short; },

@@ -1,4 +1,4 @@
-import { currentTenant, forTenant } from "../_shared/tenant.ts";
+import { currentRto, currentTenant, forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { checkAppKeys, docusignIsProduction, maskClientId, ownApp, ownKeyProviders, pkceChallenge, oauthCallback, oauthConfig, oauthProviders, readOAuthCredential, stateHash, authorizeUrl, exchange, revokeAtProvider } from '../_shared/integrations/oauth.ts';
 import { accessToken } from '../_shared/integrations/credentials.ts';
@@ -8,6 +8,7 @@ import { serverSecretStatus } from '../_shared/integrations/server-secrets.ts';
 import { axcelerateClient, axcelerateFields } from '../_shared/integrations/axcelerate.ts';
 import { functionUrl } from "../_shared/function-region.ts";
 import { rtoEnv } from "../_shared/per-rto.ts";
+import { consentUrl, consentWorks, organisationOf, signInUrl } from '../_shared/integrations/microsoft-consent.ts';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-tenant-domain','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json'}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -109,6 +110,45 @@ Deno.serve(forTenant(async(req:Request)=>{
    const saved=await admin.from('integration_webhook_registrations').insert({connection_id:c.id,provider_id:registration.id,endpoint_url:endpoint,event_types:events});check(saved.error);
    await log('webhook_registered');return json({ok:true});
   }
+  // MULTI-TENANT phase 5: an organisation's own Microsoft 365, through Skyline's app. The first organisation keeps its own app on the server.
+  if(['microsoft_state','microsoft_start','microsoft_organisation','microsoft_approved','microsoft_disconnect'].includes(action)){
+   if(c.connector_id!=='microsoft365'||currentRto()?.founding!==false)return json({error:'This organisation uses the Microsoft 365 settings kept on the server.'},409);
+   const app={clientId:Deno.env.get('EF_PLATFORM_MICROSOFT_CLIENT_ID')??'',clientSecret:Deno.env.get('EF_PLATFORM_MICROSOFT_CLIENT_SECRET')??'',redirect:oauthCallback(n=>rtoEnv(n))};
+   const ready=!!app.clientId&&!!app.clientSecret;
+   const mine=await admin.rpc('integration_account_mine',{p_provider:'microsoft365'});check(mine.error);
+   const account=mine.data as {account:string;confirmed:boolean;at:string|null}|null;
+   if(action==='microsoft_state')return json({ready,redirect:app.redirect,organisation:account?maskClientId(account.account):null,confirmed:account?.confirmed===true,at:account?.at??null});
+   if(action==='microsoft_disconnect'){
+    const r=await admin.rpc('integration_account_drop',{p_provider:'microsoft365',p_actor:user.user.id});check(r.error);
+    const off=await admin.from('integration_connections').update({credential_configured:false,status:c.status==='disabled'?'disabled':'not_connected',updated_at:new Date().toISOString()}).eq('id',c.id);check(off.error);
+    await log('microsoft_disconnected');return json({ok:true});
+   }
+   if(c.status==='disabled')return json({error:'Enable the connection first.'},409);
+   if(!ready)return json({error:'Skyline\'s Microsoft app is not set up yet. Ask the platform administrator.'},409);
+   const newState=async(suffix='')=>{const state=crypto.randomUUID()+crypto.randomUUID()+suffix;const r=await admin.rpc('integration_oauth_state',{p_hash:await stateHash(state),p_connection:c.id,p_user:user.user.id,p_consume:false});check(r.error);if(!r.data)throw new Error('database_operation_failed');return state;};
+   const usedState=async()=>{if(typeof body.state!=='string'||body.state.length>200)return false;const r=await admin.rpc('integration_oauth_state',{p_hash:await stateHash(body.state),p_connection:c.id,p_user:user.user.id,p_consume:true});check(r.error);return r.data===true;};
+   if(action==='microsoft_start'){
+    const verifier=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
+    const state=await newState('.'+await stateHash(verifier));
+    return json({url:signInUrl(app,state,await pkceChallenge(verifier)),state,verifier});
+   }
+   if(!await usedState())return json({error:'This sign-in expired, was already used, or belongs to a different session. Start again.'},409);
+   if(action==='microsoft_organisation'){
+    if(typeof body.code!=='string'||body.code.length>4000||typeof body.verifier!=='string'||!/^[a-zA-Z0-9_-]{43,128}$/.test(body.verifier)||!String(body.state).endsWith('.'+await stateHash(body.verifier)))return json({error:'The sign-in could not be checked. Start again.'},409);
+    const found=await organisationOf(app,body.code,body.verifier);
+    if('error' in found){await log('microsoft_sign_in_refused','warn');return json({error:found.error==='not_admin'?'Sign in with an administrator account of your Microsoft 365 organisation (Global or Application Administrator).':found.error==='personal'?'That is a personal Microsoft account. Sign in with your organisation\'s administrator account.':'Microsoft did not confirm the sign-in. Start again.'},409);}
+    const set=await admin.rpc('integration_account_set',{p_provider:'microsoft365',p_account:found.organisation,p_confirmed:false,p_actor:user.user.id});
+    if(set.error)return json({error:set.error.code==='23505'?set.error.message:'The organisation could not be saved. Start again.'},409);
+    const state=await newState();await log('microsoft_organisation_known');
+    return json({url:consentUrl(app,found.organisation,state),state});
+   }
+   // The address Microsoft sends back can be changed by anyone, so it only has to agree with what Microsoft confirmed at the sign-in.
+   if(!account||String(body.organisation??'').toLowerCase()!==account.account)return json({error:'The approval is for a different Microsoft organisation than the one that signed in. Start again.'},409);
+   if(!await consentWorks(app,account.account)){await log('microsoft_approval_failed','warn');return json({error:'Skyline cannot sign in to your Microsoft 365 yet. Approve the app as an administrator, wait a minute and start again.'},409);}
+   const done=await admin.rpc('integration_account_set',{p_provider:'microsoft365',p_account:account.account,p_confirmed:true,p_actor:user.user.id});check(done.error);
+   const now=new Date().toISOString(),on=await admin.from('integration_connections').update({credential_configured:true,status:'connected',last_success_at:now,updated_at:now}).eq('id',c.id);check(on.error);
+   await log('microsoft_connected');return json({ok:true});
+  }
   if(['oauth_setup','oauth_app_save','oauth_start','oauth_complete'].includes(action)){
    if(!oauthProviders.includes(c.connector_id))return json({error:'This application does not use sign-in authorization.'},400);
    const env=(name:string)=>rtoEnv(name);
@@ -153,7 +193,10 @@ Deno.serve(forTenant(async(req:Request)=>{
    const r=await admin.rpc('integration_oauth_state',{p_hash:await stateHash(body.state),p_connection:c.id,p_user:user.user.id,p_consume:true});check(r.error);
    if(!r.data)return json({error:'Authorization expired, already used, or belongs to a different session. Reconnect.'},409);
    let token;try{token=await exchange(config,body.code,typeof body.verifier==='string'?body.verifier:undefined);}catch{return json({error:'Provider authorization failed. Start Reconnect again.'},409);}
+   // Stripe itself named the account. One account belongs to one organisation; its messages find the organisation by it.
+   if(token.stripe_account){const set=await admin.rpc('integration_account_set',{p_provider:'stripe',p_account:token.stripe_account,p_confirmed:true,p_actor:user.user.id});if(set.error)return json({error:set.error.code==='23505'?'That Stripe account is already connected to another organisation.':'The Stripe account could not be saved. Start again.'},409);}
    const saved=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:'api_key',p_secret:JSON.stringify({version:1,app:own,token}),p_version:c.updated_at});check(saved.error);
+   if(token.stripe_account&&!own&&currentRto()?.founding===false&&Deno.env.get('EF_PLATFORM_STRIPE_WEBHOOK_SECRET')){const hook=await admin.from('integration_connections').update({webhook_configured:true}).eq('id',c.id);check(hook.error);}
    await log('oauth_authorized');return json({ok:true});
   }
   if(action==='disable'||action==='enable'){
@@ -183,7 +226,9 @@ Deno.serve(forTenant(async(req:Request)=>{
     // The booking token saved on its own screen goes with Disconnect, as before; removing the app keys leaves it alone.
     if(action==='revoke'){const r=await caller.rpc('cms_integration_secret_set',{p_provider:'calendly',p_tenant:tenant,p_secret:''});check(r.error);}
     const cleared=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:'api_key',p_secret:kept});check(cleared.error);
-   }else{for(const k of clearing?['api_key','webhook_secret']:[kind]){const {error}=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:k,p_secret:clearing&&k==='api_key'?kept:secret});check(error);}}
+   }else{
+    if(c.connector_id==='stripe'&&(clearing||kind==='api_key')){const gone=await admin.rpc('integration_account_drop',{p_provider:'stripe',p_actor:user.user.id});check(gone.error);}
+    for(const k of clearing?['api_key','webhook_secret']:[kind]){const {error}=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:k,p_secret:clearing&&k==='api_key'?kept:secret});check(error);}}
    if(clearing){
     const r2=await admin.from('integration_connections').update({credential_configured:false,status:c.status==='disabled'?'disabled':'not_connected',updated_at:new Date().toISOString()}).eq('id',c.id);check(r2.error);
     if(revokeCode)await log(revokeCode,revokeCode==='revoke_failed'?'warn':'info');

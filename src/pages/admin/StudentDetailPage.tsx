@@ -19,6 +19,7 @@ import StudentCommunications from "@/pages/admin/students/StudentCommunications"
 import { studentCommunications } from "@/pages/admin/students/studentCommsApi";
 import { QualificationCourseEnd } from "@/components/finance/staff/CourseEndPanel";
 import { staffFeeSummary } from "@/lib/feeSummary";
+import { moduleOn } from "@/lib/modules";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentStatusPick from "@/pages/admin/components/StudentStatusPick";
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
@@ -55,12 +56,12 @@ import CoeExceptionsCard from "@/pages/admin/students/CoeExceptionsCard";
 import EnrolmentCommission from "@/pages/admin/finance/commissions/EnrolmentCommission";
 
 // STUDENT-FOUR-FOLDERS (owner 2026-12-23): the More menu jumps to a folder's section (Commission, Signing, aXcelerate record) as before.
-const MORE_LINKS: { folder: FolderId; section: string; label: string; icon: string }[] = [
+const MORE_LINKS = ([
   // rule-policy: technical student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): student record layout and display only; no configurable value.
   { folder: "payments", section: "commission", label: "Commission", icon: "ri-hand-coin-line" },
   { folder: "profile", section: "signing", label: "Signing", icon: "ri-quill-pen-line" },
   { folder: "profile", section: "axcelerate", label: "aXcelerate", icon: "ri-database-2-line" },
-];
+] as { folder: FolderId; section: string; label: string; icon: string }[]).filter((l) => FOLDERS.some((f) => f.id === l.folder && f.sections.some((s) => s.id === l.section)));
 
 /** Students > {name} (STUDENTS-ONE-LIST): the student's Qualification / Enrolment (units, calendar, status, office use), profile, applications and the rest. */
 export default function StudentDetailPage() {
@@ -125,8 +126,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   // the folder cards' live lines: what is due next, and when the last email went
   useEffect(() => {
     let live = true;
-    void staffFeeSummary(id).then((s) => { if (live) setLines((l) => ({ ...l, payments: paymentsLine(s) })); }, () => { if (live) setLines((l) => ({ ...l, payments: paymentsLine(null) })); });
-    void studentCommunications(id, 1).then((c) => { if (live) setLines((l) => ({ ...l, communications: lastEmailLine(c.lastEmailAt) })); },
+    if (moduleOn("finance")) void staffFeeSummary(id).then((s) => { if (live) setLines((l) => ({ ...l, payments: paymentsLine(s) })); }, () => { if (live) setLines((l) => ({ ...l, payments: paymentsLine(null) })); });
+    if (moduleOn("communication")) void studentCommunications(id, 1).then((c) => { if (live) setLines((l) => ({ ...l, communications: lastEmailLine(c.lastEmailAt) })); },
       () => { if (live) setLines((l) => ({ ...l, communications: "Emails, messages and notes" })); });
     return () => { live = false; };
   }, [id, dataVersion]);

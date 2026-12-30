@@ -7,10 +7,11 @@ import { Button, ConfirmDialog } from '@/pages/admin/components/ui';
 import { useToast } from '@/pages/admin/components/toastContext';
 import { STAFF_XERO_PATH } from '@/pages/admin/lib/staffRoutes';
 import { paymentsAction } from '@/lib/signingApi';
-import { rto } from '@/lib/rto';
+import { otherRto, rto } from '@/lib/rto';
 import { Empty, Frame } from './shared';
 import { ApplicationHeader, Applications, type Application } from './Applications';
 import ServerManagedPanel from './ServerManagedPanel';
+import { finishMicrosoft, MicrosoftConnect, OwnServiceForm, OWN_SERVICE, SHARED_SERVICE, StripeConnect, type PendingSignIn } from './OwnConnections';
 import LogsPage from './LogsPage';
 import SettingsPage from './SettingsPage';
 import SyncHistoryPage from './SyncHistoryPage';
@@ -202,12 +203,12 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     const code = params.get('code');
     const returnedState = params.get('state');
     const providerError = params.get('error');
-    if (handled.current || (!code && !providerError)) return;
+    if (handled.current || (!code && !providerError && !params.get('admin_consent'))) return;
     handled.current = true;
     const saved = sessionStorage.getItem('integration_oauth');
     sessionStorage.removeItem('integration_oauth');
     window.history.replaceState(window.history.state, '', window.location.pathname);
-    let pending: { connectionId?: string; state?: string; verifier?: string; returnTo?: string } | null;
+    let pending: PendingSignIn | null;
     try { pending = JSON.parse(saved ?? 'null'); } catch { pending = null; }
     if (providerError) {
       // Back on the same application, where the Sign in button is.
@@ -230,6 +231,11 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     setBusy(true);
     void (async () => {
       try {
+        if (pending.microsoft) {
+          const done = await finishMicrosoft(pending, params);
+          if (done) setNotice(done);
+          return;
+        }
         await integrationRequest('oauth_complete', { connectionId, state: returnedState, code, verifier });
         if (returnTo === '/admin/social?tab=accounts&found=1') { navigate(returnTo, { replace: true }); return; }
         await integrationRequest('test', { connectionId });
@@ -241,7 +247,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
       } catch (problem) {
         setError(errorMessage(problem));
       } finally {
-        await integrationRequest<OAuthSetup>('oauth_setup', { connectionId }).then(setSetup).catch(() => undefined);
+        if (!pending.microsoft) await integrationRequest<OAuthSetup>('oauth_setup', { connectionId }).then(setSetup).catch(() => undefined);
         await load();
         setBusy(false);
       }
@@ -416,8 +422,16 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     </>
   );
 
+  // MULTI-TENANT phase 5: an organisation other than the first enters its own accounts here; the first one's are kept on the server.
+  const ownForm = otherRto() && isAdmin && Object.hasOwn(OWN_SERVICE, providerId) ? (
+    <OwnServiceForm key={providerId} provider={providerId} busy={busy} perform={perform} onNotice={announce} onDraftChange={setDirty} />
+  ) : null;
   const credentialsPanel = !serverManaged && (connection || inlineSetup) && isAdmin && !disabled && (definition?.id === M365 ? (
-    <Microsoft365Panel />
+    otherRto() ? <div className="space-y-5">
+      <MicrosoftConnect connectionId={connection?.id} ensureConnection={ensureConnection} busy={busy} perform={perform} onNotice={announce} />
+      {ownForm}
+      <Microsoft365Panel />
+    </div> : <Microsoft365Panel />
   ) : isOAuth && app ? (
     setup ? (wrongDomain ? (
       <a className="underline" href={`${setup.callbackUrl}?connection=${encodeURIComponent(connectionId)}`}>Open CRM on the sign-in domain</a>
@@ -483,7 +497,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     <AxcelerateConnection connectionId={connection?.id} ensureConnection={ensureConnection} busy={busy} perform={perform} onNotice={announce} onDraftChange={setDirty} />
   ) : commApp && definition ? (
     <CommConnectionForm connectionId={connection?.id} ensureConnection={ensureConnection} connectorId={definition.id} busy={busy} perform={perform} onNotice={announce} onDraftChange={setDirty} />
-  ) : pendingApp && definition ? (
+  ) : pendingApp && ownForm ? ownForm : pendingApp && definition ? (
     <PendingCredentialsForm connectionId={connection?.id} ensureConnection={ensureConnection} name={definition.name} saved={!!connection?.credential_configured}
       busy={busy} perform={perform} onNotice={setNotice} onDraftChange={setDirty} />
   // rule-policy: security integration-provider-availability Preserves the existing unsupported-provider handling.
@@ -589,7 +603,9 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
                 aria-pressed={activeTab === item.id} onClick={() => setTab(item.id)}>{item.label}</Button>)}
             </nav>}
             <div hidden={activeTab !== 'configuration'} className="space-y-4">
-              {serverManaged ? (
+              {serverManaged && otherRto() ? (
+                ownForm ?? <p className="text-sm text-foreground-600">{SHARED_SERVICE[providerId] ?? 'Only an Admin can change these settings.'}</p>
+              ) : serverManaged ? (
                 <ServerManagedPanel providerId={providerId} isAdmin={isAdmin} secrets={state.data?.serverSecrets?.[providerId]} />
               ) : connection ? (
                 <>
@@ -626,7 +642,9 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
             </div>
             <div key={`${providerId}:${formRevision}`} hidden={activeTab !== (hasCredentials ? 'credentials' : 'configuration')} className="max-w-2xl space-y-3">
               {inlineSetup && <h3 className="font-heading text-lg font-bold text-foreground-950">Connect {selectedApp.name}</h3>}
+              {otherRto() && isAdmin && !disabled && definition?.id === 'stripe' && <StripeConnect connectionId={connection?.id} ensureConnection={ensureConnection} busy={busy} perform={perform} />}
               {credentialsPanel}
+              {!pendingApp && definition?.id === 'clicksend' && ownForm && <section className="space-y-2 border-t border-background-200 pt-3"><h3 className="font-semibold">Automatic text messages</h3>{ownForm}</section>}
             </div>
             {activeTab === 'webhooks' && <WebhooksPage state={state} connection={connection} paymentControls={stripeControls} />}
             {activeTab === 'sync-history' && <SyncHistoryPage state={state} connection={connection} />}

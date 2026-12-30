@@ -5,6 +5,7 @@
 // EXTRAS-TABS (owner 2026-12-08: "seems clutter, fix the view of adding fees, trainer and room"): one part at a time in tabs.
 // EXTRAS-TIDY (owner 2026-12-08: "fees, trainers and location screen seems clutter, fix it"): a short title, labelled step chips, one short
 // hint, no repeated intros inside the parts, and a light footer (Back steps through the parts, then to Hours).
+import { moduleOn } from "@/lib/modules";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -18,11 +19,11 @@ import PaymentOptions from "@/pages/admin/finance/CourseInstalments";
 // they teach) and rooms from Locations; a batch gets its room and trainer when students join.
 export type ExtrasPart = "fees" | "payments";
 type Part = ExtrasPart;
-const PARTS: { id: Part; label: string; icon: string; hint: string }[] = [
+const PARTS = [
   { id: "fees", label: "Course fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees." },
   // COURSE-PAYMENT-OPTIONS (owner 2026-12-08): right after Fees, the course's payment options (instalment plans) the admin offers students.
   { id: "payments", label: "Payment plan", icon: "ri-bank-card-line", hint: "Non-tuition fees are paid with the offer letter. Add a plan for the tuition fee." },
-];
+].filter((p) => p.id === "fees" || moduleOn("finance")) as { id: Part; label: string; icon: string; hint: string }[];
 
 export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onClose, onBack, onFinish, later, part: shown, onPart }: {
   courseId: string; courseCode: string; stepLabel: string; onClose: () => void; onBack: () => void; onFinish: () => void; later?: () => void;

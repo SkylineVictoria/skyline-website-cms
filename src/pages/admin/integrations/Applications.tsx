@@ -1,6 +1,7 @@
 import { Button, TextInput } from '@/pages/admin/components/ui';
 import { isEnvironmentManaged, type Connection, type Definition, type ServerSecret } from './api';
 import { ConnectionStatus } from './shared';
+import { otherRto } from '@/lib/rto';
 
 /** A server-managed service is Connected once every required secret is set, Needs attention while one is missing. */
 function serverSecretLabel(secrets?: ServerSecret[]) {
@@ -8,8 +9,13 @@ function serverSecretLabel(secrets?: ServerSecret[]) {
   return secrets.every(s => s.set || !s.required) ? 'Connected' : 'Needs attention';
 }
 
+/** Another organisation's own services: saved or not, without the first one's server wording. */
+const SHARED = ['training_gov_au', 'cloudflare_turnstile'];
 function availabilityLabel(isAdmin: boolean, definition?: Definition, secrets?: ServerSecret[]) {
-  if (isEnvironmentManaged(definition)) return serverSecretLabel(secrets);
+  if (isEnvironmentManaged(definition)) {
+    const label = otherRto() && SHARED.includes(definition!.id) ? 'Included' : serverSecretLabel(secrets);
+    return otherRto() && label === 'Needs attention' ? 'Not connected' : label;
+  }
   // rule-policy: security integration-snapshot-access Restricted accounts only see connection status for visible records.
   if (!isAdmin) return 'No accessible connection';
   return definition?.availability === 'requires_approval' ? 'Requires approval' : 'Not connected';

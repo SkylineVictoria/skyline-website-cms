@@ -4,11 +4,12 @@
 // the right folder and section. Layout only: every record, button, permission and rule is the one the old tabs had.
 // rule-policy: technical student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): the student record's layout; recorded in fixedRules.ts; no configurable value.
 import { useEffect, useState } from "react";
+import { moduleOn } from "../../../lib/modules";
 
 export type FolderId = "profile" | "qualifications" | "payments" | "communications";
 export interface FolderDef { id: FolderId; label: string; icon: string; sections: { id: string; label: string }[] }
 
-export const FOLDERS: FolderDef[] = [
+const ALL_FOLDERS: FolderDef[] = [
   { id: "profile", label: "Profile", icon: "ri-user-3-line", sections: [
     { id: "details", label: "Personal details, passport, visa and USI" }, { id: "history", label: "Change history" },
     { id: "applications", label: "Applications" }, { id: "files", label: "Files" }, { id: "signing", label: "Signing requests" },
@@ -28,6 +29,11 @@ export const FOLDERS: FolderDef[] = [
   { id: "communications", label: "Communications", icon: "ri-mail-line", sections: [{ id: "all", label: "All communications" }] },
 ];
 
+/** A folder or section that belongs to a part of Skyline this organisation has switched off is left out. */
+const PART_OF: Record<string, string> = { payments: "finance", commission: "agencies", communications: "communication" };
+const inUse = (id: string) => !PART_OF[id] || moduleOn(PART_OF[id]);
+export const FOLDERS: FolderDef[] = ALL_FOLDERS.filter((f) => inUse(f.id)).map((f) => ({ ...f, sections: f.sections.filter((s) => inUse(s.id)) }));
+
 /** The old tab names (links in emails, approvals and other screens) and where they land now. */
 const OLD_TABS: Record<string, [FolderId, string]> = {
   profile: ["profile", "details"], details: ["profile", "details"], documents: ["profile", "files"], signing: ["profile", "signing"],
@@ -39,6 +45,10 @@ const OLD_TABS: Record<string, [FolderId, string]> = {
 
 /** Where an address points: the folder and section, from ?folder=&section=, the old ?tab=, ?approval= or ?enrolment=. */
 export function placeFromParams(params: URLSearchParams): { folder: FolderId; section: string; legacy: boolean } {
+  const place = placeAsked(params);
+  return FOLDERS.some((f) => f.id === place.folder && f.sections.some((s) => s.id === place.section)) ? place : { folder: "profile", section: "details", legacy: place.legacy };
+}
+function placeAsked(params: URLSearchParams): { folder: FolderId; section: string; legacy: boolean } {
   const first = (f: FolderId) => FOLDERS.find((x) => x.id === f)!.sections[0].id;
   const tab = params.get("tab");
   // rule-policy: technical student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): student record layout and display only; no configurable value.

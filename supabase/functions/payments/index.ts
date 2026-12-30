@@ -572,6 +572,11 @@ Deno.serve(forTenant(async (req) => {
       const connection = await stripeConnection(tenant);
       if (!connection) throw new Fail("Connect and test Stripe first.", 409);
       const { key, account } = await stripeKey(connection.id);
+      // MULTI-TENANT: payment news of a connected account arrives at Skyline's one Stripe address, signed; there is nothing to register per organisation.
+      if (account && !currentRto()?.founding) {
+        if (!Deno.env.get("EF_PLATFORM_STRIPE_WEBHOOK_SECRET")) throw new Fail("Skyline's Stripe address for connected accounts is not set up yet. Ask the platform administrator.", 409);
+        return json({ ok: true, updated: true, events: WEBHOOK_EVENTS });
+      }
       if (account || !key) throw new Fail("Webhooks need a Stripe secret or restricted API key on this connection.", 409);
       const endpoint = functionUrl(url, `integrations-webhook?connection=${connection.id}`);
       const { data: existing } = await db.from("integration_webhook_registrations").select("id,provider_id").eq("connection_id", connection.id).maybeSingle();

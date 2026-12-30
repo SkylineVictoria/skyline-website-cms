@@ -1,3 +1,4 @@
+import { moduleOn } from "@/lib/modules";
 import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { showName } from "@/lib/personName";
@@ -103,10 +104,9 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   const tabs: Array<{ id: string; label: string; count?: number }> = [
     { id: "details", label: "Details" },
     { id: "documents", label: "Documents", count: employee.documentList.length },
-    { id: "pay", label: "Pay" },
-    { id: "leave", label: "Leave" },
+    ...(moduleOn("hr") ? [{ id: "pay", label: "Pay" }, { id: "leave", label: "Leave" }] : []),
     { id: "signing", label: "Signing" },
-    { id: "messages", label: "Messages" },
+    ...(moduleOn("communication") ? [{ id: "messages", label: "Messages" }] : []),
   ];
   return (
     <div>

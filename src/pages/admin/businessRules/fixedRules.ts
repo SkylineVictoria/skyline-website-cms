@@ -1408,4 +1408,10 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Only a platform administrator sets up, suspends or changes organisations", why: "It happens in the platform area, which every other sign-in is refused. Each action is written to the audit log of the organisation. An administrator of one organisation can never open it.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "The first organisation cannot be suspended", why: "Suspending closes the website and every sign-in at once, so the platform area refuses it for the organisation Skyline started with.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "An outside account belongs to one organisation", why: "A Stripe account or Microsoft 365 organisation counts only after Stripe or Microsoft confirms it, and it cannot be connected to a second organisation.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Only a Microsoft administrator can connect Microsoft 365", why: "The person who signs in must be an administrator of that Microsoft organisation; a staff member, student or guest is refused.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Payment news finds its organisation by the Stripe account", why: "The message must be signed by Stripe, and the account Stripe names decides whose payment it is; nothing else in the message is used.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

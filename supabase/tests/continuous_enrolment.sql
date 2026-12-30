@@ -3666,19 +3666,19 @@ begin
  perform pg_temp.chk('course-trainers-only', 'once linked, the trainer is accepted', (select trainer_id from public.class_sessions where id = v_s) = v_other);
  -- TRAINER-NO-COURSE-NEEDED (owner 2026-12-21): an active Trainer needs no Skyline course (Add as Active now).
  begin
-  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO Nocourse', 'email', 'zz.cto.nocourse@example.test', 'phone', '', 'roleType', 'trainer'));
+  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO Nocourse', 'email', 'zz.cto.nocourse@example.test', 'phone', '', 'employmentType', 'full_time', 'roleType', 'trainer'));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('course-trainers-only', 'TRAINER-NO-COURSE-NEEDED: a Trainer added as Active without courses is saved', t = 'accepted', t);
  begin
-  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer', 'courseIds', jsonb_build_array(v_c)));
+  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'employmentType', 'full_time', 'roleType', 'trainer', 'courseIds', jsonb_build_array(v_c)));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('course-trainers-only', 'with a course it is saved and linked', t = 'accepted'
   and exists (select 1 from public.course_trainers where staff_id = v_id and course_id = v_c and status = 'confirmed'), t);
  perform pg_temp.chk('course-trainers-only', 'TRAINER-NO-COURSE-NEEDED: activation and reactivation no longer refuse a trainer without courses',
   position('This trainer has no courses yet' in pg_get_functiondef('public.hr_admin_staff_activate_account(uuid,text,date,uuid,boolean)'::regprocedure)) = 0
-  and position('This trainer has no courses yet' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text)'::regprocedure)) = 0
+  and position('This trainer has no courses yet' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text,text)'::regprocedure)) = 0
   and position('This trainer has no courses yet' in pg_get_functiondef('public.hr_admin_emp_save(uuid,jsonb)'::regprocedure)) = 0);
 exception when others then perform pg_temp.chk('course-trainers-only', 'scenario ran', false, sqlerrm);
 end $cto$;
@@ -4107,11 +4107,14 @@ begin
  begin perform public.axcelerate_trainers_import(jsonb_build_array(jsonb_build_object('axId', 'ZZT88', 'courseIds', '[]'::jsonb)));
   t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('axcelerate-resource-import', 'a trainer is not imported without a course', t like 'refused: Pick the courses Zz Axrtrainer teaches%', t);
- r := public.axcelerate_trainers_import(jsonb_build_array(jsonb_build_object('axId', 'ZZT88', 'courseIds', jsonb_build_array(v_c))));
+ begin perform public.axcelerate_trainers_import(jsonb_build_array(jsonb_build_object('axId', 'ZZT88', 'courseIds', jsonb_build_array(v_c))));
+  t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('axcelerate-resource-import', 'HR-CASUAL-LEAVE: a trainer is not imported without a job type', t like 'refused: Choose their job type%', t);
+ r := public.axcelerate_trainers_import(jsonb_build_array(jsonb_build_object('axId', 'ZZT88', 'employmentType', 'part_time', 'courseIds', jsonb_build_array(v_c))));
  select target_id::uuid into v_staff from public.axcelerate_links where connection_id = v_conn and entity = 'trainer' and axcelerate_id = 'ZZT88';
  perform pg_temp.chk('axcelerate-resource-import', 'with a course the trainer is imported (active staff, trainer role), linked to the course, and their class day gets them',
   (r->>'imported')::int = 1 and (r->>'sessions')::int = 1
-  and (select status = 'active' from hr.staff_profiles where id = v_staff)
+  and (select status = 'active' from hr.staff_profiles where id = v_staff) and (select employment_type = 'part_time' from hr.employment where profile_id = v_staff)
   and exists (select 1 from hr.staff_roles where profile_id = v_staff and role = 'trainer' and revoked_at is null)
   and exists (select 1 from public.course_trainers where staff_id = v_staff and course_id = v_c and status = 'confirmed')
   and (select trainer_id from public.class_sessions where id = v_s) = v_staff

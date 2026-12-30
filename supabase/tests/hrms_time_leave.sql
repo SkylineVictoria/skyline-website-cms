@@ -5,7 +5,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- period lock), pay schedules and periods (fortnightly / monthly), overtime maths, leave (balances, requests, approvals, accrual
 -- on lock), timesheet approvals, the Xero export, and who may see what. Fixtures only; rolled back. Run: npx supabase test db
 -- RPCs run as role authenticated with a JWT subject (pg_temp.as); table checks run as postgres again (pg_temp.su).
-select plan(265);
+select plan(309);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
@@ -542,6 +542,113 @@ select is((select (v::jsonb->>'csv') like '%2027-04-03,"Ordinary",7.00,%' and (v
 select throws_ok($$select public.hr_admin_holiday_save(pg_temp.v('fol1'), '{"isOptional":false}')$$, 'Employees have picked this optional holiday. Cancel those requests before making it a public holiday.', 'a picked optional day cannot be turned public');
 select pg_temp.su();
 select is((select count(*) from hr.public_holidays where is_optional and source = 'manual' and extract(year from holiday_date) = 2027), 3::bigint, 'the syncs never touched the optional days');
+
+-- ---------------------------------------------------------------- HR-CASUAL-LEAVE (owner 2026-12-30): casual staff build up no paid annual or personal leave
+-- One fortnight, 9 to 22 November 2026 (anchor 2026-01-05). Cas is casual, Par part time, Ful full time, Mix full time until 15 November and casual from the 16th,
+-- Nul has no job type, Sal is on a salary and casual from the 16th.
+alter table hr.staff_profiles disable trigger staff_status_guard;
+insert into hr.staff_profiles(id, first_name, last_name, email, status) select ('ca500000-0000-0000-0000-00000000000' || n)::uuid, f, 'Casualcase', 'hrms.cas' || n || '@example.test', case when n = 7 then 'inactive' when n = 8 then 'applied' else 'active' end
+  from unnest(array['Cas', 'Par', 'Ful', 'Mix', 'Nul', 'Sal', 'Ina', 'Onb']) with ordinality x(f, n);
+alter table hr.staff_profiles enable trigger staff_status_guard;
+create function pg_temp.c(n integer) returns uuid language sql immutable as $$ select ('ca500000-0000-0000-0000-00000000000' || n)::uuid $$;
+insert into hr.employment(profile_id, job_title, employment_type, joining_date) select pg_temp.c(n), 'Trainer', case n when 1 then 'casual' when 2 then 'part_time' when 5 then null else 'full_time' end, date '2026-02-02' from generate_series(1, 6) n
+  on conflict (profile_id) do update set employment_type = excluded.employment_type, joining_date = excluded.joining_date;
+select is((select string_agg(coalesce(h.employment_type, '-') || ' ' || h.from_date, ', ' order by h.profile_id) from hr.employment_type_history h where h.profile_id in (select pg_temp.c(n) from generate_series(1, 6) n)),
+  'casual -infinity, part_time -infinity, full_time -infinity, full_time -infinity, full_time -infinity', 'the first job type counts from the start; no job type keeps nothing');
+update hr.staff_profiles set created_at = now() - interval '300 days' where last_name = 'Casualcase' and first_name <> 'Onb'; -- they work here already
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+insert into t select 'cas_s', (public.hr_admin_schedule_save(null, '{"name":"Casual Fortnightly","frequency":"fortnightly","anchorDate":"2026-01-05","payDateOffsetDays":3}'))->>'id';
+select public.hr_admin_employee_pay_save(pg_temp.c(n), jsonb_build_object('payScheduleId', pg_temp.v('cas_s'), 'payBasis', case n when 6 then 'salary' else 'hourly' end, 'rate', case n when 6 then 90000 else 40 end, 'ordinaryHoursWeek', case n when 2 then 20 else 38 end)) from generate_series(1, 6) n;
+select pg_temp.su();
+insert into t select 'cas_p', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('cas_s') and p.start_date = date '2026-11-09';
+select pg_temp.shift(pg_temp.c(n), d::date, '09:00', case n when 2 then '13:00' when 3 then '17:00' when 4 then '17:00' else '13:00' end)
+  from generate_series(1, 5) n, generate_series(date '2026-11-09', date '2026-11-20', interval '1 day') d where extract(isodow from d) < 6;
+-- the change of job type is made today, then its day is set back into the period
+update hr.employment set employment_type = 'casual' where profile_id in (pg_temp.c(4), pg_temp.c(6));
+select is((select string_agg(h.employment_type || ' ' || case when h.from_date = '-infinity' then 'start' when h.from_date = hr.local_date(now()) then 'today' end, ', ' order by h.from_date) from hr.employment_type_history h where h.profile_id = pg_temp.c(6)), 'full_time start, casual today', 'a change of job type counts from today');
+select is(hr.casual_on(pg_temp.c(6), hr.local_date(now()) - 1), false, 'the day before is still full time');
+update hr.employment_type_history set from_date = '2026-11-16' where profile_id in (pg_temp.c(4), pg_temp.c(6)) and employment_type = 'casual';
+create function pg_temp.earned(n integer) returns text language sql stable as $$
+  select coalesce(string_agg(y.code || ' ' || l.hours, ', ' order by y.code), 'none') from hr.leave_ledger l join hr.leave_types y on y.id = l.leave_type_id where l.profile_id = pg_temp.c(n) and l.period_id = pg_temp.v('cas_p') and l.entry_kind = 'accrual' $$;
+create function pg_temp.everyone() returns text language sql stable as $$ select string_agg(pg_temp.earned(n), ' | ' order by n) from generate_series(1, 6) n $$;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select public.hr_timesheet_decide(pg_temp.v('cas_p'), pg_temp.c(n), 'approved', 'Hours checked') from generate_series(1, 6) n;
+select is(public.hr_admin_period_set_status(pg_temp.v('cas_p'), 'locked')->>'status', 'locked', 'the fortnight is locked; a missing job type stops nothing');
+select pg_temp.su();
+select is(pg_temp.earned(1), 'long_service 0.67', 'casual: no annual or personal leave, long service leave as before (40 / 60)');
+select is(pg_temp.earned(2), 'annual 3.08, long_service 0.67, personal 1.54', 'part time: on 40 hours');
+select is(pg_temp.earned(3), 'annual 5.85, long_service 1.27, personal 2.92', 'full time: on 76 of the 80 hours');
+select is(pg_temp.earned(4), 'annual 3.08, long_service 1.27, personal 1.54', 'full time, casual from the second week: annual and personal only on the first 40 hours');
+select is(pg_temp.earned(5), 'annual 3.08, long_service 0.67, personal 1.54', 'no job type: leave builds up as before');
+select is(pg_temp.earned(6), 'annual 2.92, long_service 1.27, personal 1.46', 'a salary, casual from the second week: half the fortnight');
+select is((select l.reason from hr.leave_ledger l where l.profile_id = pg_temp.c(4) and l.period_id = pg_temp.v('cas_p') and l.leave_type_id = pg_temp.v('annual')), 'Accrual for 2026-11-09 to 2026-11-22 on 40.00 ordinary hours', 'the entry says on how many hours');
+insert into t select 'cas_all', pg_temp.everyone();
+-- unlock and lock again: the same leave, also when somebody became casual since
+update hr.employment set employment_type = 'casual' where profile_id = pg_temp.c(3);
+select is(pg_temp.earned(3), 'annual 5.85, long_service 1.27, personal 2.92', 'becoming casual changes nothing that is locked');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select public.hr_admin_period_set_status(pg_temp.v('cas_p'), 'open');
+select pg_temp.su();
+select is(pg_temp.everyone(), 'none | none | none | none | none | none', 'unlocking takes off exactly what locking added');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select public.hr_admin_period_set_status(pg_temp.v('cas_p'), 'locked');
+select pg_temp.su();
+select is(pg_temp.everyone(), (select v from t where k = 'cas_all'), 'locked again: the same leave for everybody, each day with the job type of that day');
+
+-- giving leave
+insert into t select 'cas_day', min(d)::date::text from generate_series(hr.local_date(now()) + 30, hr.local_date(now()) + 60, interval '1 day') d where extract(isodow from d) = 1 and not exists (select 1 from hr.public_holidays h where h.holiday_date between d::date and d::date + 6);
+create function pg_temp.off(n integer, p_type text, p_plus integer, p_hours numeric) returns text language plpgsql as $$
+begin
+  return public.hr_admin_leave_add(pg_temp.c(n), jsonb_build_object('leaveTypeId', pg_temp.v(p_type), 'startDate', pg_temp.d('cas_day') + p_plus, 'unit', 'hours', 'quantity', p_hours))->>'status';
+exception when others then return sqlerrm; end $$;
+insert into t select 'cas_' || code, id::text from hr.leave_types where code in ('unpaid', 'fdv');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.off(1, 'annual', 0, 4), 'Casual staff have no paid annual leave. Choose Unpaid leave.', 'casual: no paid annual leave');
+select matches(pg_temp.off(1, 'personal', 0, 4), '^Casual staff have no paid personal.* Choose Unpaid leave\.$', 'nor personal leave');
+select is(pg_temp.off(1, 'cas_unpaid', 0, 4), 'approved', 'unpaid leave works');
+select is(pg_temp.off(1, 'cas_fdv', 1, 4), 'approved', 'and so does paid family and domestic violence leave');
+select is(pg_temp.off(4, 'annual', 0, 3), 'approved', 'a balance from before they became casual can be taken');
+select is(pg_temp.off(4, 'annual', 1, 3), 'Casual staff do not build up paid annual leave. Only 0.08 hours are left from before.', 'and no more than that');
+select is(pg_temp.off(2, 'annual', 1, 7), 'Not enough annual leave available (3.08 hours left).', 'everybody else hears what they heard before');
+select throws_ok($$select public.hr_admin_leave_adjust(pg_temp.c(1), pg_temp.v('annual'), 5, 'Given by mistake')$$, 'Casual staff have no paid annual leave. They were always casual, so there is none from before.', 'no balance is added for somebody who was always casual');
+select lives_ok($$select public.hr_admin_leave_adjust(pg_temp.c(1), pg_temp.v('lsl'), 5, 'From the old payroll', 'opening')$$, 'long service leave can be added');
+select lives_ok($$select public.hr_admin_leave_adjust(pg_temp.c(4), pg_temp.v('annual'), 5, 'Left over from before')$$, 'a balance from before can be put right');
+select is((select string_agg(public.hr_leave_balances(pg_temp.c(n))->>'casual', ',' order by n) from generate_series(1, 6) n), 'true,false,true,true,false,true', 'the Leave tab is told who is casual today');
+
+-- the rule switched off
+select pg_temp.su();
+create function pg_temp.casual_rule(p boolean) returns void language sql as $$
+  update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', to_jsonb(p)) where v.state = 'published' and v.rule_id = (select r.id from public.business_rules r where r.identifier = 'hrms.casual_no_paid_leave' and r.scope_key = '') $$;
+select is(hr.casual_rule(), true, 'the rule is on unless SLIT switches it off');
+select pg_temp.casual_rule(false);
+select is(pg_temp.earned(1), 'long_service 0.67', 'switching the rule changes nothing that is locked');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select public.hr_admin_period_set_status(pg_temp.v('cas_p'), 'open'); select public.hr_admin_period_set_status(pg_temp.v('cas_p'), 'locked');
+select is(public.hr_leave_balances(pg_temp.c(1))->>'casual', 'false', 'the Leave tab shows the figures again');
+select is(pg_temp.off(1, 'annual', 2, 3), 'approved', 'and the leave can be taken');
+select pg_temp.su();
+select is(pg_temp.earned(1) || ' / ' || pg_temp.earned(4), 'annual 3.08, long_service 0.67, personal 1.54 / annual 5.85, long_service 1.27, personal 2.92', 'the rule off: casual staff build up leave like everybody else');
+select pg_temp.casual_rule(true);
+
+-- a job type is required for active staff
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+create function pg_temp.said(p_sql text) returns text language plpgsql as $$ begin execute p_sql; return 'done'; exception when others then return sqlerrm; end $$;
+select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Zed","lastName":"Newcasual","email":"hrms.newcas@example.test"}')$$), 'Choose their job type.', 'nobody is added as Active without a job type');
+select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Zed","lastName":"Newcasual","email":"hrms.newcas@example.test","employmentType":"boss"}')$$), 'Choose Full time, Part time, Contract or Casual.', 'and only with one from the list');
+select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Zed","lastName":"Newcasual","email":"hrms.newcas@example.test","employmentType":"casual"}')$$), 'done', 'Casual can be chosen again');
+select is(pg_temp.said($$select public.hr_admin_emp_save(null, '{"firstName":"Onb","lastName":"Casualcase","email":"hrms.cas8@example.test","employmentType":"casual"}')$$), 'done', 'somebody still being onboarded, added as Active');
+select is(pg_temp.said($$select public.hr_admin_staff_activate(pg_temp.c(7))$$), 'Choose their job type.', 'nobody is made active without a job type');
+select is(pg_temp.said($$select public.hr_admin_staff_activate(pg_temp.c(7), null, 'part_time')$$), 'done', 'made active with one');
+select is(public.hr_admin_staff_employment_save(pg_temp.c(1), '{"jobTitle":"Tutor","employmentType":"casual"}')->'employment'->>'employmentType', 'casual', 'saving the job of a casual keeps the job type');
+select is(pg_temp.said($$select public.hr_admin_staff_employment_save(pg_temp.c(1), '{"jobTitle":"Tutor"}')$$), 'Choose their job type.', 'the job type of active staff is not taken away again');
+select is(pg_temp.said($$select public.hr_admin_staff_employment_save(pg_temp.c(5), '{"jobTitle":"Tutor"}')$$), 'done', 'somebody without one can still be changed');
+select is((select string_agg(coalesce(x->>'employmentType', '-'), ',' order by x->>'email') from jsonb_array_elements(public.hr_admin_staff_list(null, 'Casualcase')->'rows') x), 'casual,part_time,casual,casual,-,casual,part_time,casual', 'the Employees list says who has no job type');
+select pg_temp.su();
+select is((select string_agg(p.first_name || ' ' || h.employment_type || ' ' || case when h.from_date = '-infinity' then 'start' else 'today' end, ', ' order by p.first_name) from hr.employment_type_history h join hr.staff_profiles p on p.id = h.profile_id where p.first_name in ('Zed', 'Onb', 'Ina') and p.last_name in ('Newcasual', 'Casualcase')),
+  'Ina part_time today, Onb casual start, Zed casual start', 'a new person has the job type from the start, somebody made active again from today');
+select is(hr.casual_always(pg_temp.c(4)) or hr.casual_always(pg_temp.c(5)) or not hr.casual_always(pg_temp.c(1)), false, 'who was always casual');
+select is((select bool_or(has_function_privilege('authenticated', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'hr'::regnamespace and p.proname in ('casual_rule', 'casual_on', 'casual_always', 'casual_leave_problem', 'not_casual_hours', 'need_job_type', 'employment_type_note')), false, 'nobody calls the new steps directly');
+select is(has_table_privilege('authenticated', 'hr.employment_type_history', 'select') or has_function_privilege('anon', 'public.hr_admin_staff_activate(uuid,text,text)', 'execute') or has_function_privilege('anon', 'public.people_staff_add(text,text,text,text,text)', 'execute'), false, 'and nobody reads the table past the functions');
 
 select * from finish();
 rollback;

@@ -79,7 +79,7 @@ select is(pg_temp.err($$select public.hr_admin_emp_set_status(pg_temp.s(2), 'ina
 select public.hr_admin_staff_deactivate(pg_temp.s(2), 'Left the company', true);
 select is((select row(x->>'staffStatus', x->>'cmsStatus', x->>'active')::text from pg_temp.who(pg_temp.k(2)) x), '(inactive,Inactive,false)', 'both removed');
 select is(public.people_access_history(pg_temp.k(2))->0->>'reason', 'Left the company', 'with the reason in the log');
-select public.hr_admin_staff_activate(pg_temp.s(2));
+select public.hr_admin_staff_activate(pg_temp.s(2), null, 'full_time');
 select is((select row(x->>'staffStatus', x->>'cmsStatus')::text from pg_temp.who(pg_temp.k(2)) x), '(active,Inactive)', 'reactivated as staff: Admin access does not come back by itself');
 select public.hr_admin_emp_set_status(pg_temp.s(3), 'inactive');
 select pg_temp.be(3);
@@ -100,11 +100,12 @@ select is(pg_temp.err($$delete from public.cms_users where id = 'zz-ppl-1'$$), '
 select pg_temp.be(1);
 
 -- ---------------------------------------------------------------- staff records and links
-select public.people_staff_add('zz-ppl-1', 'Zz', 'UserA', null);
+select is(pg_temp.err($$select public.people_staff_add('zz-ppl-1', 'Zz', 'UserA')$$), 'Choose their job type.', 'a staff record needs a job type');
+select public.people_staff_add('zz-ppl-1', 'Zz', 'UserA', null, 'part_time');
 select is((select row(auth_user_id, status, email)::text from hr.staff_profiles where auth_user_id = '7e000000-0000-0000-0000-000000000001'), '(7e000000-0000-0000-0000-000000000001,active,zz.ppl1@example.test)', 'the staff record is linked to the login the Admin already has');
 select is((select count(*)::int from hr.staff_emails e join hr.staff_profiles p on p.id = e.profile_id where p.email = 'zz.ppl1@example.test'), 0, 'and nothing is emailed');
 select is(pg_temp.err($$select public.people_staff_add('zz-ppl-1', 'Zz', 'UserA')$$), 'This person already has a staff record.', 'once only');
-select public.hr_admin_staff_activate(pg_temp.s(7));
+select public.hr_admin_staff_activate(pg_temp.s(7), null, 'full_time');
 select public.people_staff_link(pg_temp.s(7));
 select is((select row(x->>'matchedBy', x->>'staffLinked')::text from pg_temp.who(pg_temp.k(7)) x), '(login,true)', 'a staff record is joined to its Admin''s login on a click');
 update hr.staff_profiles set last_name = 'Renamed' where id = pg_temp.s(7);

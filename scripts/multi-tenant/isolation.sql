@@ -52,6 +52,12 @@ begin
   begin insert into public.agents(full_name, email, business_id) values ('ZZ','zz.x@blackhole.postmarkapp.com', xa); bad := bad || ' links to A'; exception when others then seen := seen + 1; end;
   begin insert into public.agency_memberships(user_id, agency_id, role, status) values (gen_random_uuid(), xa, 'agent', 'Active'); bad := bad || ' joins A'; exception when others then seen := seen + 1; end;
   execute 'reset role'; insert into _i values ('B cannot write for A or link to A', bad = '' and seen = 3, bad);
+  -- the shared official lists
+  bad := ''; execute 'set local role authenticated';
+  foreach c in array array['public.avetmiss_codes','public.avetmiss_code_aliases','public.admin_menu_items','public.compliance_rules','hr.public_holidays'] loop
+    begin execute format('delete from %s', c); get diagnostics n = row_count; if n > 0 then bad := bad || ' ' || c; end if; exception when others then null; end;
+  end loop;
+  execute 'reset role'; insert into _i values ('B cannot change the shared official lists', bad = '', bad);
   -- files
   execute 'set local role authenticated';
   select count(*) into n from storage.objects where name like '%zz-iso%'; begin update storage.objects set metadata = '{}' where name like '%zz-iso%'; get diagnostics m = row_count; exception when others then m := 0; end;

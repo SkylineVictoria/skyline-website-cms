@@ -67,7 +67,7 @@ function useEmployment({ profileId, employment, active = false, onClose, onSaved
   // HR-CASUAL-LEAVE: there is no Casual offer letter, so somebody still being onboarded cannot be casual; a saved job type is changed, not taken away.
   // rule-policy: technical hr-casual-leave 2026-12-30 owner (HR-CASUAL-LEAVE): the choices only; the database checks them.
   const kinds: readonly string[] = active || rest ? STAFF_EMPLOYMENT_TYPES : OFFER_EMPLOYMENT_TYPES, had = employment?.employmentType ?? "";
-  const turn = had && had !== form.employmentType && ruleBool("hrms.casual_no_paid_leave", true) ? (form.employmentType === "casual" ? "From today they build up no paid annual or personal leave. What is built up stays." : had === "casual" ? "From today they build up paid annual and personal leave." : "") : "";
+  const turn = had && had !== form.employmentType && ruleBool("hrms.casual_no_paid_leave", true) ? (form.employmentType === "casual" ? "From today they build up no paid annual or personal leave, and compassionate and community service leave is unpaid. What is built up stays." : had === "casual" ? "From today they build up paid annual and personal leave, and compassionate and community service leave is paid." : "") : "";
   const size = small ? "sm" as const : "md" as const;
   const footer = <><Button variant="outline" size={size} disabled={busy} onClick={onClose}>Cancel</Button><Button size={size} disabled={busy} onClick={() => void save()} data-testid="staff-employment-save">{busy ? "Saving…" : "Save"}</Button></>;
   const body = (

@@ -8,7 +8,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { AdminError, Button } from "@/pages/admin/components/ui";
 import { STATE_LABEL, dayProblem, emptyFix, fixKinds, fixMissing, hoursDays, hoursState, ordinaryPaid, toFix, whyLook, type FixDraft, type FixKind } from "@/lib/approveHours";
-import { decideTimesheet, fixTimesheets, leaveBalances, timesheetHistory, type EmployeePunches, type HoursFix, type HoursLogEntry, type LeaveBalance, type PayPeriod, type PunchKind, type TimesheetRow } from "@/lib/hrmsApi";
+import { decideTimesheet, fixTimesheets, leaveBalances, timesheetHistory, type CasualSpan, type EmployeePunches, type HoursFix, type HoursLogEntry, type LeaveBalance, type PayPeriod, type PunchKind, type TimesheetRow } from "@/lib/hrmsApi";
 import { PUNCH_LABEL, fmtDate, fmtDateTime, fmtRange, fmtTime, hoursLabel, minutesToHm, money, tzAbbrev } from "@/lib/hrTime";
 import { reasonMissing } from "@/lib/reason";
 import { showName } from "@/lib/personName";
@@ -33,11 +33,11 @@ export default function TimesheetDrawer({ row, period, timezone, punches, punche
 }) {
   const id = row.profileId, state = hoursState(row), canDecide = row.canDecide && period.status === "open", canCorrect = canDecide;
   const days = hoursDays(row, punches?.events ?? []), zone = (at: string) => tzAbbrev(at, timezone), why = whyLook(row);
-  const [drafts, setDrafts] = useState<Record<string, FixDraft>>({}), [balances, setBalances] = useState<LeaveBalance[] | null>(null), [log, setLog] = useState<HoursLogEntry[] | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, FixDraft>>({}), [balances, setBalances] = useState<LeaveBalance[] | null>(null), [casualSpans, setCasualSpans] = useState<CasualSpan[]>(), [log, setLog] = useState<HoursLogEntry[] | null>(null);
   const [rejecting, setRejecting] = useState(false), [note, setNote] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState("");
   useEffect(() => { setDrafts({}); setRejecting(false); setNote(""); setError(""); setBusy(false); }, [id, period.id]);
   const mark = `${id} ${period.id} ${row.approval?.decidedAt ?? ""} ${period.status} ${row.countedHours}`;
-  useEffect(() => { let on = true; setBalances(null); void leaveBalances(id).then((b) => { if (on) setBalances(b.balances); }, () => { if (on) setBalances([]); }); return () => { on = false; }; }, [id]);
+  useEffect(() => { let on = true; setBalances(null); void leaveBalances(id).then((b) => { if (on) { setBalances(b.balances); setCasualSpans(b.casualSpans); } }, () => { if (on) setBalances([]); }); return () => { on = false; }; }, [id]);
   useEffect(() => { let on = true; void timesheetHistory(period.id, id).then((l) => { if (on) setLog(l); }, () => { if (on) setLog([]); }); return () => { on = false; }; }, [mark, id, period.id]);
 
   // what has to be answered before the hours can be approved
@@ -89,7 +89,7 @@ export default function TimesheetDrawer({ row, period, timezone, punches, punche
         {canDecide ? <p className="mt-1 text-xs text-foreground-600">Approving confirms the hours. It does not pay anyone.</p> : null}</div>
       {!rejecting && (asks.length || explain) ? <section data-testid="hours-problems"><h3 className={HEAD}>What happened?</h3><ol className="mt-1 divide-y divide-background-200">
         {asks.map((p) => <li key={p.date} className="py-4" data-testid={`problem-${p.date}`}><p className="text-sm font-semibold text-foreground-950">{fmtDate(p.date, { weekday: "long", day: "numeric", month: "long" })}</p><p className="mb-3 text-sm text-foreground-700">{dayProblem(p)}</p>
-          <FixFields problem={p} ended={period.ended} onBreak={onBreak(p.date)} draft={draftOf(p.date, p)} onChange={(d) => put(p.date, d)} balances={balances} testId={`fix-${p.date}`} />
+          <FixFields problem={p} ended={period.ended} onBreak={onBreak(p.date)} draft={draftOf(p.date, p)} onChange={(d) => put(p.date, d)} balances={balances} casualSpans={casualSpans} testId={`fix-${p.date}`} />
           {others(p).length ? <button type="button" className={`mt-2 text-sm ${LINK}`} onClick={() => setDrafts((x) => ({ ...x, ...Object.fromEntries(others(p).map((q) => [q.date, { ...draftOf(p.date, p) }])) }))} data-testid={`fix-${p.date}-copy`}>Same for the other {others(p).length === 1 ? "day" : `${others(p).length} days`}</button> : null}</li>)}
         {explain ? <li className="py-4" data-testid="problem-rate"><p className="text-sm font-semibold text-foreground-950">{noRate ? "No pay rate" : "Hours short"}</p><p className="mb-3 text-sm text-foreground-700">{!noRate ? "A few minutes are missing over several days." : <>{employeePath ? <Link to={employeePath} className={LINK}>Add it in the pay setup</Link> : "HR adds it in the pay setup"}, or say why the hours are approved without one.</>}</p>
           <ReasonBox rows={2} max={400} label="Explanation" value={draftOf(NO_RATE).reason} onChange={(reason) => put(NO_RATE, { ...emptyFix(), kind: "other", reason })} testId="fix-rate-reason" /></li> : null}</ol></section> : null}

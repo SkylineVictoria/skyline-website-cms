@@ -9,8 +9,9 @@ import LoadingState from "@/components/ui/LoadingState";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { FIX_LABEL, dayProblem, emptyFix, fixKinds, fixMissing, fixTimes, sharedDays, toFix, type FixDraft, type FixKind } from "@/lib/approveHours";
-import { fixTimesheets, leaveBalances, type DayProblem, type FixResult, type LeaveBalance, type PayPeriod, type TimesheetRow } from "@/lib/hrmsApi";
+import { fixTimesheets, leaveBalances, type CasualSpan, type DayProblem, type FixResult, type LeaveBalance, type PayPeriod, type TimesheetRow } from "@/lib/hrmsApi";
 import { fmtDate, hoursLabel } from "@/lib/hrTime";
+import { UNPAID_CASUAL, unpaidForCasual } from "@/lib/leaveWords";
 import { showName } from "@/lib/personName";
 
 const HINT: Record<FixKind, string> = {
@@ -20,10 +21,10 @@ const HINT: Record<FixKind, string> = {
 const day = (d: string) => fmtDate(d, { weekday: "short", day: "numeric", month: "short" });
 
 /** The questions for one day: what happened, the missing times or the leave type, and why. */
-export function FixFields({ problem, ended, onBreak, draft, onChange, balances, testId }: {
-  problem: DayProblem; ended: boolean; onBreak?: boolean; draft: FixDraft; onChange: (d: FixDraft) => void; /** null while loading; without amounts for several people. */ balances: LeaveBalance[] | null; testId: string;
+export function FixFields({ problem, ended, onBreak, draft, onChange, balances, casualSpans, testId }: {
+  problem: DayProblem; ended: boolean; onBreak?: boolean; draft: FixDraft; onChange: (d: FixDraft) => void; /** null while loading; without amounts for several people. */ balances: LeaveBalance[] | null; /** The days this one person is casual; for several people the preview says it. */ casualSpans?: CasualSpan[]; testId: string;
 }) {
-  const kinds = fixKinds(problem, ended), put = (d: Partial<FixDraft>) => onChange({ ...draft, ...d }), paid = (balances ?? []).filter((b) => b.isPaid);
+  const kinds = fixKinds(problem, ended), put = (d: Partial<FixDraft>) => onChange({ ...draft, ...d }), paid = (balances ?? []).filter((b) => b.isPaid), unpaid = (b?: LeaveBalance) => unpaidForCasual(b, casualSpans, problem.date, problem.date);
   if (!kinds.length) return null;
   return <div className="space-y-3" data-testid={testId}>
     {kinds.length > 1 ? <Choice label="What happened" active={draft.kind} onPick={(k) => put({ kind: k as FixKind })} items={kinds.map((k) => ({ id: k, label: FIX_LABEL[k] }))} testId={`${testId}-kind`} /> : null}
@@ -31,7 +32,8 @@ export function FixFields({ problem, ended, onBreak, draft, onChange, balances, 
       <p className="text-xs text-foreground-600">{HINT[draft.kind]}</p>
       {draft.kind === "punch" ? <div className="flex flex-wrap items-end gap-3">{fixTimes(problem, onBreak).map((t) => <div key={t.key} className="w-44"><Field label={t.optional ? `${t.label} (optional)` : t.label}><TextInput type="time" value={draft.times[t.key] ?? ""} onChange={(e) => put({ times: { ...draft.times, [t.key]: e.target.value } })} data-testid={`${testId}-${t.key}`} /></Field></div>)}</div> : null}
       {draft.kind === "leave" ? <div className="max-w-sm"><Field label="Leave type"><Select value={draft.leaveTypeId} disabled={!balances} onChange={(e) => put({ leaveTypeId: e.target.value })} data-testid={`${testId}-leave`}><option value="">{balances ? "Choose" : "Loading…"}</option>
-        {paid.map((b) => <option key={b.leaveTypeId} value={b.leaveTypeId}>{b.name}{b.requiresBalance && b.availableHours !== null ? ` · ${hoursLabel(b.availableHours)} left` : ""}</option>)}</Select></Field></div> : null}
+        {paid.map((b) => <option key={b.leaveTypeId} value={b.leaveTypeId}>{b.name}{b.requiresBalance && b.availableHours !== null ? ` · ${hoursLabel(b.availableHours)} left` : ""}{unpaid(b) ? " (unpaid for casual staff)" : ""}</option>)}</Select></Field>
+        {unpaid(paid.find((b) => b.leaveTypeId === draft.leaveTypeId)) ? <p role="status" className="mt-1 text-sm text-foreground-900" data-testid={`${testId}-unpaid`}>{UNPAID_CASUAL}.</p> : null}</div> : null}
       <ReasonBox rows={2} max={400} label={draft.kind === "other" ? "What happened" : "Reason"} value={draft.reason} onChange={(reason) => put({ reason })} testId={`${testId}-reason`} />
     </div></div> : null}
   </div>;

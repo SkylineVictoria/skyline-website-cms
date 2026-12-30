@@ -12,7 +12,7 @@ import AddLeave, { type AddPreset } from "@/pages/admin/components/hrms/AddLeave
 import CorrectBalance from "@/pages/admin/components/hrms/CorrectBalance";
 import LeaveApprovals from "@/pages/admin/components/hrms/LeaveApprovals";
 import PersonLeave from "@/pages/admin/components/hrms/PersonLeave";
-import { financialYear, isoOf, plainHours, round2, STARTING_REASON, todayIso } from "@/lib/leaveWords";
+import { financialYear, isoOf, plainHours, round2, STARTING_REASON, todayIso, UNPAID_CASUAL } from "@/lib/leaveWords";
 import {
   adjustLeave, leaveCalendar, leaveReport, listLeaveTypes, saveLeavePolicy, saveLeaveType,
   type LeaveCalendar, type LeavePolicy, type LeaveReport, type LeaveType,
@@ -185,7 +185,7 @@ function LeaveDetail({ leave, name, onClose }: { leave: LeaveCalendar["leave"][n
     <Drawer title={name} subtitle={leave.typeName} width="narrow" status={<Badge tone={leave.status === "approved" ? "success" : "warn"}>{leave.status === "approved" ? "Approved" : "Waiting for approval"}</Badge>} testId="leave-detail" onClose={onClose}>
       <div className="space-y-2 text-sm text-foreground-800">
         {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-        {leave.isPaid ? null : <p className="text-xs text-foreground-600">Unpaid</p>}
+        {leave.isPaid ? null : <p className="text-xs text-foreground-600">{leave.casualUnpaid ? UNPAID_CASUAL : "Unpaid"}</p>}
         {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
         <p>{fmtDate(leave.start)}{leave.end !== leave.start ? ` – ${fmtDate(leave.end)}` : ""} · {hoursLabel(leave.hours)}</p>
         {leave.note ? <p className="text-foreground-700">{leave.note}</p> : null}
@@ -354,7 +354,7 @@ function TypesAdmin({ types, onChanged }: { types: LeaveType[]; onChanged: (type
               <div><h3 className="text-sm font-semibold text-foreground-950">{t.name} {t.isActive ? null : <Badge tone="muted">Inactive</Badge>}</h3><p className="text-xs text-foreground-600">{t.description}</p></div>
               <span className="flex gap-1"><Button size="sm" variant="outline" onClick={() => setEditing({ ...t })}>Edit</Button><Button size="sm" variant="outline" onClick={() => openPolicy(t)} data-testid={`leave-policy-new-${t.code}`}>New policy version</Button></span>
             </div>
-            <p className="mt-2 text-xs text-foreground-600">{t.isPaid ? "Paid" : "Unpaid"} · {METHOD_LABEL[t.accrualMethod]}{t.requiresBalance ? " · drawn from the balance" : ""}</p>
+            <p className="mt-2 text-xs text-foreground-600">{t.isPaid ? "Paid" : "Unpaid"}{t.casualUnpaid ? ", unpaid for casual staff" : ""} · {METHOD_LABEL[t.accrualMethod]}{t.requiresBalance ? " · drawn from the balance" : ""}</p>
             <ul className="mt-2 space-y-1 text-xs text-foreground-700">
               {(t.policies ?? []).map((p) => (
                 <li key={p.id} className={p.id === t.policy?.id ? "font-semibold" : ""}>

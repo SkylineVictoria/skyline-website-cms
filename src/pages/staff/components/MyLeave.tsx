@@ -1,6 +1,6 @@
 import { useDataChanged } from "@/lib/liveData";
 import HrDrawer, { ConfirmDialog } from "@/components/hr/HrDrawer";
-import { ALERT, Badge, HEAD, LINK, Saved } from "@/components/hr/HrUi";
+import { ALERT, Badge, HEAD, LINK, NOTICE, Saved } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -9,6 +9,7 @@ import { cancelLeave, myLeave, requestLeaveWithClasses, type MyLeave as MyLeaveD
 import { supabase } from "@/pages/admin/lib/supabase";
 import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/components/timetable/LeaveClassMoves";
 import { LEAVE_STATUS_LABEL, fmtDate, hoursLabel } from "@/lib/hrTime";
+import { UNPAID_CASUAL, unpaidForCasual } from "@/lib/leaveWords";
 
 // rule-policy: technical hr-casual-leave 2026-12-30 owner (HR-CASUAL-LEAVE): which two balances a casual does not build up; the database decides (hrms.casual_no_paid_leave).
 const PAID = ["annual", "personal"];
@@ -58,10 +59,12 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
     finally { setBusy(false); }
   };
   const type = data?.types.find((t) => t.id === form.leaveTypeId);
+  // HR-CASUAL-LEAVE-2 (owner 2026-12-30): said before it is sent, for the days chosen
+  const lastDay = form.unit === "half" ? form.startDate : form.endDate, unpaid = (t: typeof type) => unpaidForCasual(t, data?.casualSpans, form.startDate, lastDay);
   const sendButton = <Button disabled={busy || !form.startDate || !form.leaveTypeId || missing > 0} onClick={() => void send()} data-testid="my-leave-send">{busy ? "Sending…" : "Send request"}</Button>;
   const fields = data ? <div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Leave type"><Select value={form.leaveTypeId} onChange={(e) => patch({ leaveTypeId: e.target.value })} data-testid="my-leave-type">{data.types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isPaid ? "" : " (unpaid)"}</option>)}</Select></Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Leave type"><Select value={form.leaveTypeId} onChange={(e) => patch({ leaveTypeId: e.target.value })} data-testid="my-leave-type">{data.types.map((t) => <option key={t.id} value={t.id}>{t.name}{!t.isPaid ? " (unpaid)" : unpaid(t) ? " (unpaid for casual staff)" : ""}</option>)}</Select></Field>
             <Field label="First day" required><TextInput type="date" value={form.startDate} onChange={(e) => patch({ startDate: e.target.value })} data-testid="my-leave-start" /></Field>
             {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
             {/* EMPLOYEE-PAY-HOURS (owner 2026-12-22, "allow half day leave also"): a half day is half of one work day. */}
@@ -72,7 +75,8 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
             {form.unit === "half" ? null : <Field label={form.unit === "days" ? "Days (blank = all your work days in the range)" : "Hours"}><TextInput type="number" step="0.25" min="0" value={form.quantity} onChange={(e) => patch({ quantity: e.target.value })} data-testid="my-leave-quantity" /></Field>}
             <Field label="Note"><TextInput value={form.note} maxLength={1000} onChange={(e) => patch({ note: e.target.value })} data-testid="my-leave-note" /></Field>
           </div>
-          {type?.description ? <p className="mt-1 text-xs text-foreground-500">{type.description}</p> : null}
+          {unpaid(type) ? <p role="status" className={`mt-3 ${NOTICE}`} data-testid="my-leave-unpaid">{UNPAID_CASUAL}. You can still take it{type?.policy?.daysPerOccasion ? `, up to ${Number(type.policy.daysPerOccasion)} days each time` : ""}.</p> : null}
+          {type?.description && !unpaid(type) ? <p className="mt-1 text-xs text-foreground-500">{type.description}</p> : null}
           {form.startDate && classes.length ? <div className="mt-3"><LeaveClassMoves classes={classes} from={form.startDate} to={form.endDate || form.startDate} picks={picks} onPick={(id, m) => setPicks((x) => ({ ...x, [id]: m }))} /></div> : null}
   </div> : null;
   return (
@@ -104,7 +108,7 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
             <ul className="mt-1 divide-y divide-background-200" data-testid="my-leave-requests">
               {data.requests.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-testid={`my-leave-request-${r.id}`}>
-                  <span className="text-foreground-800">{r.leaveTypeName}: {fmtDate(r.startDate)}{r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} · {hoursLabel(r.hours)}{r.decisionNote ? <span className="block text-xs text-foreground-500">{r.decisionNote}</span> : null}</span>
+                  <span className="text-foreground-800">{r.leaveTypeName}: {fmtDate(r.startDate)}{r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} · {hoursLabel(r.hours)}{r.casualUnpaid ? <span className="block text-xs text-foreground-600">{UNPAID_CASUAL}</span> : null}{r.decisionNote ? <span className="block text-xs text-foreground-500">{r.decisionNote}</span> : null}</span>
                   <span className="flex items-center gap-2">
                     <span data-testid={`my-leave-status-${r.id}`}><Badge tone={TONE[r.status]}>{LEAVE_STATUS_LABEL[r.status]}</Badge></span>
                     {r.status === "pending" || (r.status === "approved" && r.startDate > new Date().toISOString().slice(0, 10)) ? <button type="button" className={`text-xs ${LINK}`} disabled={busy} onClick={() => setDropping(r)} data-testid={`my-leave-cancel-${r.id}`}>Cancel</button> : null}

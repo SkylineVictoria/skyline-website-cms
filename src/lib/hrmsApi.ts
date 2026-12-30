@@ -144,22 +144,24 @@ export interface LeavePolicy {
   paidDaysPerOccasion: number | null; accrualFraction: number | null; qualifyingYears: number | null; note: string; createdAt?: string;
 }
 export interface LeaveType {
-  id: string; code: string; name: string; description: string; isPaid: boolean; requiresBalance: boolean; accrualMethod: "progressive" | "long_service" | "entitlement" | "per_occasion" | "none";
+  id: string; code: string; name: string; description: string; isPaid: boolean; /** Paid, but unpaid for casual staff (HR-CASUAL-LEAVE-2; false while the rule is off). */ casualUnpaid?: boolean; requiresBalance: boolean; accrualMethod: "progressive" | "long_service" | "entitlement" | "per_occasion" | "none";
   sortOrder: number; isActive: boolean; policy: LeavePolicy | null; policies?: LeavePolicy[];
 }
 export interface LeaveBalance {
-  leaveTypeId: string; code: string; name: string; isPaid: boolean; requiresBalance: boolean; accrualMethod: LeaveType["accrualMethod"];
+  leaveTypeId: string; code: string; name: string; isPaid: boolean; casualUnpaid?: boolean; requiresBalance: boolean; accrualMethod: LeaveType["accrualMethod"];
   balanceHours: number; availableHours: number | null; pendingHours: number; serviceYears: number | null; qualifyingYears: number | null;
 }
 export interface LeaveRequest {
-  id: string; profileId: string; personName: string; leaveTypeId: string; leaveTypeCode: string; leaveTypeName: string; isPaid: boolean; startDate: string; endDate: string;
+  id: string; profileId: string; personName: string; leaveTypeId: string; leaveTypeCode: string; leaveTypeName: string; isPaid: boolean; /** Unpaid because they are casual on those days. */ casualUnpaid?: boolean; startDate: string; endDate: string;
   unit: "hours" | "days"; quantity: number; hours: number; note: string; status: LeaveStatus; isAdminEntry: boolean; createdAt: string; decidedAt: string | null; decisionNote: string;
   cancelledAt: string | null; days: string[]; evidencePath?: string | null;
 }
 export interface LeaveRequestInput { leaveTypeId: string; startDate: string; endDate: string; unit: "hours" | "days"; quantity?: number | null; note?: string; decisionNote?: string }
-export interface MyLeave { profileId: string; /** Casual today, with the rule that they earn no paid annual or personal leave on. */ casual?: boolean; dailyHours: number; types: LeaveType[]; balances: LeaveBalance[]; requests: LeaveRequest[]; canApprove: boolean }
+/** Days somebody is casual, first and last included; null = from the start, or until now and on. */
+export interface CasualSpan { from: string | null; to: string | null }
+export interface MyLeave { profileId: string; casualSpans?: CasualSpan[]; /** Casual today, with the rule that they earn no paid annual or personal leave on. */ casual?: boolean; dailyHours: number; types: LeaveType[]; balances: LeaveBalance[]; requests: LeaveRequest[]; canApprove: boolean }
 export interface LedgerEntry { id: number; leaveTypeId: string; leaveTypeName: string; entryKind: "opening" | "accrual" | "taken" | "adjustment"; hours: number; effectiveDate: string; periodId: string | null; requestId: string | null; reason: string; createdAt: string }
-export interface LeaveBalances { profileId: string; casual?: boolean; dailyHours: number; balances: LeaveBalance[]; ledger: LedgerEntry[]; requests: LeaveRequest[] }
+export interface LeaveBalances { profileId: string; casual?: boolean; casualSpans?: CasualSpan[]; dailyHours: number; balances: LeaveBalance[]; ledger: LedgerEntry[]; requests: LeaveRequest[] }
 
 export const myLeave = () => rpc<MyLeave>("hr_leave_my", undefined, "Your leave could not be loaded.");
 export const requestLeave = (input: LeaveRequestInput) => rpc<LeaveRequest>("hr_leave_request", { p_request: input }, "The leave request could not be sent.");
@@ -186,12 +188,12 @@ export const saveLeavePolicy = (leaveTypeId: string, policy: Partial<Omit<LeaveP
 export interface LeaveCalendar {
   from: string; to: string; staff: { profileId: string; name: string; jobTitle: string | null }[];
   // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
-  leave: { requestId: string; profileId: string; typeCode: string; typeName: string; isPaid: boolean; status: "approved" | "pending"; start: string; end: string; hours: number; note: string; days: { date: string; hours: number }[] }[];
+  leave: { requestId: string; profileId: string; typeCode: string; typeName: string; isPaid: boolean; casualUnpaid?: boolean; status: "approved" | "pending"; start: string; end: string; hours: number; note: string; days: { date: string; hours: number }[] }[];
   holidays: { date: string; name: string }[];
 }
 export interface LeaveReport {
   from: string; to: string; types: { id: string; code: string; name: string; isPaid: boolean; requiresBalance: boolean }[];
-  rows: { profileId: string; name: string; jobTitle: string | null; employmentType: string | null; hourlyRate: number | null; balances: Record<string, number>; pending: Record<string, number>; taken: Record<string, number> }[];
+  rows: { profileId: string; name: string; jobTitle: string | null; employmentType: string | null; casualSpans?: CasualSpan[]; hourlyRate: number | null; balances: Record<string, number>; pending: Record<string, number>; taken: Record<string, number> }[];
 }
 export const leaveCalendar = (from: string, to: string) => rpc<LeaveCalendar>("hr_leave_calendar", { p_from: from, p_to: to }, "The leave calendar could not be loaded.");
 export const leaveReport = (from: string, to: string) => rpc<LeaveReport>("hr_leave_report", { p_from: from, p_to: to }, "The leave report could not be loaded.");
@@ -357,7 +359,7 @@ export interface XeroLinkState {
   leaveTypes?: { id: string; name: string; isPaid: boolean; units: string }[];
   // PAYROLL-ONE-PLACE: the super funds in Xero, what the sign-in allows (null: not known) and who is not paid through Xero
   superFunds: XeroFund[]; defaultSuperFundId: string | null; access: string[] | null; notInXero: { profileId: string; name: string }[];
-  skylineLeaveTypes?: { id: string; code: string; name: string; isPaid: boolean; xeroLeaveTypeId: string | null }[];
+  skylineLeaveTypes?: { id: string; code: string; name: string; isPaid: boolean; casualUnpaid?: boolean; xeroLeaveTypeId: string | null }[];
   /** The pay item of paid public holidays (null: the ordinary one), and each pay schedule with its Xero calendar; `fits`: the calendars with the same dates. */ holidayRateId: string | null;
   schedules: { id: string; name: string; frequency: string; calendarId: string | null; from: string | null; to: string | null; payDate: string | null; fits: string[]; people: number }[];
 }

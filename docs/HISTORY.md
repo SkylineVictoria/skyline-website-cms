@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 HR-CASUAL-LEAVE-2: compassionate and community service (jury) leave is unpaid for casual staff (migration, frontend, browser tests)
+Owner task "HR-CASUAL-LEAVE-2". rules-register: HR-CASUAL-LEAVE-2 (business rule hrms.casual_no_paid_leave: new name and text; four entries added and one edited in fixedRules.ts). Migration 20261230210000, no Edge Function changed.
+- Casual staff can take both, under their own names, with 0 paid hours. The job type on the day of the leave decides. Family and domestic violence leave stays paid; full-time and part-time staff: nothing changed.
+- Xero: such leave goes under the type Unpaid leave is matched to, never a paid one, and needs no match of its own. Payroll setup says so. Without that match it is not sent, like other unpaid leave.
+- "Unpaid for casual staff" shows before saving in My HR and in Add leave (for several people it names who), when it is approved, in the calendar, on the Leave tab and when missing hours are filled with leave.
+- Same switch as the casual leave rule. Whether it was on is kept with each approved leave, so switching it changes no approved leave; leave approved before this release stays paid.
+- One leave over a change to or from Casual is refused with what to do. If the job type changes during approved leave, that leave is not sent to Xero and the Payroll page says to split it.
+- Tests: hrms_time_leave.sql (+28), xero_exchange.sql (+24), the pretend Xero in test-document-provider.ts, and "Unpaid for casual staff" (desktop and phone) in e2e/hrms.spec.ts.
+
 ## 2026-12-30 HR-CASUAL-LEAVE: casual staff build up no paid annual or personal leave, "Job type needed", and the offer preview only when asked for (migration, frontend, browser tests)
 Owner task "HR-CASUAL-LEAVE". rules-register: HR-CASUAL-LEAVE (business rule hrms.casual_no_paid_leave; five entries added and two edited in fixedRules.ts). Migration 20261230200000, no Edge Function changed.
 - Casual: locking a pay period adds no annual or personal leave for the days somebody was casual; long service leave as before. Paid annual and personal leave only from a balance they had before; unpaid leave and family and domestic violence leave stay. The Leave tab (and My HR) says "Casual: no paid annual or personal leave" and names what is left from before. A change counts from its day; locked periods are not worked out again, and a period unlocked and locked again uses the job type of each day.

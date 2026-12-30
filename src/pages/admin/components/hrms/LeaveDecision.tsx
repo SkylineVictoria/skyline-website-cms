@@ -7,6 +7,7 @@ import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/compone
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { cancelLeave, decideLeave, type LeaveRequest } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, hoursLabel } from "@/lib/hrTime";
+import { UNPAID_CASUAL } from "@/lib/leaveWords";
 import { showName } from "@/lib/personName";
 import { reasonMissing } from "@/lib/reason";
 import { Button, Field, TextArea } from "@/pages/admin/components/ui";
@@ -47,7 +48,7 @@ export default function LeaveDecision({ row, kind, onClose, onDone }: { row: Lea
       <Modal open title={kind === "approved" ? "Approve leave" : kind === "rejected" ? "Decline leave" : "Cancel leave"} closable={!busy} onClose={onClose}
         footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Close</Button><NeedsButton missing={kind === "rejected" ? [reasonMissing(note)] : []} disabled={busy || (kind === "approved" && (classes === null || classes.some((c) => !c.move && !picks[c.id])))} onClick={() => void act()} data-testid="leave-decision-confirm">{kind === "approved" ? "Approve" : kind === "rejected" ? "Decline" : "Cancel the leave"}</NeedsButton></>}>
           <div className="space-y-3" data-testid="leave-decision-dialog">
-            <p className="text-sm text-foreground-800">{showName(row.personName)}: {row.leaveTypeName}, {fmtDate(row.startDate)}{row.endDate !== row.startDate ? ` – ${fmtDate(row.endDate)}` : ""}, {hoursLabel(row.hours)}.</p>
+            <p className="text-sm text-foreground-800">{showName(row.personName)}: {row.leaveTypeName}, {fmtDate(row.startDate)}{row.endDate !== row.startDate ? ` – ${fmtDate(row.endDate)}` : ""}, {hoursLabel(row.hours)}.{row.casualUnpaid ? ` ${UNPAID_CASUAL}.` : ""}</p>
             {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): a trainer's leave is approved after their classes on those days are rescheduled; the database checks it; no configurable value. */}
             {kind === "approved" ? (classes === null ? <p className="text-sm text-foreground-600">Checking the trainer&rsquo;s classes on these days…</p>
               : <LeaveClassMoves admin classes={classes} from={row.startDate} to={row.endDate} profileId={row.profileId} picks={picks}

@@ -1,6 +1,6 @@
 // HR-PEOPLE-CLEAR (owner 2026-12-30): leave in plain words, the same on an employee's Leave tab and in HR › Leave.
 // rule-policy: technical hr-people-clear 2026-12-30 owner (HR-PEOPLE-CLEAR): words and rounding on the screen; balances, rules and entries come from the database; no configurable value.
-import type { LeaveBalance, LeaveType, LedgerEntry } from "@/lib/hrmsApi";
+import type { CasualSpan, LeaveBalance, LeaveType, LedgerEntry } from "@/lib/hrmsApi";
 import { fmtDate, isoToday } from "@/lib/hrTime";
 
 export const STARTING_REASON = "Starting balance from the old payroll";
@@ -23,8 +23,16 @@ export function historyLine(l: LedgerEntry): { amount: string; words: string } {
   if (l.requestId && dates) return { amount, words: `given back, leave ${when} was cancelled` };
   return { amount, words: l.entryKind === "opening" ? `starting balance, ${when}${why}` : `${h > 0 ? "added" : "taken off"}, ${when}${why}` };
 }
+export const UNPAID_CASUAL = "Unpaid for casual staff";
+/** Is this leave unpaid because the person is casual on those days? The database decides the same way when it is saved (hr.leave_casual_unpaid). */
+export function unpaidForCasual(type: { casualUnpaid?: boolean } | undefined, spans: CasualSpan[] | undefined, from: string, to: string): boolean {
+  // rule-policy: technical hr-casual-leave-2 2026-12-30 owner (HR-CASUAL-LEAVE-2): the words before saving; the database decides per day and refuses leave over a change of job type.
+  const first = from || isoToday(), last = to || first;
+  return !!type?.casualUnpaid && (spans ?? []).some((s) => (!s.from || s.from <= last) && (!s.to || s.to >= first));
+}
 /** What a leave type gives, in one sentence. */
-export function leaveLine(b: LeaveBalance, type: LeaveType | undefined, daily: number): string {
+export function leaveLine(b: LeaveBalance, type: LeaveType | undefined, daily: number, casual = false): string {
+  if (casual && b.casualUnpaid) return `${UNPAID_CASUAL}${type?.policy?.daysPerOccasion ? `. ${count(Number(type.policy.daysPerOccasion), 1)} days each time it is needed` : ", when needed"}`;
   const p = type?.policy, days = (n: number, paid = b.isPaid) => `${count(n, 1)} ${paid ? "paid " : ""}${n === 1 ? "day" : "days"}`;
   if (b.accrualMethod === "long_service") return `${plainHours(b.balanceHours)} built up${b.qualifyingYears === null ? "" : `. It can be taken after ${count(Number(b.qualifyingYears), 1)} years here (${count(Number(b.serviceYears ?? 0), 1)} so far)`}`;
   if (b.requiresBalance) return `${plainDays(b.availableHours ?? b.balanceHours, daily)} available`;

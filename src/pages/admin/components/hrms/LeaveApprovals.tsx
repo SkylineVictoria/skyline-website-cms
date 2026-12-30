@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Select } from "@/pages/admin/components/ui";
 import { leaveEvidenceUrl, listLeave, type LeaveRequest, type LeaveStatus } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, fmtDateTime, hoursLabel } from "@/lib/hrTime";
+import { UNPAID_CASUAL } from "@/lib/leaveWords";
 import LeaveDecision, { type LeaveDecisionKind } from "./LeaveDecision";
 
 
@@ -45,7 +46,7 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
       {rows?.length ? <HrTable rows={rows} rowKey={(r) => r.id} rowTestId={(r) => `leave-row-${r.id}`}
         columns={[
           { key: "person", label: "Employee", width: "w-[18%]", sort: (r) => showName(r.personName), cell: (r) => <><span className="font-semibold text-foreground-950">{showName(r.personName)}</span><PersonLine profileId={r.profileId} /></> },
-          { key: "type", label: "Type", sort: (r) => r.leaveTypeName, cell: (r) => <>{r.leaveTypeName}{r.isPaid ? "" : <span className="block text-xs text-foreground-600">Unpaid</span>}</> },
+          { key: "type", label: "Type", sort: (r) => r.leaveTypeName, cell: (r) => <>{r.leaveTypeName}{r.isPaid ? "" : <span className="block text-xs text-foreground-600">{r.casualUnpaid ? UNPAID_CASUAL : "Unpaid"}</span>}</> },
           { key: "dates", label: "Dates", sort: (r) => r.startDate, cell: (r) => <>{fmtDate(r.startDate)}{r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""}<span className="block text-xs text-foreground-600">{r.days.length} day{r.days.length === 1 ? "" : "s"} · asked {fmtDateTime(r.createdAt)}</span></> },
           { key: "hours", label: "Hours", num: true, width: "w-20", sort: (r) => Number(r.hours), cell: (r) => hoursLabel(r.hours) },
           { key: "note", label: "Note", cell: (r) => <>{r.note || (r.evidencePath || r.decisionNote ? "" : "–")}{r.evidencePath ? <button type="button" className={`block text-xs ${LINK}`} onClick={() => void leaveEvidenceUrl(r.evidencePath as string).then((u) => window.open(u, "_blank", "noopener")).catch(() => undefined)} data-testid={`leave-evidence-${r.id}`}><i className="ri-attachment-2" aria-hidden="true" /> Evidence</button> : null}{r.decisionNote ? <span className="block text-xs text-foreground-600">Decision: {r.decisionNote}</span> : null}</> },

@@ -15,6 +15,7 @@
 //   student_roster {}                                                                 -> the latest student list and each student's latest result (read only)
 // Cancel, conflicts, errors, the skipped list and the permission list are database functions the page calls directly.
 // The tokens are read here from Vault with the service role and never returned, logged or put in an answer.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { axcelerateClient, axcelerateFields } from '../_shared/integrations/axcelerate.ts';
 import { ALL_COURSES, IMPORT_ENTITIES, runImport, type Counts, type Cursor, type ImportEntity } from '../_shared/integrations/axcelerate-import.ts';
@@ -25,7 +26,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Each call works for at most this long, then saves its place (the page calls "continue"). */
 const BUDGET_MS = 100_000;
 
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   const started = Date.now();
@@ -46,7 +47,7 @@ Deno.serve(async (req: Request) => {
 
     // The connection of this organisation (or the one named, if it is an aXcelerate connection).
     let q = admin.from('integration_connections').select('id,tenant_id,status').eq('connector_id', 'axcelerate');
-    q = typeof body.connectionId === 'string' && uuid.test(body.connectionId) ? q.eq('id', body.connectionId) : q.is('tenant_id', null);
+    q = typeof body.connectionId === 'string' && uuid.test(body.connectionId) ? q.eq('id', body.connectionId) : q;
     const { data: conn, error: connError } = await q.order('created_at').limit(1).maybeSingle();
     if (connError) return json({ error: 'The aXcelerate connection could not be read.' }, 500);
 
@@ -67,7 +68,7 @@ Deno.serve(async (req: Request) => {
 
     // CRICOS (owner 2026-11-28): each imported course's CRICOS code from the CRICOS register on data.gov.au (read only), by the
     // provider code in Settings, so a registered course's classes are CoE. One read of the provider's courses per call.
-    const { data: settings } = await admin.from('cms_settings').select('cricos').is('tenant_id', null).limit(1).maybeSingle();
+    const { data: settings } = await admin.from('cms_settings').select('cricos').limit(1).maybeSingle();
     const provider = String((settings as { cricos?: unknown } | null)?.cricos ?? '').trim().toUpperCase();
     let register: Promise<Map<string, string>> | null = null;
     const cricos = /^[0-9]{5}[A-Z]$/.test(provider) ? async (nationalCode: string) => {
@@ -290,4 +291,4 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: 'The aXcelerate import could not be completed. Try again.' }, 500);
   }
-});
+}));

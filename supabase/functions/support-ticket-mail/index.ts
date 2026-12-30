@@ -2,14 +2,16 @@
 // both an HTML and a plain-text body. Called every minute by public.support_mail_dispatch() (pg_cron + pg_net) with the
 // project's service-role key; verify_jwt stays on. The application worker (notification-delivery) never claims these rows.
 // Same claim / lease / record rules as notification-delivery: claim via support_mail_claim(), record via notification_record_attempt().
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendAllowed, TESTING_MODE_CODE } from "../_shared/testing-mode.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const enabled = (Deno.env.get("EF_NOTIFICATION_EMAIL_ENABLED") ?? "").trim() === "true";
-const postmarkToken = (Deno.env.get("EF_POSTMARK_SERVER_TOKEN") ?? "").trim();
+const enabled = (rtoEnv("EF_NOTIFICATION_EMAIL_ENABLED") ?? "").trim() === "true";
+const postmarkToken = () => (rtoEnv("EF_POSTMARK_SERVER_TOKEN") ?? "").trim();
 const POSTMARK_API = "https://api.postmarkapp.com/email";
 const MESSAGE_ID = /^[A-Za-z0-9-]{8,64}$/;
 const BATCH = 20;
@@ -51,7 +53,7 @@ async function send(d: Record<string, unknown>): Promise<Outcome> {
   try {
     response = await fetch(POSTMARK_API, {
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Postmark-Server-Token": postmarkToken },
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Postmark-Server-Token": postmarkToken() },
       body: JSON.stringify({
         From: formatFrom(sender.name, sender.email), ...(sender.replyTo ? { ReplyTo: sender.replyTo } : {}),
         To: String(d.recipient_email), Subject: String(d.subject), TextBody: String(d.body),
@@ -80,7 +82,7 @@ async function send(d: Record<string, unknown>): Promise<Outcome> {
 }
 
 async function worker(): Promise<Response> {
-  if (!enabled || !postmarkToken) return json({ error: "Email sending is not configured." }, 503);
+  if (!enabled || !postmarkToken()) return json({ error: "Email sending is not configured." }, 503);
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   let sent = 0, failed = 0;
   for (let i = 0; i < BATCH; i++) {
@@ -101,11 +103,11 @@ async function worker(): Promise<Response> {
   return json({ ok: true, sent, failed });
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (!url || !serviceKey) return json({ error: "Edge Function configuration is unavailable." }, 503);
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const status = authorized(request.headers.get("authorization"));
   if (status !== 200) return json({ error: status === 401 ? "Unauthorized." : "Forbidden." }, status);
   try { return await worker(); }
   catch { return json({ ok: false, error: "Worker stopped unexpectedly." }, 500); }
-});
+}));

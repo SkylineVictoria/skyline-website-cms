@@ -18,10 +18,12 @@
  * The target is SharePoint, through SLIT's own app "Skyline Backup" (EF_SHAREPOINT_BACKUP_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET / _SITE_ID;
  * owner 2026-12-22: never the Skyline_ERP app, no fallback); on a local lab project (not *.supabase.co) a private lab bucket stands in for it.
  */
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { BackupError, findSite, graphToken, sha256Hex, SharePointTarget, type BackupTarget, type Bytes } from "./target.ts";
 import { contentTypeOf, runBackup, type BackupItem, type WorkerDeps } from "./worker.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
@@ -86,10 +88,10 @@ interface Settings { enabled: boolean; mode: string; site_url: string | null; si
 const BACKUP_ENV = ["EF_SHAREPOINT_BACKUP_TENANT_ID", "EF_SHAREPOINT_BACKUP_CLIENT_ID", "EF_SHAREPOINT_BACKUP_CLIENT_SECRET", "EF_SHAREPOINT_BACKUP_SITE_ID"] as const;
 /** The backup app's own settings; never the Skyline_ERP app's (no fallback). Only the names of missing settings are reported. */
 function backupApp(): { tenantId: string; clientId: string; clientSecret: string; siteId: string } {
-  const missing = BACKUP_ENV.filter((n) => !(Deno.env.get(n) ?? "").trim());
+  const missing = BACKUP_ENV.filter((n) => !(rtoEnv(n) ?? "").trim());
   // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP): only SLIT's own backup app is used; no fallback to the Skyline_ERP app.
   if (missing.length) throw new BackupError(`The backup app's settings are missing: ${missing.join(", ")}.`, "app_settings");
-  const v = (n: string) => Deno.env.get(n)!.trim();
+  const v = (n: string) => rtoEnv(n)!.trim();
   return { tenantId: v("EF_SHAREPOINT_BACKUP_TENANT_ID"), clientId: v("EF_SHAREPOINT_BACKUP_CLIENT_ID"), clientSecret: v("EF_SHAREPOINT_BACKUP_CLIENT_SECRET"), siteId: v("EF_SHAREPOINT_BACKUP_SITE_ID") };
 }
 
@@ -124,7 +126,7 @@ async function adminCaller(req: Request): Promise<string | null> {
   return isAdmin === true && user?.user ? user.user.id : null;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Use POST." }, 405);
   const body = await req.json().catch(() => ({})) as { action?: string; trigger?: string; itemId?: string; reason?: string; group?: number };
@@ -220,7 +222,7 @@ Deno.serve(async (req) => {
       if (LOCAL_LAB) return json({ lab: true });
       const app = backupApp();
       // The Skyline_ERP app's token is used ONLY to prove the backup site refuses it (on a sample file written for this test); never to copy anything.
-      const erp = { tenantId: Deno.env.get("EF_MICROSOFT365_TENANT_ID") ?? "", clientId: Deno.env.get("EF_MICROSOFT365_CLIENT_ID") ?? "", clientSecret: Deno.env.get("EF_MICROSOFT365_CLIENT_SECRET") ?? "" };
+      const erp = { tenantId: rtoEnv("EF_MICROSOFT365_TENANT_ID") ?? "", clientId: rtoEnv("EF_MICROSOFT365_CLIENT_ID") ?? "", clientSecret: rtoEnv("EF_MICROSOFT365_CLIENT_SECRET") ?? "" };
       const probe = async (token: string) => {
         const site = await fetch(`https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(app.siteId)}?$select=id`, { headers: { Authorization: `Bearer ${token}` } });
         const files = await fetch(`https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(app.siteId)}/drive/root/children?$top=1&$select=id`, { headers: { Authorization: `Bearer ${token}` } });
@@ -354,4 +356,4 @@ Deno.serve(async (req) => {
   } catch (e) {
     return json({ error: e instanceof BackupError ? e.message : "The backup step failed." }, 500);
   }
-});
+}));

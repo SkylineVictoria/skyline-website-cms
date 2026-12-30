@@ -1,17 +1,19 @@
 // social-maker (SOCIAL part 10, owner 2026-12-23): AI writes the words of a post, or two replies for a person to choose from. The database is asked first
 // as the signed-in person: the switch, the role, 100 uses a day, and what may be sent (no student names, emails or phone numbers). Nothing is saved or
 // sent here. verify_jwt stays on. OpenAI is asked not to keep the request.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { runMaker, type AskAi, type Context, type Input } from '../_shared/social/maker.ts';
+import { rtoEnv } from "../_shared/per-rto.ts";
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const KEPT = 'AI could not help this time. Your own words are kept.';
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-  const env = (n: string) => Deno.env.get(n) ?? '', site = req.headers.get('x-tenant-domain');
+  const env = (n: string) => rtoEnv(n) ?? '', site = req.headers.get('x-tenant-domain');
   let b: Record<string, unknown> = {}; try { b = JSON.parse((await req.text()).slice(0, 20000)); } catch { return json({ error: 'Invalid request.' }, 400); }
   const action = String(b.action ?? '') as Input['action']; if (!['make', 'change', 'rewrite', 'library', 'replies'].includes(action)) return json({ error: 'Unknown action.' }, 400);
   if (action === 'replies' && !/^[0-9a-f-]{36}$/i.test(String(b.thread ?? ''))) return json({ error: 'Invalid request.' }, 400);
@@ -32,4 +34,4 @@ Deno.serve(async (req: Request) => {
     const out = await runMaker({ action, how: String(b.how ?? '') }, c, ask, async (w) => { const r = await caller.rpc('social_ai_check', { p_words: w, p_thread: thread }); if (r.error) throw Error('check_failed'); return r.data as string | null; });
     return 'error' in out ? json(out, 422) : json({ ...out, left: c.left });
   } catch { return json({ error: KEPT }, 502); }
-});
+}));

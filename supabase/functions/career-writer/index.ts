@@ -3,6 +3,7 @@
 // what may be sent (public.career_ai_context: courses and the profile without contact details, referees or private identity data; at most
 // 20 a day). CAREER-QUESTIONS (owner 2026-12-23: "ask question properly and have ai generated questions"): action "questions" asks the model
 // for short questions with answers to tap; "write" takes the student's answers too. Nothing is saved here: the student approves each part on screen and the page saves it with career_profile_save.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   CAREER_RULES, CAREER_SCHEMA, QUESTIONS_SCHEMA, careerPrompt, cleanAnswers, defaultQuestions, normaliseDraft, normaliseQuestions, questionsPrompt,
@@ -13,12 +14,13 @@ import {
   CHOICES_RULES, CHOICES_SCHEMA, IMPROVE_KINDS, IMPROVE_RULES, IMPROVE_SCHEMA, TEXT_MAX, VERIFY_RULES, VERIFY_SCHEMA,
   applyVerdict, checkImproved, cleanChoices, improvable, improveInput, verifyInput,
 } from "../_shared/career-improve.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-const OPENAI_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
+const OPENAI_KEY = () => rtoEnv("OPENAI_API_KEY") ?? "";
 // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
-const MODEL = (Deno.env.get("EF_CAREER_MODEL") ?? "").trim() || "gpt-4.1-mini";
+const MODEL = (rtoEnv("EF_CAREER_MODEL") ?? "").trim() || "gpt-4.1-mini";
 const OPENAI_URL = "https://api.openai.com/v1/responses";
 const headers = { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, x-client-info, apikey, content-type" };
 // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
@@ -27,7 +29,7 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 // CAREER-GUIDED: the fixed instructions travel apart from the student's words, and OpenAI is asked not to keep the request.
 async function ask(instructions: string, input: string, name: string, schema: unknown): Promise<unknown> {
   const res = await fetch(OPENAI_URL, {
-    method: "POST", headers: { authorization: `Bearer ${OPENAI_KEY}`, "content-type": "application/json" },
+    method: "POST", headers: { authorization: `Bearer ${OPENAI_KEY()}`, "content-type": "application/json" },
     body: JSON.stringify({ model: MODEL, store: false, instructions, input, text: { format: { type: "json_schema", name, strict: true, schema } } }),
   });
   // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
@@ -39,7 +41,7 @@ async function ask(instructions: string, input: string, name: string, schema: un
 const write = async (ctx: CareerAiContext, answers: CareerAnswer[], retry: boolean) =>
   normaliseDraft(await ask(CAREER_RULES + (retry ? "\nYour previous answer was incomplete: include about, skills and a LinkedIn headline, using only the student's words." : ""), careerPrompt(ctx, answers), "career_text", CAREER_SCHEMA), ctx);
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
   if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
@@ -48,7 +50,7 @@ Deno.serve(async (req) => {
   // CAREER-GUIDED step 2: "improve" (one typed answer) and "choices" (tap choices for the course). "questions" stays for screens opened before the release.
   const kind = String(input.kind ?? ""), typed = String(input.text ?? "").trim();
   if (!["write", "questions", "improve", "choices"].includes(input.action ?? "") || (input.action === "improve" && (!Object.hasOwn(IMPROVE_KINDS, kind) || !typed || typed.length > TEXT_MAX))) return reply({ error: "Bad request" }, 400);
-  if (!OPENAI_KEY) return reply({ error: "Skyline's writer is not set up yet. Ask SLIT staff." }, 503);
+  if (!OPENAI_KEY()) return reply({ error: "Skyline's writer is not set up yet. Ask SLIT staff." }, 503);
   const caller = createClient(SUPABASE_URL, ANON, { global: { headers: { authorization: req.headers.get("authorization") ?? "" } }, auth: { persistSession: false } });
   const { data, error } = await caller.rpc("career_ai_context");
   if (error) {
@@ -94,4 +96,4 @@ Deno.serve(async (req) => {
   } catch {
     return reply({ error: "Skyline could not write it this time. Please try again." }, 502);
   }
-});
+}));

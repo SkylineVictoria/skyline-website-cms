@@ -1,3 +1,4 @@
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
 // Fills cms_course_units.field_of_education_code (AVETMISS NAT00060) from training.gov.au.
@@ -44,7 +45,7 @@ async function fieldOfEducation(code: string): Promise<string | null | undefined
   }
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const url = Deno.env.get("SUPABASE_URL");
@@ -92,4 +93,4 @@ Deno.serve(async (req) => {
     else unreachable.push(code);
   }
   return json({ checked: codes.length, filled, notPublished, unreachable });
-});
+}));

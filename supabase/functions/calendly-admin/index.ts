@@ -7,6 +7,7 @@
 // belongs to (/users/me) and for the account's active event types, so the admin can pick the link shown on the
 // Contact page instead of typing it.
 // =====================================================================
+import { currentTenant, forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 
@@ -38,7 +39,7 @@ async function calendly(path: string, token: string): Promise<{ status: number; 
   return { status: res.status, body };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const configuration = backendConfiguration(SUPABASE_URL, SERVICE_KEY, ANON_KEY);
@@ -53,7 +54,7 @@ Deno.serve(async (req) => {
     try { parsed = (await req.json()) as Record<string, unknown>; } catch { parsed = {}; }
     const action = String(parsed.action ?? "");
     if (action !== "verify") return json({ error: "Unknown action." }, 400);
-    const tenantId = typeof parsed.tenantId === "string" && UUID.test(parsed.tenantId) ? parsed.tenantId : null;
+    const tenantId = currentTenant();
 
     // Authority is decided in the database with the caller's own token.
     const asCaller = createClient(SUPABASE_URL, ANON_KEY, {
@@ -66,8 +67,7 @@ Deno.serve(async (req) => {
     if (allowedErr || allowed !== true) return json({ error: "Administrator access required." }, 403);
 
     const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-    let query = admin.from("cms_integration_secrets").select("secret").eq("provider", "calendly");
-    query = tenantId ? query.eq("tenant_id", tenantId) : query.is("tenant_id", null);
+    const query = admin.from("cms_integration_secrets").select("secret").eq("provider", "calendly");
     const { data: secretRow, error: secretErr } = await query.maybeSingle();
     if (secretErr) return json({ error: "We could not read the saved token. Please try again." }, 503);
     const apiToken = String(secretRow?.secret ?? "");
@@ -100,4 +100,4 @@ Deno.serve(async (req) => {
     const message = err instanceof Error && err.name === "TimeoutError" ? "Calendly took too long to answer. Please try again." : "Unexpected error.";
     return json({ error: message }, 500);
   }
-});
+}));

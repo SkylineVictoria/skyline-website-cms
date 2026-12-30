@@ -11,6 +11,7 @@
 // Invitation mail is the Auth mailer (it carries the one-time setup link), not
 // the notification-delivery outbox, so migration 84 activation rules do not apply.
 // =====================================================================
+import { forTenant, ownAddress } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { lookupAgencyAbn, validateAbn, normalizeAbn, type AgencyAbnDetails } from "../_shared/validation/abn.ts";
 import { cleanEmail, cleanName } from "../_shared/user-input.ts";
@@ -21,6 +22,7 @@ import { loadEmailBranding } from "../_shared/email-html.ts";
 import { loadInstitutionTimeZone } from "../_shared/time-zone.ts";
 import { contactCodeEmail, newCode, sendText } from "../_shared/contact-links.ts";
 import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
+import { rtoEnvAll } from "../_shared/per-rto.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -94,7 +96,7 @@ async function deliverInvite(admin: any, anon: any, email: string, name: string,
     if (existing.user.email_confirmed_at) {
       if (!activation) return { error: "The activation link could not be prepared." };
       await loadInstitutionTimeZone(admin); // the "works until" date in the institution time zone (general.time_zone)
-      const sent = await sendActivationEmail(Deno.env.toObject(), { to: email, name, ...activation });
+      const sent = await sendActivationEmail(rtoEnvAll(), { to: email, name, ...activation });
       return "error" in sent ? { error: sent.error } : { emailSent: true, existingIdentity: true, inviteLink: null as string | null };
     }
     // COMMS-TESTING-MODE: an address outside the allow-list gets no Auth email (nothing changed)
@@ -132,7 +134,7 @@ async function textInvite(admin: any, parsed: Record<string, unknown>) {
   if (opened?.scope !== "portal" || !opened?.subject || opened.via !== "sms") return invalid();
   const { data: person } = await admin.rpc("link_person", { p_scope: "portal", p_subject: opened.subject });
   if (!person?.email) return invalid();
-  const env = Deno.env.toObject();
+  const env = rtoEnvAll();
   if (action === "text_open") return json({ ok: true, name: person.name ?? "", emailTo: opened.emailTo ?? null, emailPending: opened.emailPending === true });
   if (action === "text_code_send") {
     if (!opened.emailPending) return json({ ok: true, confirmed: true });
@@ -180,7 +182,7 @@ ${origin}/agency/text-invite#t=${textToken}` });
   }
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const configuration = backendConfiguration(SUPABASE_URL, SERVICE_KEY, ANON_KEY);
   if (configuration) return json(configuration, 503);
@@ -207,7 +209,6 @@ Deno.serve(async (req) => {
     await loadEmailBranding(admin); // the branded email layout of the account emails (logo, colour, footer; cached per isolate)
 
     const caller = callerData.user;
-    if (req.headers.has("x-tenant-domain")) return json({ error: "Use tenant membership administration for a scoped request." }, 403);
 
     // The caller's authority is read from the database for the verified JWT subject only.
     const { data: ctx, error: ctxErr } = await admin.rpc("portal_actor_context", { p_actor: caller.id });
@@ -230,7 +231,7 @@ Deno.serve(async (req) => {
       && ((action === "invite" && parsed.role === "agent") || action === "resend" || action === "revoke");
     // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
     if (!isSlit && ctx?.role !== "agency_admin" && !agentStudentInvite && !branchAdminInvite) return json({ error: "Organization or agency administrator access required." }, 403);
-    const redirectTo = typeof parsed.redirectTo === "string" ? parsed.redirectTo : undefined;
+    const redirectTo = ownAddress(parsed.redirectTo);
     const optionalText = (key: string) => (parsed[key] === undefined || parsed[key] === null || parsed[key] === "" ? null : String(parsed[key]).trim());
 
     // Auth mail is sent after the database has recorded the invitation, so a mail failure leaves a pending,
@@ -239,7 +240,7 @@ Deno.serve(async (req) => {
       // A fresh one-time link for every send (INV-LINK). Its time is what proves a later email confirmation came from this invitation.
       const token = newLinkToken();
       const { data: issued, error: issueErr } = await admin.rpc("portal_invitation_link_issue", { p_invitation: invitation.invitationId, p_token_hash: await sha256Hex(token) });
-      const origin = activationSite(Deno.env.toObject(), redirectTo);
+      const origin = activationSite(rtoEnvAll(), redirectTo);
       if (issueErr || !origin) {
         return json({ ok: true, ...extra, invitationId: invitation.invitationId, emailSent: false, warning: "The invitation was saved but the email could not be sent. Use Resend to try again." });
       }
@@ -390,7 +391,7 @@ Deno.serve(async (req) => {
         const { data: taken } = await admin.from("portal_profiles").select("id").ilike("email", next.value).neq("auth_user_id", profile.auth_user_id).limit(1).maybeSingle();
         const inUse = { error: "This email is already in use. Please use a different email address.", code: "email_taken" };
         if (taken) return json(inUse, 409);
-        const origin = activationSite(Deno.env.toObject(), redirectTo);
+        const origin = activationSite(rtoEnvAll(), redirectTo);
         const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "email_change_new", email: current, newEmail: next.value,
           options: origin ? { redirectTo: `${origin}/agency/login` } : undefined });
         if (linkErr) return /already|registered|exists/i.test(linkErr.message ?? "") ? json(inUse, 409) : json({ error: "The sign-in email change could not be started." }, 400);
@@ -398,7 +399,7 @@ Deno.serve(async (req) => {
         const cleaned = cleanName(student.full_name ?? "");
         const name = cleaned.ok && cleaned.value ? cleaned.value : "there";
         const masked = next.value.replace(/^(.{2})[^@]*/, "$1***");
-        const env = Deno.env.toObject();
+        const env = rtoEnvAll();
         const confirm = url ? await sendAccountEmail(env, { to: next.value, subject: "Confirm your new Skyline sign-in email", heading: "Confirm your new sign-in email",
           paragraphs: [`Hello ${name},`, "Skyline Institute of Technology changed the email on your student record to this address. Open the link below to use it to sign in to the student portal as well."],
           button: { label: "Confirm my new sign-in email", url }, note: "Until you confirm, you keep signing in with your previous email. If you did not expect this email, contact us." }) : { error: "no link" as const };
@@ -415,4 +416,4 @@ Deno.serve(async (req) => {
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);
   }
-});
+}));

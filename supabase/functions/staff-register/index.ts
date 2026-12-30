@@ -1,6 +1,7 @@
 // Public staff application (verify_jwt = false): "Enroll now" > Staff posts name, email, mobile, resume and a CAPTCHA token
 // as multipart/form-data with action "apply". No auth account is created; the logic and its order of checks live in core.ts.
 // All data access is service-role only inside this function. Responses are never cached and send no referrer.
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -9,14 +10,15 @@ import { MAX_REQUEST_BYTES, handleApply } from "./core.ts";
 import { HR_MAIL_ENV, drainHrOutbox } from "../_shared/hr-mail-drain.ts";
 import { loadRules, ruleNumber, ruleObject } from "../_shared/business-rules.ts";
 import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const captcha = selectCaptchaVerifier({ EF_CAPTCHA_SECRET_KEY: Deno.env.get("EF_CAPTCHA_SECRET_KEY") ?? "", SUPABASE_URL });
+const captcha = selectCaptchaVerifier({ EF_CAPTCHA_SECRET_KEY: rtoEnv("EF_CAPTCHA_SECRET_KEY") ?? "", SUPABASE_URL });
 const mailEnv: Record<string, string> = { SUPABASE_URL };
-for (const name of HR_MAIL_ENV) mailEnv[name] = Deno.env.get(name) ?? "";
+for (const name of HR_MAIL_ENV) mailEnv[name] = rtoEnv(name) ?? "";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -33,7 +35,7 @@ const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =
 const sha256 = async (value: string) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const configuration = backendConfiguration(SUPABASE_URL, SERVICE_KEY);
@@ -80,4 +82,4 @@ Deno.serve(async (req) => {
   // A 409 (this email already has a staff record, 2026-11-12) may also have queued "already applied".
   if (result.status === 200 || result.status === 409) EdgeRuntime.waitUntil(drainHrOutbox(admin, mailEnv).catch(() => undefined));
   return json(result.body, result.status, result.headers ?? {});
-});
+}));

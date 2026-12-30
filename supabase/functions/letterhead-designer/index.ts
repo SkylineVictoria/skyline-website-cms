@@ -5,13 +5,15 @@
 // fonts, no overflow); a design that fails goes back to the model with the reasons, up to three tries, so the admin only sees designs
 // that pass. Admin JWT only (verify_jwt on, then cms_is_admin with the caller's token). Env: OPENAI_API_KEY (already set for the
 // assistant) and EF_LETTERHEAD_MODEL (the model name; default below).
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { LETTERHEAD_STYLES, checkLetterhead, normaliseSpec, type Brand, type LetterheadSpec, type LetterheadStyle } from "../_shared/letterhead-design.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-const OPENAI_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
-const MODEL = (Deno.env.get("EF_LETTERHEAD_MODEL") ?? "").trim() || "gpt-4.1-mini";
+const OPENAI_KEY = () => rtoEnv("OPENAI_API_KEY") ?? "";
+const MODEL = (rtoEnv("EF_LETTERHEAD_MODEL") ?? "").trim() || "gpt-4.1-mini";
 const OPENAI_URL = "https://api.openai.com/v1/responses";
 const headers = { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, x-client-info, apikey, content-type" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
@@ -51,7 +53,7 @@ export function designPrompt(brand: Omit<Brand, "logoSrc">, style: LetterheadSty
 
 async function propose(brand: Omit<Brand, "logoSrc">, style: LetterheadStyle, seed: number, problems: string[]): Promise<LetterheadSpec | null> {
   const res = await fetch(OPENAI_URL, {
-    method: "POST", headers: { authorization: `Bearer ${OPENAI_KEY}`, "content-type": "application/json" },
+    method: "POST", headers: { authorization: `Bearer ${OPENAI_KEY()}`, "content-type": "application/json" },
     body: JSON.stringify({ model: MODEL, input: designPrompt(brand, style, seed, problems),
       text: { format: { type: "json_schema", name: "letterhead", strict: true, schema: SPEC_SCHEMA } } }),
   });
@@ -61,14 +63,14 @@ async function propose(brand: Omit<Brand, "logoSrc">, style: LetterheadStyle, se
   try { return normaliseSpec(JSON.parse(text), style); } catch { return null; }
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
   const auth = req.headers.get("authorization") ?? "";
   const caller = createClient(SUPABASE_URL, ANON, { global: { headers: { authorization: auth } }, auth: { persistSession: false } });
   const { data: isAdmin } = await caller.rpc("cms_is_admin");
   if (isAdmin !== true) return reply({ error: "Only administrators can design letterheads." }, 403);
-  if (!OPENAI_KEY) return reply({ error: "The AI designer is not configured." }, 503);
+  if (!OPENAI_KEY()) return reply({ error: "The AI designer is not configured." }, 503);
   let input: { action?: string; seed?: number; brand?: Omit<Brand, "logoSrc"> & { hasLogo?: boolean } };
   try { input = await req.json(); } catch { return reply({ error: "Bad request" }, 400); }
   const brand = input.brand;
@@ -89,4 +91,4 @@ Deno.serve(async (req) => {
   }));
   designs.sort((a, b) => LETTERHEAD_STYLES.findIndex((s) => s.style === a.style) - LETTERHEAD_STYLES.findIndex((s) => s.style === b.style));
   return reply({ designs, model: MODEL });
-});
+}));

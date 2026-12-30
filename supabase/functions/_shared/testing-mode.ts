@@ -10,6 +10,7 @@
 // SUPABASE_URL) there is no database to ask and sending code runs against mocks, so the check answers true.
 // No imports on purpose: small functions use it too (see _shared/service-role.ts).
 // =====================================================================
+import { perRto } from "./per-rto.ts";
 
 export type SendChannel = "email" | "sms";
 
@@ -20,21 +21,21 @@ function edgeEnv(name: string): string {
 }
 
 /** Whether testing mode was on at the last answer this isolate got (null: not known yet). */
-let lastKnownEnabled: boolean | null = null;
+const lastKnownEnabledKept = perRto<boolean | null>(() => null);
 /** For tests: set or forget the remembered state. */
-export function resetTestingModeMemory(value: boolean | null = null): void { lastKnownEnabled = value; }
+export function resetTestingModeMemory(value: boolean | null = null): void { lastKnownEnabledKept.value = value; }
 
 /** The decision when the check could not be made: closed only while testing mode is (or was last seen) on. */
 async function whenUnknown(url: string, key: string, source: string, request: typeof fetch): Promise<boolean> {
-  if (lastKnownEnabled === null && url && key) {
+  if (lastKnownEnabledKept.value === null && url && key) {
     try {
       const r = await request(`${url}/rest/v1/comms_testing_mode?select=enabled&id=eq.true`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5_000) });
-      if (r.ok) { const rows = await r.json() as { enabled?: boolean }[]; if (typeof rows?.[0]?.enabled === "boolean") lastKnownEnabled = rows[0].enabled; }
+      if (r.ok) { const rows = await r.json() as { enabled?: boolean }[]; if (typeof rows?.[0]?.enabled === "boolean") lastKnownEnabledKept.value = rows[0].enabled; }
     } catch { /* still unknown */ }
   }
   // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): fail open while testing mode is off, closed while on; no configurable value.
-  const allow = lastKnownEnabled !== true;
-  console.error(`[testing-mode] check failed for ${source}; testing mode ${lastKnownEnabled === true ? "ON: nothing sent" : lastKnownEnabled === false ? "OFF: sent" : "unknown: sent"}`);
+  const allow = lastKnownEnabledKept.value !== true;
+  console.error(`[testing-mode] check failed for ${source}; testing mode ${lastKnownEnabledKept.value === true ? "ON: nothing sent" : lastKnownEnabledKept.value === false ? "OFF: sent" : "unknown: sent"}`);
   return allow;
 }
 
@@ -56,7 +57,7 @@ export async function sendAllowed(channel: SendChannel, address: string, source:
     if (!response.ok) return whenUnknown(url, key, `${source} (${response.status})`, request);
     const answer = await response.json() as { allowed?: boolean; enabled?: boolean } | null;
     // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): email / texts only to the testing-mode allow-list; no configurable value.
-    if (typeof answer?.enabled === "boolean") lastKnownEnabled = answer.enabled;
+    if (typeof answer?.enabled === "boolean") lastKnownEnabledKept.value = answer.enabled;
     if (typeof answer?.allowed !== "boolean") return whenUnknown(url, key, `${source} (no answer)`, request);
     return answer.allowed;
   } catch (e) {

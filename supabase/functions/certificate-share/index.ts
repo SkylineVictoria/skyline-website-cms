@@ -3,6 +3,7 @@
 //   { action: "open", token, pin? }         -> the documents behind the link (no file paths, no database ids)
 //   { action: "file", token, pin?, index }  -> that document's official PDF, as stored (the PIN is checked again)
 // The files stay in the private bucket "certificates"; no address of a file ever leaves this function.
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -18,7 +19,7 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405);
   if (backendConfiguration(url, serviceKey)) return reply({ error: "Service unavailable." }, 503);
@@ -53,4 +54,4 @@ Deno.serve(async (request) => {
     console.error(JSON.stringify({ event: "certificate_share_failed", reason: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
     return reply({ error: "This could not be opened now. Please try again." }, 500);
   }
-});
+}));

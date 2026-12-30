@@ -12,6 +12,7 @@ import type { PdfDocumentLink } from "./submission-pdf.ts";
 import type { ImageData } from "./pdf-layout.ts";
 import { textEmailHtml } from "../email-html.ts";
 import { sendAllowed, TESTING_MODE_CODE } from "../testing-mode.ts";
+import { perRto } from "../per-rto.ts";
 
 export const POSTMARK_API = "https://api.postmarkapp.com";
 export const MAX_DELIVERY_ATTEMPTS = 3;
@@ -233,11 +234,11 @@ export const PDF_LINK_SECONDS = 7 * 24 * 60 * 60;
  * Business Rules the worker sets once per run (notification-delivery): comms.document_link_days (how long the document links in the
  * submitted-application PDF work) and comms.submission_pdf_attach_mib (the largest PDF attached; larger ones are sent as a link).
  */
-let linkSeconds = PDF_LINK_SECONDS;
-let attachMaxBytes = MAX_ATTACHMENT_BYTES;
+const linkSecondsKept = perRto<number>(() => PDF_LINK_SECONDS);
+const attachMaxBytesKept = perRto<number>(() => MAX_ATTACHMENT_BYTES);
 export function setDeliveryRules(rules: { linkDays?: number; attachMib?: number }) {
-  linkSeconds = rules.linkDays && rules.linkDays >= 1 ? Math.round(rules.linkDays) * 24 * 60 * 60 : PDF_LINK_SECONDS;
-  attachMaxBytes = rules.attachMib && rules.attachMib > 0 ? rules.attachMib * 1024 * 1024 : MAX_ATTACHMENT_BYTES;
+  linkSecondsKept.value = rules.linkDays && rules.linkDays >= 1 ? Math.round(rules.linkDays) * 24 * 60 * 60 : PDF_LINK_SECONDS;
+  attachMaxBytesKept.value = rules.attachMib && rules.attachMib > 0 ? rules.attachMib * 1024 * 1024 : MAX_ATTACHMENT_BYTES;
 }
 export interface DeliveryPort {
   claim(): Promise<ClaimedDelivery | null>;
@@ -349,7 +350,7 @@ The report is too large to attach: download it in Finance › Payments › Repor
         reference: info!.reference, institution: info!.institution, version: info!.version, submittedAt: info!.submittedAt, snapshot: info!.snapshot,
         branding: { primary: info!.branding?.primaryColor, timezone, logo },
         documents, portalLink,
-        linksExpireOn: documents.some((d) => d.url) ? formatDateTime(new Date(now.getTime() + linkSeconds * 1000), timezone).slice(0, 10) : undefined,
+        linksExpireOn: documents.some((d) => d.url) ? formatDateTime(new Date(now.getTime() + linkSecondsKept.value * 1000), timezone).slice(0, 10) : undefined,
         now,
       });
       if (!signed) return form;
@@ -367,11 +368,11 @@ The report is too large to attach: download it in Finance › Payments › Repor
     const documents: PdfDocumentLink[] = [];
     for (const d of info.documents ?? []) {
       let url: string | null = null;
-      try { url = port.signDocument && info.recipientKind !== "student" && d.bucket && d.path ? await port.signDocument(d.bucket, d.path, linkSeconds) : null; } catch { url = null; }
+      try { url = port.signDocument && info.recipientKind !== "student" && d.bucket && d.path ? await port.signDocument(d.bucket, d.path, linkSecondsKept.value) : null; } catch { url = null; }
       documents.push({ category: d.category, fileName: d.filename, url });
     }
     const pdf = await build(documents, info.link || undefined);
-    if (pdf.length > attachMaxBytes) return withLink();
+    if (pdf.length > attachMaxBytesKept.value) return withLink();
     return { textBody: `${delivery.body}\n\nThe ${signed ? "signed application" : "submitted application"} is attached as a PDF.`,
       attachments: [{ name: signed ? attachmentFileName(info.reference).replace(/^application-/, "signed-application-") : attachmentFileName(info.reference), contentType: "application/pdf", contentBase64: toBase64(pdf) }] };
   } catch {

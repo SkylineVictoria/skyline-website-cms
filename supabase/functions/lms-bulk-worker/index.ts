@@ -1,21 +1,23 @@
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { extractEntry, readArchive } from "./archive.ts";
 import { checkSignature, classify, MIME, ProcessingError, type Settings } from "./classify.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const numberSetting = (name: string) => {
-  const value = Deno.env.get(name)?.trim();
+  const value = rtoEnv(name)?.trim();
   return value && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : undefined;
 };
-const ai = {
-  apiKey: Deno.env.get("OPENAI_API_KEY") ?? "",
-  model: Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "",
-  transcriptionModel: Deno.env.get("EF_LMS_BULK_TRANSCRIPTION_MODEL") ?? "",
+const ai = () => ({
+  apiKey: rtoEnv("OPENAI_API_KEY") ?? "",
+  model: rtoEnv("OPENAI_DOCUMENT_MODEL") ?? "",
+  transcriptionModel: rtoEnv("EF_LMS_BULK_TRANSCRIPTION_MODEL") ?? "",
   inputPrice: numberSetting("EF_LMS_BULK_INPUT_USD_PER_MILLION"),
   outputPrice: numberSetting("EF_LMS_BULK_OUTPUT_USD_PER_MILLION"),
-};
+});
 type FileLease = { id: string; import_id: string; extension: string; name: string; object_path: string; source_path: string;
   tenant: string | null; parent_id: string | null; bytes: number; lease: string; attempts: number };
 const extensionOf = (path: string) => /\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase() ?? "";
@@ -25,7 +27,7 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method !== "POST") return new Response(null, { status: 405 });
   if (!url || !key) return new Response(null, { status: 503 });
   if (!isServiceCaller(request.headers.get("Authorization"), key, url)) return new Response(null, { status: 403 });
@@ -82,7 +84,7 @@ Deno.serve(async (request) => {
         }
       }
       const digest = await sha256(bytes);
-      const outcome = await classify(bytes, file.extension, file.name, file.source_path, settings, ai);
+      const outcome = await classify(bytes, file.extension, file.name, file.source_path, settings, ai());
       result = { ...outcome, sha256: digest };
     }
     finalizing = true;
@@ -101,4 +103,4 @@ Deno.serve(async (request) => {
     const saved = await finish({ failure, retry: error instanceof ProcessingError && error.retry });
     return new Response(null, { status: saved.error ? 500 : 204 });
   }
-});
+}));

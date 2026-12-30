@@ -1,3 +1,4 @@
+import { currentTenant, forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { checkAppKeys, docusignIsProduction, maskClientId, ownApp, ownKeyProviders, pkceChallenge, oauthCallback, oauthConfig, oauthProviders, readOAuthCredential, stateHash, authorizeUrl, exchange, revokeAtProvider } from '../_shared/integrations/oauth.ts';
 import { accessToken } from '../_shared/integrations/credentials.ts';
@@ -6,11 +7,12 @@ import { microsoft365Status } from '../_shared/microsoft365.ts';
 import { serverSecretStatus } from '../_shared/integrations/server-secrets.ts';
 import { axcelerateClient, axcelerateFields } from '../_shared/integrations/axcelerate.ts';
 import { functionUrl } from "../_shared/function-region.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-tenant-domain','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json'}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function check(error:unknown){if(error)throw new Error('database_operation_failed');}
-Deno.serve(async(req:Request)=>{
+Deno.serve(forTenant(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
  if(req.method!=='POST')return json({error:'Method not allowed.'},405);
  try{
@@ -22,8 +24,7 @@ Deno.serve(async(req:Request)=>{
   if(userError||!user.user)return json({error:'Sign in required.'},401);
   const raw=await req.text();if(raw.length>12000)return json({error:'Request too large.'},413);
   let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json({error:'Invalid JSON.'},400);}
-  const tenant=body.tenantId===null?null:typeof body.tenantId==='string'&&uuid.test(body.tenantId)?body.tenantId:undefined;
-  if(tenant===undefined)return json({error:'Valid organization scope required.'},400);
+  const tenant=currentTenant();
   const {data:allowed,error:accessError}=await caller.rpc('integration_can_manage',{p_tenant:tenant});
   if(accessError)return json({error:'Integration database setup is not complete.'},503);
   const isAdmin=allowed===true;
@@ -79,7 +80,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(action==='event_recheck'&&selectedEvent){
    if(c.connector_id!=='stripe'||c.status==='disabled')return json({error:'Enable the Stripe connection first.'},409);
-   const stored=await accessToken(c,(name,args)=>admin.rpc(name,args),n=>Deno.env.get(n));
+   const stored=await accessToken(c,(name,args)=>admin.rpc(name,args),n=>rtoEnv(n));
    if(!stored.token)return json({error:'Save and test a Stripe API credential first.'},409);
    let ok=false,code='provider_unreachable';
    try{
@@ -94,7 +95,7 @@ Deno.serve(async(req:Request)=>{
    if(c.connector_id!=='stripe'||c.status!=='connected')return json({error:'Verify a Stripe connection first.'},409);
    const existing=await caller.from('integration_webhook_registrations').select('id').eq('connection_id',c.id).maybeSingle();check(existing.error);
    if(existing.data)return json({error:'A registration already exists. Manage the endpoint in Stripe.'},409);
-   const token=await accessToken(c,(name,args)=>admin.rpc(name,args),n=>Deno.env.get(n));
+   const token=await accessToken(c,(name,args)=>admin.rpc(name,args),n=>rtoEnv(n));
    if(token.stripeAccount)return json({error:'This Stripe sign-in grants read-only access. Use a restricted API key with webhook permissions to register webhooks.'},409);
    if(!token.token)return json({error:'Stripe credential missing.'},409);
    const endpoint=functionUrl(url,`integrations-webhook?connection=${c.id}`);
@@ -110,7 +111,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(['oauth_setup','oauth_app_save','oauth_start','oauth_complete'].includes(action)){
    if(!oauthProviders.includes(c.connector_id))return json({error:'This application does not use sign-in authorization.'},400);
-   const env=(name:string)=>Deno.env.get(name);
+   const env=(name:string)=>rtoEnv(name);
    const callbackUrl=oauthCallback(env);
    // INTEGRATION-OWN-KEYS (owner 2026-12-28): each organisation can save its own app keys. They go to Vault only; no answer or log carries them.
    if(action==='oauth_app_save'){
@@ -175,7 +176,7 @@ Deno.serve(async(req:Request)=>{
     own=ownApp(c.connector_id,stored);
     if(action==='credential'&&kind==='api_key'&&own)return json({error:'Remove the saved app keys before saving an API key.'},409);
     if(action==='oauth_app_remove'&&!own)return json({error:'No app keys of your own are saved.'},409);
-    if(clearing&&stored?.token){try{revokeCode=await revokeAtProvider(oauthConfig(c.connector_id,n=>Deno.env.get(n),stored),stored.token);}catch{revokeCode='revoke_failed';}}
+    if(clearing&&stored?.token){try{revokeCode=await revokeAtProvider(oauthConfig(c.connector_id,n=>rtoEnv(n),stored),stored.token);}catch{revokeCode='revoke_failed';}}
     if(action==='revoke'&&own)kept=JSON.stringify({version:1,app:own});
    }else if(action==='oauth_app_remove')return json({error:'This application does not use sign-in authorization.'},400);
    if(c.connector_id==='calendly'){
@@ -221,7 +222,7 @@ Deno.serve(async(req:Request)=>{
   if((action==='test'||action==='retry')&&c.connector_id==='microsoft365'){
    // 2026-11-20: Microsoft 365 is checked app-only (Email Management's status: connection, consent, domain, licence), one status in both places.
    if(c.status==='disabled')return json({error:'Enable this connection before testing.'},409);
-   const s=await microsoft365Status(n=>Deno.env.get(n));
+   const s=await microsoft365Status(n=>rtoEnv(n));
    const now=new Date().toISOString();
    const cr=await admin.from('integration_connections').update({status:s.ready?'connected':s.configured?'error':'not_connected',...(s.ready?{last_success_at:now}:{}),updated_at:now}).eq('id',c.id).neq('status','disabled');check(cr.error);
    await log(s.ready?'connection_verified':'microsoft365_not_ready',s.ready?'info':'error');
@@ -235,9 +236,9 @@ Deno.serve(async(req:Request)=>{
    let stripeAccount:string|undefined;
    const calendlyOAuth=c.connector_id==='calendly' ? await readOAuthCredential(c.id,(name,args)=>admin.rpc(name,args)) : undefined;
    if(c.connector_id==='calendly'&&!calendlyOAuth?.token){
-    let q=admin.from('cms_integration_secrets').select('secret').eq('provider','calendly');q=tenant?q.eq('tenant_id',tenant):q.is('tenant_id',null);const r=await q.maybeSingle();check(r.error);secret=r.data?.secret??'';
+    let q=admin.from('cms_integration_secrets').select('secret').eq('provider','calendly');const r=await q.maybeSingle();check(r.error);secret=r.data?.secret??'';
    }else{
-    try{const credential=await accessToken(c,(name,args)=>admin.rpc(name,args),n=>Deno.env.get(n));secret=credential.token;c.updated_at=credential.version;docusignProduction=credential.docusignProduction??false;stripeAccount=credential.stripeAccount;}
+    try{const credential=await accessToken(c,(name,args)=>admin.rpc(name,args),n=>rtoEnv(n));secret=credential.token;c.updated_at=credential.version;docusignProduction=credential.docusignProduction??false;stripeAccount=credential.stripeAccount;}
     catch(e){const code=e instanceof Error?e.message:'';await log('credential_refresh_failed','error');return json({error:code==='oauth_reconnect_required'?'Provider authorization expired or was revoked. Use Reconnect.':code==='oauth_refresh_busy'?'Another authorization refresh is running. Retry shortly.':'Authorization could not be renewed. Check OAuth app settings or reconnect.'},409);}
    }
    const {data:job,error:je}=await admin.from('integration_sync_jobs').insert({connection_id:c.id,operation:'connection_test',status:'running',correlation_id:correlation}).select('id').single();check(je);
@@ -252,4 +253,4 @@ Deno.serve(async(req:Request)=>{
   }
   return json({error:'Unknown action.'},400);
  }catch{return json({error:'Integration operation could not be completed. Check backend configuration and retry.'},500);}
-});
+}));

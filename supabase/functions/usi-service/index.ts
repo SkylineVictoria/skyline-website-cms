@@ -26,6 +26,7 @@
 // us-east-1; the browser now always calls this function in Sydney (src/lib/usi.ts). verify / locate take fresh: true ("Search again":
 // a new ATO sign-in). A failure answers code ato_unavailable (503: the ATO is down / in maintenance) or credential_error (502: Skyline's
 // connection, "USI connection needs attention" for staff), and is recorded with that outcome; results answer not_found / mismatch.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { isServiceCaller } from '../_shared/service-role.ts';
 import { createBodyWithoutDocument, faultText, redactUsiXml, UsiClient, UsiError, type Country, type UsiAttemptLog, type UsiConfig, type UsiCreate, type UsiFailureKind, type VerifyResult } from '../_shared/usi/soap.ts';
@@ -34,17 +35,18 @@ import { livesInAustralia, usiAustralianMobile, usiCountryCode, usiCreateMobile,
 import { usiOwnName, usiVerifyWithRetries } from '../_shared/usi/retry.ts';
 import { usiDocument, usiDocumentProblems, usiDocumentXml } from '../_shared/validation/usi-documents.ts';
 import { normalizeUsi, validateUsi } from '../_shared/validation/identifiers.ts';
+import { perRto, rtoEnv } from "../_shared/per-rto.ts";
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const env = (n: string) => (Deno.env.get(n) ?? '').trim();
+const env = (n: string) => (rtoEnv(n) ?? '').trim();
 
 /* ------------------------------------------------------------------ configuration and the shared connection */
 function config(): UsiConfig {
   return {
     environment: env('EF_USI_ENVIRONMENT') === 'production' ? 'production' : env('EF_USI_ENVIRONMENT') === 'test' ? 'test' : ('' as 'test'),
-    keystoreXml: Deno.env.get('EF_USI_KEYSTORE_XML') ?? '', credentialId: env('EF_USI_CREDENTIAL_ID'), password: Deno.env.get('EF_USI_CREDENTIAL_PASSWORD') ?? '',
+    keystoreXml: rtoEnv("EF_USI_KEYSTORE_XML") ?? '', credentialId: env('EF_USI_CREDENTIAL_ID'), password: rtoEnv("EF_USI_CREDENTIAL_PASSWORD") ?? '',
     orgCode: env('EF_USI_ORG_CODE'), stsUrl: env('EF_USI_STS_URL'), usiUrl: env('EF_USI_SERVICE_URL'),
   };
 }
@@ -53,12 +55,12 @@ function config(): UsiConfig {
  *  EF_USI_TEST_SERVICE_URL (3PT hosts only, checkUsiConfig). Unset: TEST applications get "USI search isn't available for test applications". */
 function testConfig(): UsiConfig {
   return {
-    environment: 'test', keystoreXml: Deno.env.get('EF_USI_TEST_KEYSTORE_XML') ?? '', credentialId: env('EF_USI_TEST_CREDENTIAL_ID'),
-    password: Deno.env.get('EF_USI_TEST_CREDENTIAL_PASSWORD') ?? '', orgCode: env('EF_USI_TEST_ORG_CODE'), stsUrl: env('EF_USI_TEST_STS_URL'), usiUrl: env('EF_USI_TEST_SERVICE_URL'),
+    environment: 'test', keystoreXml: rtoEnv("EF_USI_TEST_KEYSTORE_XML") ?? '', credentialId: env('EF_USI_TEST_CREDENTIAL_ID'),
+    password: rtoEnv("EF_USI_TEST_CREDENTIAL_PASSWORD") ?? '', orgCode: env('EF_USI_TEST_ORG_CODE'), stsUrl: env('EF_USI_TEST_STS_URL'), usiUrl: env('EF_USI_TEST_SERVICE_URL'),
   };
 }
-let shared: UsiClient | null = null;
-let sharedTest: UsiClient | null = null;
+const sharedKept = perRto<UsiClient | null>(() => null);
+const sharedTestKept = perRto<UsiClient | null>(() => null);
 let tokenFetches = 0;
 const counting: typeof fetch = (input, init) => { if (String(input).includes('softwareauthorisations')) tokenFetches++; return fetch(input, init); };
 /** The Supabase region this call runs in (the ATO answers Australian callers; see src/lib/usi.ts). */
@@ -66,12 +68,12 @@ const region = () => env('SB_REGION') || env('DENO_REGION') || null;
 // USI-TOKEN-REGION (owner 2026-12-21): every failed attempt is logged with the step (sts = ATO sign-in, usi = the USI service), HTTP status,
 // SOAP fault code / text, the first words of a non-SOAP page (digits removed), time taken and region. Never the token, key or a request.
 const logAttempt = (x: UsiAttemptLog) => console.error('usi attempt failed', JSON.stringify({ ...x, region: region() }));
-function usi(): UsiClient { shared ??= new UsiClient(config(), counting, undefined, logAttempt); return shared; }
+function usi(): UsiClient { sharedKept.value ??= new UsiClient(config(), counting, undefined, logAttempt); return sharedKept.value; }
 function testConfigured(): boolean {
   if (!env('EF_USI_TEST_CREDENTIAL_ID')) return false;
   try { new UsiClient(testConfig()); return true; } catch { return false; }
 }
-function usiTest(): UsiClient { sharedTest ??= new UsiClient(testConfig(), counting, undefined, logAttempt); return sharedTest; }
+function usiTest(): UsiClient { sharedTestKept.value ??= new UsiClient(testConfig(), counting, undefined, logAttempt); return sharedTestKept.value; }
 
 let countryCache: { at: number; list: Country[] } | null = null;
 async function countries(client: UsiClient): Promise<Country[]> {
@@ -559,7 +561,7 @@ async function smoke(body: Record<string, unknown>) {
 }
 
 /* ------------------------------------------------------------------ entry */
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   let body: Record<string, unknown>;
@@ -571,7 +573,7 @@ Deno.serve(async (req: Request) => {
   if (isServiceCaller(authorization, serviceKey, url)) {
     if (action === 'status') {
       const { cfg, configured, problem } = configStatus();
-      return json({ configured, problem, environment: cfg.environment || null, orgCode: cfg.orgCode || null, tokenCached: shared?.tokenCached ?? false, tokenFetches, region: region() });
+      return json({ configured, problem, environment: cfg.environment || null, orgCode: cfg.orgCode || null, tokenCached: sharedKept.value?.tokenCached ?? false, tokenFetches, region: region() });
     }
     try {
       if (action === 'reverify') return await reverify(service);
@@ -629,4 +631,4 @@ Deno.serve(async (req: Request) => {
     return json(f.body, e instanceof UsiError && e.stage === 'config' ? 503 : f.status);
   }
   return json({ error: 'Unknown action' }, 400);
-});
+}));

@@ -3,6 +3,7 @@
 // re-checks the link (hr_svc_*). Document reading (Passport, Visa, English, Driving Licence) runs after the response with the
 // shared reader (reader.ts) and fills only EMPTY details; without provider settings it records
 // "unavailable" and the person types their details. Responses are never cached and send no referrer.
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -24,6 +25,7 @@ import { HR_MAIL_ENV, drainHrOutbox } from "../_shared/hr-mail-drain.ts";
 import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
 import { contactCodeEmail, newCode } from "../_shared/contact-links.ts";
 import { loadLetterhead } from "../_shared/letterhead.ts";
+import { rtoEnv, rtoEnvAll } from "../_shared/per-rto.ts";
 // The PDF code (pdf-lib, the embedded fonts) is loaded only when an offer is signed, so the worker boots light.
 const offerPdfModule = () => import("../_shared/offer-pdf.ts");
 
@@ -31,23 +33,21 @@ declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const providerConfig: Record<string, string> = { OPENAI_API_KEY: Deno.env.get("OPENAI_API_KEY") ?? "", OPENAI_DOCUMENT_MODEL: Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "" };
-const mailEnv: Record<string, string> = { SUPABASE_URL };
-for (const name of HR_MAIL_ENV) mailEnv[name] = Deno.env.get(name) ?? "";
-const fetchForReader = readerFetch({ SUPABASE_URL, EF_OPENAI_API_URL: Deno.env.get("EF_OPENAI_API_URL") ?? "" });
-const checkCategory = createDocumentCategoryCheck({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
+const providerConfig = rtoEnvAll("");
+const mailEnv = rtoEnvAll("");
+const fetchForReader = readerFetch({ SUPABASE_URL, EF_OPENAI_API_URL: rtoEnv("EF_OPENAI_API_URL") ?? "" });
+const checkCategory: ReturnType<typeof createDocumentCategoryCheck> = (...asked) => createDocumentCategoryCheck({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader })(...asked);
 // STAFF-BULK-SCAN (owner 2026-12-09): the student bulk upload's detector (document-classify), for the staff link's bulk upload.
-const detectType = createDocumentTypeDetector({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
+const detectType: ReturnType<typeof createDocumentTypeDetector> = (...asked) => createDocumentTypeDetector({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader })(...asked);
 // TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): an academic record is read for its training codes only.
-const readTrainingCodes = createTrainingCodeReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
-const readTrainerMatrix = createTrainerMatrixReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
-const readBankDetails = createBankDetailsReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
-for (const name of ["EF_DOCUMENT_EXTRACTION_PROVIDER", "EF_DOCUMENT_EXTRACTION_ROUTES", "EF_AZURE_DOCUMENT_ENDPOINT", "EF_AZURE_DOCUMENT_API_KEY", "EF_AZURE_DOCUMENT_MODEL", "EF_AZURE_DOCUMENT_MODEL_MAP", "EF_AZURE_DOCUMENT_API_VERSION"]) providerConfig[name] = Deno.env.get(name) ?? "";
+const readTrainingCodes: ReturnType<typeof createTrainingCodeReader> = (...asked) => createTrainingCodeReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader })(...asked);
+const readTrainerMatrix: ReturnType<typeof createTrainerMatrixReader> = (...asked) => createTrainerMatrixReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader })(...asked);
+const readBankDetails: ReturnType<typeof createBankDetailsReader> = (...asked) => createBankDetailsReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader })(...asked);
 
 // The address search uses the SAME key and helper as the address-search function (the student form's): the key stays on the server.
-const ADDRESS_KEY = Deno.env.get("EF_ADDRESS_SEARCH_GEOSCAPE_KEY") ?? "";
+const ADDRESS_KEY = () => rtoEnv("EF_ADDRESS_SEARCH_GEOSCAPE_KEY") ?? "";
 // LAB ONLY: EF_ADDRESS_SEARCH_API_URL sends the lookup to a mock, and only when SUPABASE_URL is local; otherwise plain fetch.
-const ADDRESS_MOCK = (Deno.env.get("EF_ADDRESS_SEARCH_API_URL") ?? "").trim().replace(/\/+$/, "");
+const ADDRESS_MOCK = (rtoEnv("EF_ADDRESS_SEARCH_API_URL") ?? "").trim().replace(/\/+$/, "");
 const addressFetch: typeof fetch = ADDRESS_MOCK && isLocalSupabaseUrl(SUPABASE_URL)
   ? ((input: string | URL | Request, init?: RequestInit) => fetch(String(input) === GEOSCAPE_URL ? `${ADDRESS_MOCK}/v1/verify/autocomplete/AU` : input, init)) as typeof fetch
   : fetch;
@@ -66,7 +66,7 @@ const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =
 const sha256 = async (value: string) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const configuration = backendConfiguration(SUPABASE_URL, SERVICE_KEY);
@@ -173,7 +173,7 @@ Deno.serve(async (req) => {
     sha256: async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))].map((x) => x.toString(16).padStart(2, "0")).join(""),
     stampOffer: async (original, signature) => (await offerPdfModule()).stampSignedOffer(original, signature, await loadLetterhead(admin)),
     now: () => new Date(),
-    searchAddress: (query) => searchAddresses(query, ADDRESS_KEY, addressFetch),
+    searchAddress: (query) => searchAddresses(query, ADDRESS_KEY(), addressFetch),
     // rule-policy: technical staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): the detector's answer passed on; no configurable value.
     detectType: async (file) => { const r = await detectType(file); return "error" in r ? { error: r.error, status: r.status } : { type: r.type }; },
     newCode,
@@ -195,4 +195,4 @@ Deno.serve(async (req) => {
   // Signing queues the signed copy for the applicant and HR (with the PDF attached).
   if ((action === "submit" || action === "offer_sign" || action === "offer_decline") && result.status === 200) EdgeRuntime.waitUntil(drainHrOutbox(admin, mailEnv).catch(() => undefined));
   return json(result.body, result.status, result.headers ?? {});
-});
+}));

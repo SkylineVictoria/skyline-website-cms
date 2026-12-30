@@ -1,6 +1,7 @@
 // board-photo (STUDENT-BOARD, owner 2026-12-23): "upload" puts a photo on an ad (the person's own login decides if they may; the type and
 // size are checked from the file itself and its hidden details, such as location, are taken out); "sweep" (service role only: the daily
 // clean-up) deletes the photo files whose ad is gone. Photos are kept in the private bucket board-photos. verify_jwt stays on.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { cleanPhoto, PHOTO_MAX_BYTES, PHOTO_TYPES } from "../_shared/board/photo.ts";
@@ -19,7 +20,7 @@ async function sweep(admin: any, limit: number): Promise<number> {
   return paths.length;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const url = Deno.env.get("SUPABASE_URL") ?? "", service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", auth = req.headers.get("Authorization") ?? "";
@@ -61,4 +62,4 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: "That did not work. Please try again." }, 500);
   }
-});
+}));

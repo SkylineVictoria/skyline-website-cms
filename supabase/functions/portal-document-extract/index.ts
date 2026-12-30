@@ -1,9 +1,11 @@
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration, requiredConfiguration } from "../_shared/config.ts";
 import { EXTRACTION_CATEGORIES, isSupportedDocument } from "../_shared/document-extraction/contract.ts";
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
 import { runLeasedExtraction, settleFailure, type JobPort } from "../_shared/document-extraction/run.ts";
+import { rtoEnv, rtoEnvAll } from "../_shared/per-rto.ts";
 
 // Supabase's background-task API is supplied by the Edge runtime, not Deno CLI.
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
@@ -11,12 +13,9 @@ declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const openAiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
-const model = Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "";
 // Provider settings, read once. EF_DOCUMENT_EXTRACTION_PROVIDER unset keeps the existing OpenAI adapter;
 // "azure" selects the Azure adapter, which then needs its own EF_AZURE_DOCUMENT_* configuration.
-const providerConfig: Record<string, string> = { OPENAI_API_KEY: openAiKey, OPENAI_DOCUMENT_MODEL: model };
-for (const name of ["EF_DOCUMENT_EXTRACTION_PROVIDER", "EF_DOCUMENT_EXTRACTION_ROUTES", "EF_AZURE_DOCUMENT_ENDPOINT", "EF_AZURE_DOCUMENT_API_KEY", "EF_AZURE_DOCUMENT_MODEL", "EF_AZURE_DOCUMENT_MODEL_MAP", "EF_AZURE_DOCUMENT_API_VERSION"]) providerConfig[name] = Deno.env.get(name) ?? "";
+const providerConfig = rtoEnvAll("");
 const workerSecret = Deno.env.get("DOCUMENT_EXTRACTION_WORKER_SECRET") ?? "";
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-worker-secret, x-tenant-domain", "Content-Type": "application/json" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
@@ -62,7 +61,7 @@ const DRAIN_BUSY_WAIT_MS = 3_000;
 async function queuedSharedJobs(): Promise<number> {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   const { count, error } = await admin.from("enrollment_document_extraction_jobs").select("id", { count: "exact", head: true })
-    .is("tenant_id", null).eq("state", "queued").lte("next_attempt_at", new Date().toISOString());
+    .eq("state", "queued").lte("next_attempt_at", new Date().toISOString());
   return error ? 0 : count ?? 0;
 }
 
@@ -161,7 +160,7 @@ async function processOne(scope?: { job: string; tenant: string }) {
   }
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   const configuration = backendConfiguration(url, serviceKey, anonKey);
   if (configuration) return reply(configuration, 503);
@@ -175,4 +174,4 @@ Deno.serve(async (request) => {
     return first;
   }
   return await enqueue(request);
-});
+}));

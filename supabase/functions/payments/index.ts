@@ -25,10 +25,12 @@
 //   settlement_sync {}                the daily cron (service caller): Stripe fee, net and payout of card payments; pending card refunds
 //   payout_apply {connectionId, payoutId} a Stripe payout event (service caller, via payment_payout_dispatch): match or unmatch its payments
 // Secrets come from Vault through integration_credential_read and never leave this function. Amounts come only from public.payments.
+import { currentRto, currentTenant, forTenant, ownAddress } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { functionUrl } from "../_shared/function-region.ts";
 import { ownApp, parseOAuthCredential, type OAuthCredential } from "../_shared/integrations/oauth.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-tenant-domain",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -59,7 +61,9 @@ function returnUrlAllowed(raw: unknown): URL | null {
   if (typeof raw !== "string" || raw.length > 2000) return null;
   let u: URL; try { u = new URL(raw); } catch { return null; }
   if (u.username || u.password) return null;
-  const extra = (Deno.env.get("EF_PAYMENT_RETURN_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const extra = (rtoEnv("EF_PAYMENT_RETURN_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (ownAddress(raw) && (u.protocol === "https:" || u.hostname.endsWith(".localhost"))) return u;
+  if (!currentRto()?.founding) return null;
   const allowed = new Set(["https://skyline-website-cms.vercel.app", ...extra]);
   if (allowed.has(u.origin)) return u;
   if (u.protocol === "https:" && (u.hostname === "slit.edu.au" || u.hostname.endsWith(".slit.edu.au"))) return u;
@@ -67,7 +71,7 @@ function returnUrlAllowed(raw: unknown): URL | null {
   return null;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const url = Deno.env.get("SUPABASE_URL") ?? "", anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "", serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -86,7 +90,7 @@ Deno.serve(async (req) => {
     // Signed in with Stripe (Connect): the platform key acting on the connected account. INTEGRATION-OWN-KEYS: the platform is the organisation's own app when it has one, else Skyline's.
     let stored: OAuthCredential;
     try { stored = parseOAuthCredential(raw); } catch { throw new Fail("Online payment is not set up correctly. Please contact us.", 503); }
-    const account = stored?.token?.stripe_account, platform = ownApp("stripe", stored)?.clientSecret ?? Deno.env.get("EF_STRIPE_CLIENT_SECRET") ?? "";
+    const account = stored?.token?.stripe_account, platform = ownApp("stripe", stored)?.clientSecret ?? rtoEnv("EF_STRIPE_CLIENT_SECRET") ?? "";
     if (!account || !/^acct_[A-Za-z0-9]+$/.test(account) || !platform) throw new Fail("Online payment is not set up correctly. Please contact us.", 503);
     return { key: platform, account };
   };
@@ -106,9 +110,8 @@ Deno.serve(async (req) => {
     return body;
   };
   const stripeConnection = async (tenant: string | null) => {
-    let q = db.from("integration_connections").select("id,status,tenant_id").eq("connector_id", "stripe");
-    q = tenant ? q.eq("tenant_id", tenant) : q.is("tenant_id", null);
-    const { data, error } = await q.maybeSingle();
+    if (tenant && tenant !== currentTenant()) return null; // always the RTO of this request, never another one's account
+    const { data, error } = await db.from("integration_connections").select("id,status,tenant_id").eq("connector_id", "stripe").maybeSingle();
     if (error) throw new Fail("Online payment is not available right now.", 503);
     return data && data.status === "connected" ? data as { id: string; status: string; tenant_id: string | null } : null;
   };
@@ -563,8 +566,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "webhook_sync") {
-      const tenant = body.tenantId === null || body.tenantId === undefined ? null : typeof body.tenantId === "string" && UUID.test(body.tenantId) ? body.tenantId : undefined;
-      if (tenant === undefined) throw new Fail("Valid organization scope required.");
+      const tenant = currentTenant();
       const allowed = await caller.rpc("integration_can_manage", { p_tenant: tenant });
       if (allowed.data !== true) throw new Fail("Administrator access required.", 403);
       const connection = await stripeConnection(tenant);
@@ -599,4 +601,4 @@ Deno.serve(async (req) => {
     if (error instanceof Fail) return json({ error: error.message }, error.status);
     return json({ error: "The payment request could not be completed. Please try again." }, 500);
   }
-});
+}));

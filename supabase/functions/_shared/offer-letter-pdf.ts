@@ -5,7 +5,7 @@
 import { fitsStandardFont, PdfWriter, type Para, type SignBox, type SignPanel, type Span } from "./notification/pdf-layout.ts";
 import { formatDateOnly, resolvePrimary } from "./notification/submission-pdf.ts";
 import { templateBlocks, type TemplateBlock } from "./hr-template.ts";
-import { DEFAULT_INSTITUTION, type Letterhead } from "./letterhead.ts";
+import { defaultInstitution, type Letterhead } from "./letterhead.ts";
 import { institutionTimeZone } from "./time-zone.ts";
 
 export const MAX_LETTER_PAGES = 30;
@@ -64,7 +64,7 @@ export async function buildLetterPdf(input: { title: string; html: string; foote
   signBoxes?: { heading: string; note: string } | null }): Promise<{ bytes: Uint8Array; pages: number }> {
   const blocks = templateBlocks(input.html);
   if (!blocks.some((b) => b.runs.length > 0)) throw new Error("The letter is empty.");
-  const institution = input.letterhead?.institution?.trim() || input.footer?.trim() || DEFAULT_INSTITUTION;
+  const institution = input.letterhead?.institution?.trim() || input.footer?.trim() || defaultInstitution();
   const writer = await PdfWriter.create(input.title.slice(0, 200), paletteOf(input.letterhead?.primary));
   let logo = input.letterhead?.logo ?? null;
   if (logo) { try { await writer.prepareImage(logo); } catch { logo = null; } }

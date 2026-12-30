@@ -15,6 +15,7 @@ import { POSTMARK_API, selectEmailProvider, type EmailProvider, type SendOutcome
 import { isLocalSupabaseUrl } from "./captcha.ts";
 import { emailHtmlDocument, type RenderedMessage, type TemplateType } from "./hr-template.ts";
 import { setEmailBranding } from "./email-html.ts";
+import { perRto, rtoWords } from "./per-rto.ts";
 
 export type HrEmailKind = "application_received" | "already_applied" | "admin_new_application" | "document_invite" | "reupload_invite"
   | "admin_documents_submitted" | "offer" | "signed_offer" | "admin_offer_signed" | "admin_offer_declined" | "rejected" | "access_ready" | "login_link";
@@ -65,9 +66,9 @@ export function linkUrl(siteUrl: string, purpose: "documents" | "reupload" | "of
 // eslint-disable-next-line no-control-regex -- a header value never carries control characters
 const oneLine = (value: unknown, max = 120) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 /** The institution named in the sign-off: Business Rule comms.email_institution_name (callers set it with setMailInstitution; this until then). */
-let mailInstitution = "Skyline Institute of Technology";
-export function setMailInstitution(name: unknown) { const n = typeof name === "string" ? oneLine(name, 120) : ""; if (n) { mailInstitution = n; setEmailBranding({ name: n }); } }
-const signOff = () => `\n\n${mailInstitution}\nThis is an automated message.`;
+const mailInstitutionKept = perRto<string>(() => rtoWords("Skyline Institute of Technology"));
+export function setMailInstitution(name: unknown) { const n = typeof name === "string" ? oneLine(name, 120) : ""; if (n) { mailInstitutionKept.value = n; setEmailBranding({ name: n }); } }
+const signOff = () => `\n\n${mailInstitutionKept.value}\nThis is an automated message.`;
 
 export const DOCUMENT_INVITE_SUBJECT = "Welcome to Skyline Institute of Technology: your documents";
 const esc = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");

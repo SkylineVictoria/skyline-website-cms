@@ -7,6 +7,7 @@
 // hourly limit per person as the checked upload (Business Rules). Env: OPENAI_API_KEY, OPENAI_DOCUMENT_MODEL (already set).
 // INDUCTION-OSHC (owner 2026-12-09): purpose "induction-oshc" reads the student's OSHC certificate during their online induction with the
 // document extraction provider (as portal-document-extract) and returns its values for review; nothing is stored.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { createDocumentTypeDetector, type DetectedDocumentType } from "../_shared/document-extraction/classify.ts";
@@ -15,19 +16,19 @@ import { buildExtractionEnvelope, inductionOshcFields } from "../_shared/documen
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
 import { DOCUMENT_MAX_BYTES, documentFileProblem, documentLimits } from "../_shared/validation/person.ts";
 import { loadRules, ruleList, ruleNumber } from "../_shared/business-rules.ts";
+import { rtoEnv, rtoEnvAll } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
-const detect = createDocumentTypeDetector({
-  apiKey: Deno.env.get("OPENAI_API_KEY") ?? "",
-  model: Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "",
+const detect: ReturnType<typeof createDocumentTypeDetector> = (...asked) => createDocumentTypeDetector({
+  apiKey: rtoEnv("OPENAI_API_KEY") ?? "",
+  model: rtoEnv("OPENAI_DOCUMENT_MODEL") ?? "",
   // LAB ONLY: the lab's mock reader when SUPABASE_URL is local (EF_OPENAI_API_URL); plain fetch on any hosted project.
-  fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: Deno.env.get("EF_OPENAI_API_URL") ?? "" }),
-});
+  fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: rtoEnv("EF_OPENAI_API_URL") ?? "" }),
+})(...asked);
 // INDUCTION-OSHC: the same provider settings as portal-document-extract (OpenAI by default; Azure when configured and routed).
-const providerConfig: Record<string, string> = { OPENAI_API_KEY: Deno.env.get("OPENAI_API_KEY") ?? "", OPENAI_DOCUMENT_MODEL: Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "" };
-for (const name of ["EF_DOCUMENT_EXTRACTION_PROVIDER", "EF_DOCUMENT_EXTRACTION_ROUTES", "EF_AZURE_DOCUMENT_ENDPOINT", "EF_AZURE_DOCUMENT_API_KEY", "EF_AZURE_DOCUMENT_MODEL", "EF_AZURE_DOCUMENT_MODEL_MAP", "EF_AZURE_DOCUMENT_API_VERSION"]) providerConfig[name] = Deno.env.get(name) ?? "";
+const providerConfig = rtoEnvAll("");
 const headers = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
@@ -45,7 +46,7 @@ export const STEP_OF: Record<DetectedDocumentType, string> = {
   "Driving Licence": "licence", "Health Insurance": "", Other: "", Unclear: "",
 };
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return fail("Method not allowed.", 405);
   if (backendConfiguration(url, serviceKey, anonKey)) return fail("Document checking is unavailable.", 503);
@@ -87,7 +88,7 @@ Deno.serve(async (request) => {
 
   if (inductionOshc) {
     // The file is read, not stored: the student's dialog shows the values for review and sends the file with the signed induction.
-    const selection = createDocumentExtractionProvider(providerConfig, { category: "Health Insurance", fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: Deno.env.get("EF_OPENAI_API_URL") ?? "" }) });
+    const selection = createDocumentExtractionProvider(providerConfig, { category: "Health Insurance", fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: rtoEnv("EF_OPENAI_API_URL") ?? "" }) });
     if (!selection.provider) return fail("Document reading is unavailable. Enter the details yourself.", 503);
     const outcome = await selection.provider.extract({
       bytes: new Uint8Array(await file.arrayBuffer()), mimeType: file.type, filename: file.name, category: "Health Insurance",
@@ -105,4 +106,4 @@ Deno.serve(async (request) => {
   if ("error" in result) return result.status === 422 ? reply({ type: "Unclear", step: "", nameMatch: null }) : fail(result.error, result.status);
   // ACADEMIC-BUNDLES: also = other kinds inside the file (an academic bundle with a medium-of-instruction letter: English Evidence), information only.
   return reply({ type: result.type, step: STEP_OF[result.type], ...(result.also?.length ? { also: result.also } : {}), ...(person ? { nameMatch: result.nameMatch ?? null } : {}) });
-});
+}));

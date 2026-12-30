@@ -14,21 +14,23 @@
  * default (EF_ASM_CLASSIFY_MODEL, gpt-4.1-mini); every call is logged in asm_ai_usage with its tokens and cost, and a workbook stops
  * before it would pass US$2 (EF_ASM_CLASSIFY_LIMIT_USD). Never used while answering, marking or making the PDF.
  */
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { AiError, createProvider, type StructuredProvider } from "../_shared/asm-import/provider.ts";
 import { MAPPABLE_KINDS, mappingRequest, mockMappingAnswer, resolveSuggestions, type MappingCriterion, type MappingQuestion } from "../_shared/asm-import/mapping.ts";
 import { classifyRequest, estimateInputTokens, mockClassification, validateClassification, type ClassifyPage } from "../_shared/asm-import/classify.ts";
 import { costUsd } from "../_shared/asm-import/provider.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 function provider(): StructuredProvider {
   return createProvider({
-    provider: Deno.env.get("EF_ASM_IMPORT_PROVIDER") ?? "openai",
-    model: Deno.env.get("EF_ASM_IMPORT_MODEL") || Deno.env.get("OPENAI_DOCUMENT_MODEL") || "",
-    apiKey: Deno.env.get("OPENAI_API_KEY") ?? "",
-    baseUrl: Deno.env.get("OPENAI_BASE_URL") ?? undefined,
+    provider: rtoEnv("EF_ASM_IMPORT_PROVIDER") ?? "openai",
+    model: rtoEnv("EF_ASM_IMPORT_MODEL") || rtoEnv("OPENAI_DOCUMENT_MODEL") || "",
+    apiKey: rtoEnv("OPENAI_API_KEY") ?? "",
+    baseUrl: rtoEnv("OPENAI_BASE_URL") ?? undefined,
     mock: (r) => mockMappingAnswer(r),
   });
 }
@@ -41,10 +43,10 @@ interface TemplateQ { key: string; seq?: string; display?: string; label?: strin
 const num = (v: string | undefined, d: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
 function classifier(): StructuredProvider {
   return createProvider({
-    provider: Deno.env.get("EF_ASM_CLASSIFY_PROVIDER") ?? Deno.env.get("EF_ASM_IMPORT_PROVIDER") ?? "openai",
-    model: Deno.env.get("EF_ASM_CLASSIFY_MODEL") || "gpt-4.1-mini",
-    apiKey: Deno.env.get("OPENAI_API_KEY") ?? "",
-    baseUrl: Deno.env.get("OPENAI_BASE_URL") ?? undefined,
+    provider: rtoEnv("EF_ASM_CLASSIFY_PROVIDER") ?? rtoEnv("EF_ASM_IMPORT_PROVIDER") ?? "openai",
+    model: rtoEnv("EF_ASM_CLASSIFY_MODEL") || "gpt-4.1-mini",
+    apiKey: rtoEnv("OPENAI_API_KEY") ?? "",
+    baseUrl: rtoEnv("OPENAI_BASE_URL") ?? undefined,
     mock: (r) => mockClassification(r),
   });
 }
@@ -73,8 +75,8 @@ async function classifyFields(request: Request, body: { assessmentId?: unknown; 
   const db = createClient(url, serviceKey, { auth });
   let ai: StructuredProvider;
   try { ai = classifier(); } catch (e) { return reply({ error: e instanceof Error ? e.message : "The AI classifier is not configured." }, 503); }
-  const inPrice = num(Deno.env.get("EF_ASM_CLASSIFY_INPUT_USD_PER_MILLION"), 0.4); const outPrice = num(Deno.env.get("EF_ASM_CLASSIFY_OUTPUT_USD_PER_MILLION"), 1.6);
-  const limit = num(Deno.env.get("EF_ASM_CLASSIFY_LIMIT_USD"), 2);
+  const inPrice = num(rtoEnv("EF_ASM_CLASSIFY_INPUT_USD_PER_MILLION"), 0.4); const outPrice = num(rtoEnv("EF_ASM_CLASSIFY_OUTPUT_USD_PER_MILLION"), 1.6);
+  const limit = num(rtoEnv("EF_ASM_CLASSIFY_LIMIT_USD"), 2);
   // the workbook's spend so far; the page's upper bound is checked before the call
   const { data: spentRows } = await db.from("asm_ai_usage").select("cost_usd").eq("pdf_sha256", sha);
   const spent = (spentRows ?? []).reduce((s, r) => s + Number(r.cost_usd ?? 0), 0);
@@ -139,7 +141,7 @@ async function suggestMapping(request: Request, assessmentId: unknown): Promise<
   }
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "POST") return new Response(null, { status: 405 });
   if (!url || !serviceKey) return new Response(null, { status: 503 });
@@ -147,4 +149,4 @@ Deno.serve(async (request) => {
   if (ask?.action === "suggest_mapping") return await suggestMapping(request, ask.assessmentId);
   if (ask?.action === "classify_fields") return await classifyFields(request, ask);
   return reply({ error: "Unknown action." }, 400);
-});
+}));

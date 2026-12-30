@@ -1,3 +1,4 @@
+import { currentRto, forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createDocumentCategoryCheck } from "../_shared/document-extraction/classify.ts";
@@ -12,6 +13,7 @@ import { runGuestUpload, type UploadPort } from "../_shared/guest-upload.ts";
 import { loadRules, ruleList, ruleNumber, ruleObject } from "../_shared/business-rules.ts";
 import { documentLimitProblem, documentLimits } from "../_shared/validation/person.ts";
 import { functionUrl } from "../_shared/function-region.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 // Supabase's background-task API is supplied by the Edge runtime, not Deno CLI.
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
@@ -22,10 +24,10 @@ declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const workerSecret = Deno.env.get("DOCUMENT_EXTRACTION_WORKER_SECRET") ?? "";
-const checkCategory = createDocumentCategoryCheck({
-  apiKey: Deno.env.get("OPENAI_API_KEY") ?? "",
-  model: Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "",
-});
+const checkCategory: ReturnType<typeof createDocumentCategoryCheck> = (...asked) => createDocumentCategoryCheck({
+  apiKey: rtoEnv("OPENAI_API_KEY") ?? "",
+  model: rtoEnv("OPENAI_DOCUMENT_MODEL") ?? "",
+})(...asked);
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Content-Type": "application/json" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
 // One generic answer for an unknown, expired, revoked or finished link: the response never says which.
@@ -40,7 +42,7 @@ const queuedMetadata = (extra: Record<string, unknown> = {}) => ({
   extraction: { extracted: {}, confirmed: {}, status: "queued", source: { engine: "openai-responses", parser: "document-extraction-v1", queuedAt: new Date().toISOString() } },
 });
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   if (request.method !== "POST") return failed("Method not allowed.", 405);
   const configuration = backendConfiguration(url, serviceKey);
@@ -130,11 +132,10 @@ Deno.serve(async (request) => {
   try {
     if (action === "open") {
       const { data: app } = await admin.from("enrollment_applications").select("tenant_id").eq("id", applicationId).maybeSingle();
-      const tenantId = app?.tenant_id ?? null;
       const settingsQuery = admin.from("cms_settings").select("name, short_name, logo, primary_color").limit(1);
       const [{ data: settings }, { data: tenant }, { data: consent }] = await Promise.all([
-        (tenantId ? settingsQuery.eq("tenant_id", tenantId) : settingsQuery.is("tenant_id", null)).maybeSingle(),
-        tenantId ? admin.from("tenants").select("name").eq("id", tenantId).maybeSingle() : Promise.resolve({ data: null }),
+        settingsQuery.maybeSingle(),
+        Promise.resolve({ data: { name: currentRto()?.name ?? "" } }),
         admin.from("guest_link_consents").select("id").eq("link_id", linkId).limit(1),
       ]);
       return reply({
@@ -254,4 +255,4 @@ Deno.serve(async (request) => {
     console.error(JSON.stringify({ event: "guest_documents_error", action }));
     return failed("Something went wrong. Please try again.", 500);
   }
-});
+}));

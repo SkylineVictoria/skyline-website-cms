@@ -2,6 +2,7 @@
 // verifies the anon JWT the browser sends. { action: open | code | verify | view | file, token, session?, code?, part?, id?, kind?, source? }.
 // Everything shared, every code and every log line is decided in the database (compliance_auditor_public, service role only); this function
 // hashes the link and the device session, rate-limits by address and signs 60-second file links. Answers are no-store and noindex.
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -13,7 +14,7 @@ const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Head
   "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...headers, "Content-Type": "application/json" } });
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405);
   if (backendConfiguration(url, serviceKey)) return reply({ error: "Service unavailable." }, 503);
@@ -49,4 +50,4 @@ Deno.serve(async (request) => {
     console.error(JSON.stringify({ event: "compliance_auditor_failed", reason: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
     return reply({ error: "This page could not be opened now. Please try again." }, 500);
   }
-});
+}));

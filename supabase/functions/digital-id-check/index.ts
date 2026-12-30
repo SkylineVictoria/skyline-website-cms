@@ -4,6 +4,7 @@
 // 60-second photo link, or { active: false, institution } for a card that is off or unknown.
 // The code is checked in the database (digital_id_check, service role only); the signing secrets never leave the database.
 // Rate limited per address; answers are no-store and noindex; a staff photo is a 60-second signed link, a student photo the induction image.
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -20,7 +21,7 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   // rule-policy: security digital-id 2026-12-23 owner (DIGITAL-ID): the public ID check shows only valid / not valid, name, type and photo; no configurable value.
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405);
@@ -68,4 +69,4 @@ Deno.serve(async (request) => {
     console.error(JSON.stringify({ event: "digital_id_check_failed", reason: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
     return reply({ error: "This ID could not be checked now. Please try again." }, 500);
   }
-});
+}));

@@ -1,21 +1,23 @@
 // social-inbox (SOCIAL part 6, owner 2026-12-23): sends one reply a person wrote, hides or shows a comment, reads Google reviews (system tick) and takes our answer away, and asks Facebook to tell us about new
 // ones. Every action first asks the database as the signed-in person: it checks the switch, the role, testing mode and the words. verify_jwt stays on.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { accountToken } from '../_shared/social/tokens.ts';
 import { runReviews, unanswerReview } from '../_shared/social/google.ts';
 import { isServiceCaller } from '../_shared/service-role.ts';
 import { hideComment, listen, runReply } from '../_shared/social/inbox.ts';
 import { Refused, type Rpc, type Work } from '../_shared/social/work.ts';
+import { rtoEnv } from "../_shared/per-rto.ts";
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 type Account = NonNullable<Work['account']>;
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-  const url = Deno.env.get('SUPABASE_URL') ?? '', auth = req.headers.get('Authorization') ?? '', site = req.headers.get('x-tenant-domain'), env = (n: string) => Deno.env.get(n);
+  const url = Deno.env.get('SUPABASE_URL') ?? '', auth = req.headers.get('Authorization') ?? '', site = req.headers.get('x-tenant-domain'), env = (n: string) => rtoEnv(n);
   const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } });
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', { global: { headers: { Authorization: auth, ...(site ? { 'x-tenant-domain': site } : {}) } }, auth: { persistSession: false } });
   const rpc: Rpc = (n, a) => admin.rpc(n, a), tokenOf = (a: Account) => accountToken(a, rpc, env, fetch);
@@ -47,4 +49,4 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'Unknown action.' }, 400);
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   } catch (e) { return json({ error: e instanceof Refused ? e.message : 'The platform did not answer. Try again in a minute.' }, e instanceof Refused ? 409 : 502); }
-});
+}));

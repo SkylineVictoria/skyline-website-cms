@@ -7,12 +7,14 @@
 //                                            and stored as a new file (compliance_pack_approved_store); the ready copy is kept.
 // `checks` are the checks as Compliance › Overview shows them (worked out in the browser from Skyline's records); they are checked for
 // shape and length and kept in the pack's snapshot. Private keys and file contents are never logged or returned.
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { signingKey } from "../_shared/certificate-keys.ts";
 import { sha256, signPdf, toHex } from "../_shared/pdf-signature.ts";
 import { buildPackPdf, packScore, type PackCheck, type PackSnapshot, type PackSource } from "../_shared/compliance-pack-pdf.ts";
+import { rtoWords } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "", serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-tenant-domain", "Cache-Control": "no-store" };
@@ -57,7 +59,7 @@ async function store(admin: any, packId: string, bytes: Uint8Array): Promise<str
   return sha;
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, 405);
   if (backendConfiguration(url, serviceKey) || !anonKey) return reply({ error: "Service unavailable." }, 503);
@@ -81,7 +83,7 @@ Deno.serve(async (request) => {
       const snapshot = (check as { snapshot: PackSnapshot }).snapshot, name = String((check as { name?: string }).name ?? "CEO"), on = String((check as { on: string }).on);
       const { data: src } = await admin.from("cms_settings").select("logo").order("id").limit(1).maybeSingle();
       const made = await buildPackPdf(snapshot, await logoBytes(admin, src?.logo), { name, on, png: fromBase64(png) });
-      const signed = await signPdf(made.bytes, await signingKey(admin, "document"), { name: "Skyline Institute of Technology", reason: `Self-assurance pack approved by ${name}` });
+      const signed = await signPdf(made.bytes, await signingKey(admin, "document"), { name: rtoWords("Skyline Institute of Technology"), reason: rtoWords(`Self-assurance pack approved by ${name}`) });
       const sha = await store(admin, packId, signed);
       const { error: e2 } = await admin.rpc("compliance_pack_approved_store", { p_actor: user.id, p_pack: packId, p_name: name, p_on: on, p_sha256: sha, p_bytes: signed.length });
       if (e2) { const r = refusal(e2); if (r) return r; throw new Error(`approved store: ${e2.code}`); }
@@ -115,7 +117,7 @@ Deno.serve(async (request) => {
     const snapshot: PackSnapshot = { source: s, checks };
     const made = await buildPackPdf(snapshot, await logoBytes(admin, s.provider.logo));
     const key = await signingKey(admin, "document");
-    const signed = await signPdf(made.bytes, key, { name: "Skyline Institute of Technology", reason: "Self-assurance pack built by Skyline" });
+    const signed = await signPdf(made.bytes, key, { name: rtoWords("Skyline Institute of Technology"), reason: rtoWords("Self-assurance pack built by Skyline") });
     const sha = await store(admin, packId, signed), score = packScore(checks);
     const { error: e2 } = await admin.rpc("compliance_pack_store", { p_actor: user.id, p_pack: packId, p_snapshot: snapshot, p_contents: made.contents, p_sha256: sha, p_bytes: signed.length,
       p_key: key.id, p_ok: score.ok, p_total: score.total });
@@ -127,4 +129,4 @@ Deno.serve(async (request) => {
     await admin.rpc("compliance_pack_fail", { p_actor: user.id, p_pack: packId, p_reason: reason });
     return reply({ id: packId, state: "failed", error: reason }, 200);
   }
-});
+}));

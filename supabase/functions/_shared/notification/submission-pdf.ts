@@ -5,6 +5,7 @@ import { PdfWriter, MAX_PDF_PAGES, type ImageData, type Para, type Row } from ".
 import { conditionMet, NON_ANSWER_TYPES, type PdfField, type PdfSection } from "./pdf-form.ts";
 import { applyForm, pinnedForm, type AddedField } from "../document-form.ts";
 import { PDF_FORM_SECTIONS } from "./pdf-form-layout.ts";
+import { rtoWordsIn } from "../per-rto.ts";
 import { intakeShownText } from "./intake-shown.ts";
 import { FALLBACK_TIME_ZONE, institutionTimeZone } from "../time-zone.ts";
 // Runtime-neutral (Deno Edge Function and browser) branded PDF of a submitted application. ONE builder serves the email attachment and the
@@ -192,7 +193,7 @@ export function buildSubmissionModel(input: SubmissionPdfInput): { sections: Pdf
   const consent = (plain(snap.submission) && plain(snap.submission.consent) ? snap.submission.consent : null) as Record<string, unknown> | null;
   // DYNAMIC-DOCUMENTS: the fields of the form version this application was started with (none = Skyline's own form, exactly as before).
   const form = pinnedForm(snap);
-  const definition = applyForm(input.sections ?? PDF_FORM_SECTIONS, form);
+  const definition = applyForm(input.sections ?? rtoWordsIn(PDF_FORM_SECTIONS), form);
   const known = new Set<string>();
   if (form) {
     form.removed.forEach((name) => known.add(name));

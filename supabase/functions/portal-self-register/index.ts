@@ -3,6 +3,7 @@
 // invitation the CMS would create; this function validates input, rate-limits by caller and email, and sends the Auth
 // password-setup mail. Nothing it returns identifies other people: existing records only ever surface as the same
 // error text the database raises for the caller's own email.
+import { forTenant, ownAddress } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -62,7 +63,7 @@ function safeRedirect(value: unknown): string | undefined {
     const local = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
     if ((url.protocol !== "https:" && !local) || url.username || url.password || url.search || url.hash) return undefined;
     if (!url.pathname.endsWith("/reset-password")) return undefined;
-    return url.toString();
+    return ownAddress(url.toString());
   } catch { return undefined; }
 }
 
@@ -71,7 +72,7 @@ const ABN_REGISTERED = "The ABN you entered already exists in our system. Please
 // The shared phone field sends E.164 (+ country code, 8 to 15 digits in all).
 const MOBILE = /^\+[1-9]\d{7,14}$/;
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const configuration = backendConfiguration(SUPABASE_URL, SERVICE_KEY, ANON_KEY);
@@ -226,4 +227,4 @@ Deno.serve(async (req) => {
     console.error("portal-self-register failed", error);
     return json({ error: "We could not complete your enrolment. Please try again shortly." }, 500);
   }
-});
+}));

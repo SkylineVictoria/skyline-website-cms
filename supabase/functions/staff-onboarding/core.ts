@@ -9,6 +9,7 @@ import { staffDocumentIsRead } from "./reader.ts";
 import { OFFER_CONSENT, OFFER_INITIALS_REQUIRED, type Signature } from "../_shared/offer-rules.ts";
 import { DOCUMENT_LIMITS, DOCUMENT_MAX_BYTES, DOCUMENT_MIME, bankDigits, bankProblems, documentFileProblem, sniffDocumentKind, type DocumentLimits } from "../_shared/validation/person.ts";
 import { EMPTY_STAFF_DETAILS, STAFF_FIELDS, normalizeStaffField, staffProblems, type StaffDetails, type StaffField, type StaffTextField } from "../_shared/validation/staff-onboarding.ts";
+import { perRto } from "../_shared/per-rto.ts";
 //
 // Onboarding wizard (2026-11-10): `save` and `bank_save` check what was typed with the SAME rules the page uses
 // (_shared/validation: person.ts and staff-onboarding.ts) and answer with the same message and the field it belongs to; the
@@ -41,9 +42,9 @@ export const PASSWORD_MAX = 72;
 export const MAX_DOCUMENT_BYTES = DOCUMENT_MAX_BYTES;
 export const MAX_REQUEST_BYTES = MAX_DOCUMENT_BYTES + 64 * 1024;
 /** The staff document size: Business Rule hrms.employee_document_max_bytes (index.ts sets it; 10 MB until then, the bucket's limit). */
-let documentRules: DocumentLimits = DOCUMENT_LIMITS;
+const documentRulesKept = perRto<DocumentLimits>(() => DOCUMENT_LIMITS);
 export function setDocumentMaxBytes(n: unknown) {
-  documentRules = typeof n === "number" && Number.isFinite(n) && n > 0 && n !== DOCUMENT_MAX_BYTES ? { ...DOCUMENT_LIMITS, maxBytes: Math.round(n) } : DOCUMENT_LIMITS;
+  documentRulesKept.value = typeof n === "number" && Number.isFinite(n) && n > 0 && n !== DOCUMENT_MAX_BYTES ? { ...DOCUMENT_LIMITS, maxBytes: Math.round(n) } : DOCUMENT_LIMITS;
 }
 /** Invalid-link answers allowed per caller IP in BAD_LINK_WINDOW seconds before that IP is refused for every action. */
 export const BAD_LINK_LIMIT = 20;
@@ -429,10 +430,10 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       if (state.readOnly !== false || state.mode !== "documents") return bad("This has already been sent and can no longer be changed.");
       const file = req.file;
       if (!file) return bad("Choose a file to upload.", "file");
-      const early = documentFileProblem(file, undefined, documentRules);
+      const early = documentFileProblem(file, undefined, documentRulesKept.value);
       if (early) return bad(early, "file");
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const problem = documentFileProblem(file, bytes.subarray(0, 8), documentRules);
+      const problem = documentFileProblem(file, bytes.subarray(0, 8), documentRulesKept.value);
       const kind = problem ? null : sniffDocument(file.name, bytes);
       if (problem || !kind) return bad(problem || "Only PDF, JPG, and PNG documents are supported.", "file");
       // rule-policy: technical staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): the detected type and its staff step; no configurable value.
@@ -452,10 +453,10 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       const file = req.file;
       if (!file) return bad("Choose a file to upload.", "file");
       // The shared document rule: size, then name and declared type, then content (the same three messages as the page).
-      const early = documentFileProblem(file, undefined, documentRules);
+      const early = documentFileProblem(file, undefined, documentRulesKept.value);
       if (early) return bad(early, "file");
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const problem = documentFileProblem(file, bytes.subarray(0, 8), documentRules);
+      const problem = documentFileProblem(file, bytes.subarray(0, 8), documentRulesKept.value);
       const kind = problem ? null : sniffDocument(file.name, bytes);
       if (problem || !kind) return bad(problem || "Only PDF, JPG, and PNG documents are supported.", "file");
       // The database decides first whether this link may upload this type now; nothing is stored when it may not.

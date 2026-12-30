@@ -1,3 +1,4 @@
+import { rtoWords } from "./per-rto.ts";
 // CERT-BADGE (owner 2026-12-22): SLIT's digital badges, Open Badges 3.0 (1EdTech) credentials signed as a JSON Web Token (RS256) and kept
 // inside a PNG picture. A cancelled badge is found through a signed Bitstring Status List (W3C). No imports: the browser uses this file too
 // (it draws the picture, puts the badge in it, and checks a badge someone was given).
@@ -52,7 +53,7 @@ export function badgeCredential(base: string, issuer: BadgeIssuer, f: BadgeFacts
       id: `${f.verifyUrl}#holder`, type: ["AchievementSubject"], licenseNumber: f.certificateNo,
       identifier: [{ type: "IdentityObject", hashed: false, identityHash: f.holder, identityType: "name" }],
       achievement: {
-        id: `tag:slit.edu.au,2026:achievement:${encodeURIComponent(f.courseCode)}:${f.kind}`, type: ["Achievement"], achievementType: whole ? "Certificate" : "Achievement",
+        id: `tag:${rtoWords("@slit.edu.au").slice(1)},2026:achievement:${encodeURIComponent(f.courseCode)}:${f.kind}`, type: ["Achievement"], achievementType: whole ? "Certificate" : "Achievement",
         name: title, humanCode: f.courseCode,
         description: whole ? `Completed the qualification ${title}.` : `Achieved ${f.unitCount} unit${f.unitCount === 1 ? "" : "s"} of competency from ${title}. This is a partial completion of the qualification.`,
         criteria: { narrative: whole ? `Every unit of ${title} was achieved (competent, recognition of prior learning or credit transfer).` : "Each unit listed on the Statement of Attainment was achieved." },

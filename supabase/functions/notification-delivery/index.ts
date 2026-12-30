@@ -1,3 +1,4 @@
+import { forTenant } from "../_shared/tenant.ts";
 import type { SignedParts } from "../_shared/notification/signed-page.ts";
 import type { ApplicationFormTemplate } from "../_shared/notification/application-form.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -10,11 +11,11 @@ import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone
 import { setDocumentExpiryRules } from "../_shared/validation/document-expiry.ts";
 import { loadEmailBranding } from "../_shared/email-html.ts";
 import { functionUrl } from "../_shared/function-region.ts";
+import { rtoEnv, rtoEnvAll } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const providerConfig: Record<string, string> = {};
-for (const name of ["EF_NOTIFICATION_EMAIL_ENABLED", "EF_POSTMARK_SERVER_TOKEN", "EF_NOTIFICATION_SMS_ENABLED", "EF_CLICKSEND_USERNAME", "EF_CLICKSEND_API_KEY", "EF_CLICKSEND_SENDER_ID"]) providerConfig[name] = Deno.env.get(name) ?? "";
+const providerConfig = rtoEnvAll("");
 
 const headers = { "Content-Type": "application/json" };
 const reply = (body: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...headers, ...extra } });
@@ -144,7 +145,7 @@ async function worker(authorization: string) {
   }
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   const configuration = backendConfiguration(url, serviceKey);
   if (configuration) return reply(configuration, 503);
   if (request.method !== "POST") return reply({ ok: false, error: "Method not allowed." }, 405);
@@ -154,7 +155,7 @@ Deno.serve(async (request) => {
   const status = await authorizeWorker(request.headers.get("authorization"), url);
   if (status !== 200) return reply({ ok: false, error: status === 401 ? "Unauthorized." : "Forbidden." }, status);
   return await worker(request.headers.get("authorization") ?? "");
-});
+}));
 
 /** Starts the worker again in a new request (same service-role authorization) without waiting for it. */
 function continueInFreshRun(authorization: string) {

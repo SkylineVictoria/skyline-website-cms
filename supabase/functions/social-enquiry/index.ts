@@ -1,15 +1,17 @@
 // SOCIAL part 5 (owner 2026-12-23): the public enquiry form of the Social module (the person has no account; the gateway checks
 // the public key the browser sends). At most 20 tries from one address in ten minutes, then the human check, then social_enquiry_save with the service role;
 // the logic lives in core.ts. Refuses while Social is off. Responses are never cached and send no referrer.
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { selectCaptchaVerifier } from "../_shared/captcha.ts";
 import { MAX_REQUEST_BYTES, handleEnquiry } from "./core.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const captcha = selectCaptchaVerifier({ EF_CAPTCHA_SECRET_KEY: Deno.env.get("EF_CAPTCHA_SECRET_KEY") ?? "", SUPABASE_URL });
+const captcha = selectCaptchaVerifier({ EF_CAPTCHA_SECRET_KEY: rtoEnv("EF_CAPTCHA_SECRET_KEY") ?? "", SUPABASE_URL });
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -25,7 +27,7 @@ const hash = async (v: string) => Array.from(new Uint8Array(await crypto.subtle.
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -48,4 +50,4 @@ Deno.serve(async (req) => {
     rpc: async (name, args) => { const { data, error } = await admin.rpc(name, args); return { data, error }; },
   });
   return json(result.body, result.status);
-});
+}));

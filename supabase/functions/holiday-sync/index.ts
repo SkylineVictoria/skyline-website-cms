@@ -8,11 +8,13 @@
 // Nothing personal leaves Skyline: the two sources receive only the year and the state. A failed fetch is recorded on the run.
 // LAB ONLY: EF_HOLIDAY_SYNC_DATA_GOV_URL / EF_HOLIDAY_SYNC_NAGER_URL point the fetches at mocks, and only when SUPABASE_URL is local.
 // =====================================================================
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { serviceRoleStatus } from "../_shared/service-role.ts";
 import { isLocalSupabaseUrl } from "../_shared/captcha.ts";
 import { DATA_GOV_API, NAGER_API, runSync, type SyncResult } from "./core.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -22,7 +24,7 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const local = isLocalSupabaseUrl(SUPABASE_URL);
-const override = (name: string, fallback: string) => { const v = (Deno.env.get(name) ?? "").trim().replace(/\/+$/, ""); return local && v ? v : fallback; };
+const override = (name: string, fallback: string) => { const v = (rtoEnv(name) ?? "").trim().replace(/\/+$/, ""); return local && v ? v : fallback; };
 const APIS = { dataGov: override("EF_HOLIDAY_SYNC_DATA_GOV_URL", DATA_GOV_API), nager: override("EF_HOLIDAY_SYNC_NAGER_URL", NAGER_API) };
 const FETCH_TIMEOUT_MS = 15000;
 
@@ -37,7 +39,7 @@ async function fetchJson(url: string): Promise<unknown> {
   try { return await res.json(); } catch { throw new Error(`${new URL(url).host} did not answer with JSON`); }
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (!SUPABASE_URL || !ANON_KEY) return json({ error: "The function is not configured." }, 503);
@@ -59,7 +61,8 @@ Deno.serve(async (req: Request) => {
   } catch (e) {
     result = { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 2000), years: {}, detail: { dataGov: APIS.dataGov, nager: APIS.nager, skipped: [] } };
   }
-  const finish = await caller.rpc("hr_holiday_sync_finish", { p_run: run.id, p_result: result });
+  // Only server work may write the official days (every RTO reads them), so this is not the caller's own call.
+  const finish = await createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", { auth: { persistSession: false, autoRefreshToken: false } }).rpc("hr_holiday_sync_finish", { p_run: run.id, p_result: result });
   if (finish.error) return json({ error: finish.error.message || "The sync could not be recorded.", runId: run.id }, 500);
   return json({ run: finish.data, trigger: isWorker ? "cron" : "manual" });
-});
+}));

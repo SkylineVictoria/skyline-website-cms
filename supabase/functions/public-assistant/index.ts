@@ -1,19 +1,20 @@
+import { currentRto, currentTenant, forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
-import { publicTenantSelector } from "../_shared/public-tenant.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "",
   serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  openAiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
-const configuredOpenAiBaseUrl = (Deno.env.get("OPENAI_BASE_URL") ?? "").replace(
+  openAiKey = () => rtoEnv("OPENAI_API_KEY") ?? "";
+const configuredOpenAiBaseUrl = (rtoEnv("OPENAI_BASE_URL") ?? "").replace(
   /\/$/,
   "",
 );
 // A provider override is intentionally available only to the disposable local
 // test key and a local Docker/loopback endpoint. Real keys always use OpenAI.
-const openAiBaseUrl = openAiKey === "local-test-openai-key" &&
+const openAiBaseUrl = () => openAiKey() === "local-test-openai-key" &&
     /^http:\/\/(127\.0\.0\.1|localhost|host\.docker\.internal)(:\d+)?\/v1$/
       .test(configuredOpenAiBaseUrl)
   ? configuredOpenAiBaseUrl
@@ -24,8 +25,8 @@ const openAiBaseUrl = openAiKey === "local-test-openai-key" &&
  * override above remains deliberately limited to loopback.
  */
 function openAiEndpoint(resource: "embeddings" | "responses"): string {
-  const endpoint = new URL(resource, `${openAiBaseUrl}/`);
-  const isLocalTest = openAiKey === "local-test-openai-key";
+  const endpoint = new URL(resource, `${openAiBaseUrl()}/`);
+  const isLocalTest = openAiKey() === "local-test-openai-key";
   if (
     endpoint.pathname !== `/v1/${resource}` ||
     (!isLocalTest && endpoint.origin !== "https://api.openai.com")
@@ -159,7 +160,7 @@ async function embed(question: string) {
     method: "POST",
     signal: AbortSignal.timeout(15000),
     headers: {
-      Authorization: `Bearer ${openAiKey}`,
+      Authorization: `Bearer ${openAiKey()}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -175,7 +176,7 @@ async function embed(question: string) {
     tokens: Number(p?.usage?.total_tokens ?? 0),
   };
 }
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   const configuration = backendConfiguration(url, serviceKey);
   if (configuration) return reply(configuration, 503);
@@ -189,30 +190,12 @@ Deno.serve(async (request) => {
   if (!question) return reply({ error: "Please enter a question." }, 400);
   // P09-01: every read and write below is bound to one verified public tenant
   // (null = the existing institution). An unknown host never falls back.
-  const selector = publicTenantSelector(
-    request.headers.get("x-tenant-domain"),
-    request.headers.get("Origin"),
-  );
-  if (!selector.ok) {
-    return reply({
-      error: selector.status === 403
-        ? "This request does not match the website it came from."
-        : "Invalid request origin.",
-      code: selector.code,
-    }, selector.status);
-  }
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false },
   });
   const unavailable = () =>
     reply({ error: "The assistant is not available for this website.", code: "tenant_unavailable" }, 404);
-  let tenant: string | null = null;
-  if (selector.hostname) {
-    const { data: resolved, error: resolveError } = await admin.rpc("tenant_resolve", { p_hostname: selector.hostname });
-    if (resolveError) return reply({ error: "The assistant is unavailable right now." }, 503);
-    if (typeof resolved !== "string" || !resolved) return unavailable();
-    tenant = resolved;
-  }
+  const tenant = currentTenant();
   const clientKey = await hash(
     request.headers.get("cf-connecting-ip") ??
       request.headers.get("x-forwarded-for") ?? "anonymous",
@@ -236,7 +219,7 @@ Deno.serve(async (request) => {
   if (contextError) return reply({ error: "The assistant is unavailable right now." }, 503);
   if (!context || typeof context !== "object") return unavailable();
   const version = String(context.version ?? "");
-  const institution = String(context.institution || "SLIT");
+  const institution = currentRto()?.short ?? String(context.institution || "");
   const faqs = Array.isArray(context.faqs) ? context.faqs : [];
   const courses = Array.isArray(context.courses) ? context.courses : [];
   const cacheKey = await hash(`${tenant ?? "legacy"}\n${normalise(question)}`);
@@ -260,7 +243,7 @@ Deno.serve(async (request) => {
       mode: "faq",
     }
     : courseAnswer(courses as Course[], question, institution);
-  if (!answer && openAiKey) {
+  if (!answer && openAiKey()) {
     try {
       const e = await embed(question);
       const { data: chunks } = await admin.rpc(
@@ -281,10 +264,8 @@ Deno.serve(async (request) => {
             ) => [c.canonical_url, { title: c.title, url: c.canonical_url }]),
           ).values(),
         ] as Source[];
-        // The generation slots and daily token budget are the legacy
-        // institution's; a tenant gets retrieval answers until P09-04 adds a
-        // tenant-scoped generation budget. No tenant spends another's budget.
-        if (allowGeneration && tenant === null) {
+        // The generation slots, the daily token budget and the AI key are the RTO's own.
+        if (allowGeneration) {
           const { data: slot } = await admin.rpc(
             "public_assistant_take_generation_slot",
             // Business Rule website.assistant_daily_answers (200 when unreadable).
@@ -299,7 +280,7 @@ Deno.serve(async (request) => {
                 method: "POST",
                 signal: AbortSignal.timeout(25000),
                 headers: {
-                  Authorization: `Bearer ${openAiKey}`,
+                  Authorization: `Bearer ${openAiKey()}`,
                   "Content-Type": "application/json",
                 },
                 body: JSON.stringify({
@@ -358,4 +339,4 @@ Deno.serve(async (request) => {
     tenant_id: tenant,
   });
   return reply(payload);
-});
+}));

@@ -1,0 +1,61 @@
+/**
+ * MULTI-TENANT: what shared code may ask about the RTO in hand, without knowing how it was found. No imports, so the website and the offline
+ * tests can use the files that import this. tenant.ts (Edge Functions) and src/lib/brand.ts (website) supply the answers.
+ */
+export interface RtoHook {
+  /** A key that differs for every RTO. */
+  key(): string;
+  env(name: string): string | undefined;
+  /** SLIT's name, short name and addresses in a built-in text, said for the RTO in hand. */
+  words(text: string): string;
+  site(): string | null;
+  /** "" for the first RTO, "/rto/<id>" for the others: public addresses that name the RTO. */
+  path(): string;
+}
+type Holder = { __skylineRto?: RtoHook };
+export const setRtoHook = (hook: RtoHook) => { (globalThis as Holder).__skylineRto = hook; };
+const hook = () => (globalThis as Holder).__skylineRto;
+
+/** A kept value (settings read once, a cache) that is separate for every RTO. */
+export function perRto<T>(make: () => T): { value: T } {
+  const kept = new Map<string, T>();
+  const key = () => hook()?.key() ?? "one";
+  return {
+    get value() { const k = key(); if (!kept.has(k)) kept.set(k, make()); return kept.get(k) as T; },
+    set value(next: T) { kept.set(key(), next); },
+  };
+}
+/** The institution named in a built-in text: SLIT's own words for SLIT, the RTO's name for another RTO. */
+export const rtoWords = (text: string): string => hook()?.words(text) ?? text;
+/** rtoWords for a whole built-in form or list. */
+export function rtoWordsIn<T>(value: T): T {
+  if (typeof value === "string") return rtoWords(value) as T;
+  if (Array.isArray(value)) return value.map(rtoWordsIn) as T;
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rtoWordsIn(v)])) as T;
+  return value;
+}
+/** A server setting. Settings that belong to one organisation (its email, Microsoft, USI and reading accounts) are only ever its own. */
+export function rtoEnv(name: string): string | undefined {
+  const h = hook();
+  if (h) return h.env(name);
+  const d = (globalThis as { Deno?: { env: { get(n: string): string | undefined } } }).Deno;
+  try { return d?.env.get(name); } catch { return undefined; }
+}
+/** All server settings as one object, read when asked (see rtoEnv). missing is the answer for a setting that is not there. */
+export const rtoEnvAll = (missing?: string): Record<string, string> => new Proxy({} as Record<string, string>, { get: (_, name) => typeof name === "string" ? rtoEnv(name) ?? missing : undefined, has: (_, name) => typeof name === "string" && rtoEnv(name) !== undefined });
+/** The RTO's own website address (no slash at the end), or null when it is not known. */
+export const rtoSite = (): string | null => hook()?.site() ?? null;
+export const rtoPath = (): string => hook()?.path() ?? "";
+/** The same words for another institution. Used by the server, the website and the desktop pages. */
+export function sayFor(text: string, to: { name: string; short: string; prefix?: string; emailDomain?: string | null; website?: string | null; site?: string | null }): string {
+  if (!/SLIT|Skyline Institute|slit\.edu\.au|skyline-website-cms\.vercel\.app/i.test(text)) return text;
+  const web = (to.website || to.site || "").replace(/\/+$/, "");
+  return text
+    .replace(/https:\/\/skyline-website-cms\.vercel\.app/g, to.site || web || "https://address-not-set.invalid")
+    .replace(/(?:https?:\/\/)(?:www\.)?slit\.edu\.au/g, web || "https://address-not-set.invalid")
+    .replace(/@slit\.edu\.au/g, `@${to.emailDomain || "address-not-set.invalid"}`)
+    .replace(/(?:www\.)?slit\.edu\.au/g, web.replace(/^https?:\/\//, "") || to.emailDomain || "address-not-set.invalid")
+    .replace(/Skyline Institute(?: [Oo]f Technology)?(?: Pty Ltd)?(?: \(SLIT\))?/g, to.name)
+    .replace(/\bSLIT(?=-)/g, to.prefix || to.short)
+    .replace(/\bSLIT\b/g, to.short);
+}

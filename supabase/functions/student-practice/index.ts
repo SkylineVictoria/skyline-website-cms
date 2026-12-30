@@ -1,17 +1,19 @@
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { generatePractice, sourceInput, type PracticeRequest } from "./generate.ts";
 import { tutorAnswer, tutorInput, tutorStarters } from "./tutor.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const key = Deno.env.get("OPENAI_API_KEY") ?? "";
-const model = Deno.env.get("EF_STUDENT_PRACTICE_MODEL") || Deno.env.get("OPENAI_DOCUMENT_MODEL") || "";
+const key = () => rtoEnv("OPENAI_API_KEY") ?? "";
+const model = () => rtoEnv("EF_STUDENT_PRACTICE_MODEL") || rtoEnv("OPENAI_DOCUMENT_MODEL") || "";
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-tenant-domain",
   "Access-Control-Allow-Methods": "POST, OPTIONS", "Cache-Control": "no-store" };
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
 
-Deno.serve(async request => {
+Deno.serve(forTenant(async request => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return json({ message: "Method not allowed." }, 405);
   const token = request.headers.get("Authorization");
@@ -29,13 +31,13 @@ Deno.serve(async request => {
     if (started.error) return started.error.code === "42501" || started.error.code === "22023"
       ? json({ message: started.error.message }, started.error.code === "42501" ? 403 : 400)
       : json({ message: "Learning with AI is temporarily unavailable." }, 503);
-    if (!key || !model) return json({ message: "Learning with AI has not been configured." }, 503);
+    if (!key() || !model()) return json({ message: "Learning with AI has not been configured." }, 503);
     try {
       const questions = await tutorStarters(started.data.unitTitle, started.data.sources, async (bucket, path) => {
         const fetched = await caller.storage.from(bucket).download(path);
         if (fetched.error || !fetched.data) throw new Error("This learning material is no longer available.");
         return fetched.data;
-      }, key, model);
+      }, key(), model());
       return json({ questions });
     } catch (e) {
       return json({ message: e instanceof Error ? e.message : "The AI could not suggest questions. Please try again." }, 503);
@@ -49,13 +51,13 @@ Deno.serve(async request => {
     if (started.error) return started.error.code === "42501" || started.error.code === "22023"
       ? json({ message: started.error.message }, started.error.code === "42501" ? 403 : 400)
       : json({ message: "Learning with AI is temporarily unavailable." }, 503);
-    if (!key || !model) return json({ message: "Learning with AI has not been configured." }, 503);
+    if (!key() || !model()) return json({ message: "Learning with AI has not been configured." }, 503);
     try {
       const result = await tutorAnswer(started.data.unitTitle, started.data.sources, ask.question, ask.history, async (bucket, path) => {
         const fetched = await caller.storage.from(bucket).download(path);
         if (fetched.error || !fetched.data) throw new Error("This learning material is no longer available.");
         return fetched.data;
-      }, key, model);
+      }, key(), model());
       return json(result);
     } catch (e) {
       return json({ message: e instanceof Error ? e.message : "The AI could not answer. Please try again." }, 503);
@@ -71,7 +73,7 @@ Deno.serve(async request => {
     ? json({ message: next.error.message }, next.error.code === "42501" ? 403 : 400)
     : json({ message: "Practice is temporarily unavailable." }, 503);
   if (next.data?.state !== "generate") return json(next.data);
-  if (!key || !model) return json({ message: "AI question generation has not been configured." }, 503);
+  if (!key() || !model()) return json({ message: "AI question generation has not been configured." }, 503);
 
   const prepared = await caller.rpc("student_practice", { p_action: "prepare", p_data: data });
   if (prepared.error) return json({ message: "Question generation could not start." }, 503);
@@ -85,7 +87,7 @@ Deno.serve(async request => {
       if (fetched.error || !fetched.data) throw new Error("This learning material is no longer available.");
       return fetched.data;
     });
-    const questions = await generatePractice(job, input.difficulty, material, key, model);
+    const questions = await generatePractice(job, input.difficulty, material, key(), model());
     const saved = await finish(questions);
     if (saved.error) throw new Error("The new questions could not be saved.");
     if (!saved.data) return json({ state: "no_questions" });
@@ -95,4 +97,4 @@ Deno.serve(async request => {
     await finish([]);
     return json({ message: "Questions could not be generated from the learning material. Please try again." }, 503);
   }
-});
+}));

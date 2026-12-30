@@ -1,6 +1,7 @@
 // attendance-files (STAFF-ATTENDANCE / SKYLINE-DESKTOP, owner 2026-12-24): the private files of attendance. "open": short links to screenshots, after the
 // database has checked the caller and logged the view; "download": the current installer; "upload_start" / "upload_finish": an Admin adds a version;
 // "purge" (service role only, from the system tick): deletes screenshots past the days set in Settings › Attendance. verify_jwt stays on.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { isServiceCaller } from '../_shared/service-role.ts';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -8,7 +9,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 const LINK_SECONDS = 60;
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   const url = Deno.env.get('SUPABASE_URL') ?? '', service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', auth = req.headers.get('Authorization') ?? '', site = req.headers.get('x-tenant-domain');
@@ -57,4 +58,4 @@ Deno.serve(async (req: Request) => {
     }
     return json({ error: 'Unknown action.' }, 400);
   } catch (e) { console.error('attendance-files', b.action, (e as { message?: string })?.message); return json({ error: 'That did not work. Please try again.' }, 500); }
-});
+}));

@@ -14,6 +14,7 @@
  * (o365_licence_record). No user is ever deleted here.
  */
 import { appToken, fail, graphError, graphFor, LICENCE_NAMES, planFor, type Graph, type PersonKind, type Ports, type Reply } from "./office365-provision.ts";
+import { perRto } from "./per-rto.ts";
 
 interface GUser {
   id: string; displayName: string | null; userPrincipalName: string; mail: string | null; accountEnabled?: boolean; userType?: string | null; createdDateTime?: string | null;
@@ -31,10 +32,10 @@ const low = (s: string | null | undefined) => String(s ?? "").trim().toLowerCase
 
 // The tenant's users, kept for a minute per instance (a page, a search and a filter reuse it). The cache is per instance, so an action
 // on one instance cannot clear another's: after an action the screen asks with `fresh` (2026-11-21: a removed licence stayed on the row).
-let cache: { at: number; users: GUser[] } | null = null;
-export const resetDirectoryCache = () => { cache = null; };
+const cacheKept = perRto<{ at: number; users: GUser[] } | null>(() => null);
+export const resetDirectoryCache = () => { cacheKept.value = null; };
 async function allUsers(graph: Graph, fresh = false): Promise<GUser[]> {
-  if (!fresh && cache && Date.now() - cache.at < 60_000) return cache.users;
+  if (!fresh && cacheKept.value && Date.now() - cacheKept.value.at < 60_000) return cacheKept.value.users;
   const users: GUser[] = [];
   let path: string | null = `/users?$select=${SELECT}&$top=999`;
   for (let page = 0; path && page < 50; page++) {
@@ -44,7 +45,7 @@ async function allUsers(graph: Graph, fresh = false): Promise<GUser[]> {
     users.push(...(body.value ?? []));
     path = body["@odata.nextLink"] ? body["@odata.nextLink"].replace(/^https:\/\/graph\.microsoft\.com\/v1\.0/, "") : null;
   }
-  cache = { at: Date.now(), users };
+  cacheKept.value = { at: Date.now(), users };
   return users;
 }
 async function skus(graph: Graph): Promise<Array<{ skuId: string; part: string; total: number; available: number }>> {

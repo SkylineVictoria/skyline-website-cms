@@ -1,3 +1,4 @@
+import { rtoWords } from "./per-rto.ts";
 /*
  * Microsoft 365 status (owner 2026-11-20): the ONE check behind Integrations > Connections > Microsoft 365 and Administration > Email
  * Management. App-only (client credentials) with Skyline's Entra app, the same app registration the Connections sign-in uses
@@ -21,6 +22,8 @@ export const REQUIRED_ROLES = ["User.ReadWrite.All", "Organization.Read.All", "L
 export const WELCOME_ROLE = "Mail.Send";
 /** SLIT's own email domain, always checked. */
 export const SLIT_DOMAIN = "slit.edu.au";
+/** The first RTO's domain; another RTO's own. */
+const ownDomain = () => rtoWords(`@${SLIT_DOMAIN}`).slice(1);
 
 export type CheckState = "ok" | "missing" | "failed" | "not_checked";
 export interface Microsoft365Status {
@@ -112,7 +115,7 @@ export async function microsoft365Status(env: Env, request: typeof fetch = fetch
       if (org) { status.tenant = { id: org.id, name: org.displayName }; orgDomains = (org.verifiedDomains ?? []).map((d) => ({ name: String(d.name).toLowerCase(), isVerified: true })); }
     } else await r.body?.cancel();
   } catch { /* the domain check below reports it */ }
-  const wanted = [...new Set([SLIT_DOMAIN, studentDomain].filter(Boolean))];
+  const wanted = [...new Set([ownDomain(), studentDomain].filter(Boolean))];
   try {
     const r = await graph("/domains?$select=id,isVerified");
     let list: Array<{ name: string; isVerified: boolean }> = orgDomains;

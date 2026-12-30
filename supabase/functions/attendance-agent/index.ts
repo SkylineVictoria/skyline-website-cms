@@ -2,16 +2,24 @@
 // x-device-token; the database finds the employee from its SHA-256 (hr_att_agent), so the app can never name a person. JSON actions: sync, punch,
 // activity, update. A screenshot is a POST of the JPEG itself with its details in the address. Files go to the private bucket in Sydney.
 // The person is never shown a database message they cannot act on, and tokens are never logged.
+import { currentTenant, forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 const MAX_SHOT = 3 * 1024 * 1024;
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 const ACTIONS = new Set(['sync', 'punch', 'activity', 'update']);
 
-Deno.serve(async (req: Request) => {
+/** The computer's secret says whose computer it is, and so which RTO. The app never names either. */
+const ofDevice = async (req: Request): Promise<[string, string] | null> => {
+  const token = req.headers.get('x-device-token') ?? '';
+  return /^[A-Za-z0-9_-]{43,100}$/.test(token) ? ['device', hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))] : null;
+};
+
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   const token = req.headers.get('x-device-token') ?? '';
   if (!/^[A-Za-z0-9_-]{43,100}$/.test(token)) return json({ error: 'not_linked' }, 401);
+  if (!currentTenant()) return json({ error: 'not_linked' }, 401);
   const admin = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } });
   const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
   const ask = async (action: string, p: Record<string, unknown>) => {
@@ -50,4 +58,4 @@ Deno.serve(async (req: Request) => {
     const err = e as Error & { mine?: boolean };
     return err.mine ? json({ error: 'refused', message: err.message }, 400) : json({ error: 'That did not work. It will be tried again.' }, 503);
   }
-});
+}, { find: ofDevice, allowNone: () => true }));

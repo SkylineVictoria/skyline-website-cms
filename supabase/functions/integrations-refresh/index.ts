@@ -3,12 +3,14 @@
 // verifies the token; serviceRoleStatus then requires role service_role for this project. For each enabled OAuth
 // connection with a stored token, accessToken() renews it when the access token has expired, rotating the refresh token
 // so idle connections do not lapse. A revoked/expired grant marks the connection 'error' (Reconnect needed).
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { oauthProviders } from '../_shared/integrations/oauth.ts';
 import { accessToken } from '../_shared/integrations/credentials.ts';
 import { serviceRoleStatus } from '../_shared/service-role.ts';
+import { rtoEnv } from "../_shared/per-rto.ts";
 const json=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
-Deno.serve(async(req:Request)=>{
+Deno.serve(forTenant(async(req:Request)=>{
  if(req.method!=='POST')return json({error:'Method not allowed.'},405);
  const url=Deno.env.get('SUPABASE_URL')??'',service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'';
  const status=serviceRoleStatus(req.headers.get('Authorization'),url);
@@ -21,7 +23,7 @@ Deno.serve(async(req:Request)=>{
  for(const c of data??[]){
   const correlation=crypto.randomUUID();
   try{
-   const r=await accessToken(c,(n,a)=>admin.rpc(n,a),n=>Deno.env.get(n));
+   const r=await accessToken(c,(n,a)=>admin.rpc(n,a),n=>rtoEnv(n));
    if(r.token&&r.version!==c.updated_at){renewed++;await admin.from('integration_logs').insert({connection_id:c.id,connector_id:c.connector_id,severity:'info',code:'token_renewed',correlation_id:correlation});}
    else unchanged++;
   }catch(e){
@@ -32,4 +34,4 @@ Deno.serve(async(req:Request)=>{
   }
  }
  return json({ok:true,checked:(data??[]).length,renewed,unchanged,failed});
-});
+}));

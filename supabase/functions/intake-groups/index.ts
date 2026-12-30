@@ -11,15 +11,17 @@
 // Diagnose (body { action: 'diagnose' }, Admin / RTO Manager or service role): read-only. A fresh client-credentials token, the
 // tenant and client IDs in use (identifiers, not secrets), the token's tid / appid / roles, GET /organization, GET /groups?$top=1
 // and the welcome sender's licences, each with Microsoft's exact status and error. Nothing in Microsoft 365 is created or changed.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { isServiceCaller } from '../_shared/service-role.ts';
 import { loadRules, ruleText, type RuleValues } from '../_shared/business-rules.ts';
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GRAPH = 'https://graph.microsoft.com/v1.0';
-const env = (n: string) => (Deno.env.get(n) ?? '').trim();
+const env = (n: string) => (rtoEnv(n) ?? '').trim();
 const domainRe = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 type Member = { kind: 'student' | 'staff'; id: string; active: boolean; status: string; msUserId: string | null; upn: string | null; studentMsUserId: string | null; email: string | null };
@@ -149,7 +151,7 @@ async function diagnose() {
   return out;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const url = env('SUPABASE_URL'), serviceKey = env('SUPABASE_SERVICE_ROLE_KEY');
@@ -196,4 +198,4 @@ Deno.serve(async (req) => {
     }
   }
   return json({ synced, failed, remaining: Math.max(0, groups.length - 20) });
-});
+}));

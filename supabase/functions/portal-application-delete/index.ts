@@ -1,3 +1,4 @@
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { deleteDrafts, DeleteStepError, MAX_BULK_DELETE, type DeletePort } from "../_shared/draft-delete.ts";
@@ -12,7 +13,7 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 
 // Rules (draft only, caller can edit, no student submission) are enforced by the database functions under the caller's own token.
 // This function only adds what the browser cannot do: removing private storage objects with the service role, in the right order.
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   const configuration = backendConfiguration(url, serviceKey, anonKey);
   if (configuration) return reply(configuration, 503);
@@ -99,7 +100,7 @@ Deno.serve(async (request) => {
   if (!Array.isArray(outcomes)) return reply({ ok: false, error: outcomes.error }, 400);
   for (const outcome of outcomes) if (!outcome.ok) console.error(JSON.stringify({ event: "draft_delete_failed" }));
   return reply({ ok: true, results: outcomes });
-});
+}));
 
 // deno-lint-ignore no-explicit-any -- the untyped service client, as passed around elsewhere
 type Admin = any;

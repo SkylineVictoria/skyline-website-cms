@@ -6,7 +6,7 @@ import { PdfWriter, type Row } from "./notification/pdf-layout.ts";
 import { formatDateTime } from "./notification/submission-pdf.ts";
 import { institutionTimeZone } from "./time-zone.ts";
 import { paletteOf, readSignLayout } from "./offer-letter-pdf.ts";
-import { DEFAULT_INSTITUTION, type Letterhead } from "./letterhead.ts";
+import { defaultInstitution, type Letterhead } from "./letterhead.ts";
 import { MAX_OFFER_BYTES, OFFER_ENCRYPTED, OFFER_INITIALS_REQUIRED, OFFER_UNREADABLE, type Signature } from "./offer-rules.ts";
 
 // The limits, messages and the signature record live in offer-rules.ts (no PDF engine), so the functions import them at boot and load
@@ -53,7 +53,7 @@ const metaSafe = (text: string) => text.normalize("NFKD").replace(/[̀-ͯ]/g, ""
  * the page is numbered after them ("Page 3 of 3").
  */
 export async function stampSignedOffer(original: Uint8Array, sig: Signature, letterhead?: Letterhead | null): Promise<Uint8Array> {
-  const institution = letterhead?.institution?.trim() || DEFAULT_INSTITUTION;
+  const institution = letterhead?.institution?.trim() || defaultInstitution();
   const writer = await PdfWriter.open(original, paletteOf(letterhead?.primary));
   let logo = letterhead?.logo ?? null;
   if (logo) { try { await writer.prepareImage(logo); } catch { logo = null; } }

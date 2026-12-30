@@ -1,3 +1,4 @@
+import { forTenant } from "../_shared/tenant.ts";
 import { clean, CODE_PATTERN, mapCricos, RESOURCES, SITE_PROVIDER_CODE, toBoolean, toInteger, toMoney, toText, type RawCricos, type Row } from "./cricos.ts";
 import { SiteError, siteFind } from "./site.ts";
 
@@ -41,7 +42,7 @@ function entry(raw: RawCricos, source: string) {
 const PROVIDER = /^[0-9]{5}[A-Z]$/;
 const SITE_NAME = "cricos.education.gov.au";
 
-Deno.serve(async req => {
+Deno.serve(forTenant(async req => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const input = await req.json().catch(() => null) as { cricos_code?: unknown; provider_code?: unknown; vet_code?: unknown; course_name?: unknown } | null;
@@ -111,4 +112,4 @@ Deno.serve(async req => {
     console.error("cricos-lookup unexpected error", error instanceof Error ? error.name : "unknown");
     return json({ error: "The CRICOS register could not be read." }, 502);
   }
-});
+}));

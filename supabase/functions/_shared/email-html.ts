@@ -13,6 +13,7 @@
 // plain-text sign-off ("Skyline Institute of Technology / This is an automated message.") as the signature and footer.
 
 import { formatPhone } from "./validation/phone.ts";
+import { perRto, rtoWords } from "./per-rto.ts";
 
 export const escapeEmailHtml = (text: string) => String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const esc = escapeEmailHtml;
@@ -53,8 +54,8 @@ export const DEFAULT_EMAIL_BRANDING: EmailBranding = {
   primary: "#ea6619", address: null, phone: null, email: null, website: null, abn: null, rto: null, cricos: null,
 };
 
-let current: EmailBranding = { ...DEFAULT_EMAIL_BRANDING };
-let loadedAt = 0;
+const currentKept = perRto<EmailBranding>(() => ({ ...DEFAULT_EMAIL_BRANDING, name: rtoWords(DEFAULT_EMAIL_BRANDING.name) }));
+const loadedAtKept = perRto<number>(() => 0);
 const CACHE_MS = 5 * 60_000;
 
 // eslint-disable-next-line no-control-regex -- control characters never belong in a printed value
@@ -62,19 +63,19 @@ const clean = (value: unknown, max = 200) => typeof value === "string" ? value.r
 const HEX = /^#[0-9a-f]{6}$/i;
 
 /** The branding emails use now. */
-export function emailBranding(): EmailBranding { return current; }
+export function emailBranding(): EmailBranding { return currentKept.value; }
 /** Sets (part of) the branding: empty values keep what is there. */
 export function setEmailBranding(partial: Partial<EmailBranding>) {
-  const next = { ...current };
+  const next = { ...currentKept.value };
   for (const [key, value] of Object.entries(partial) as Array<[keyof EmailBranding, unknown]>) {
     if (value === undefined || value === null || value === "") continue;
     (next as Record<string, unknown>)[key] = value;
   }
   if (!HEX.test(next.primary)) next.primary = DEFAULT_EMAIL_BRANDING.primary;
-  current = next;
+  currentKept.value = next;
 }
 /** Back to the built-in defaults (tests). */
-export function resetEmailBranding() { current = { ...DEFAULT_EMAIL_BRANDING }; loadedAt = 0; }
+export function resetEmailBranding() { currentKept.value = { ...DEFAULT_EMAIL_BRANDING, name: rtoWords(DEFAULT_EMAIL_BRANDING.name) }; loadedAtKept.value = 0; }
 
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the Supabase client, structurally
@@ -89,17 +90,17 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
 }
 
 /**
- * Reads the branding for this project (cms_settings without a tenant, the first row) and the institution name rule, once per five
+ * Reads the branding for this project (the RTO's cms_settings) and the institution name rule, once per five
  * minutes per isolate. Never throws: on any problem the current (default) branding stays.
  */
 export async function loadEmailBranding(client: BrandingClient, options: { force?: boolean; fetch?: typeof fetch } = {}): Promise<EmailBranding> {
-  if (!options.force && loadedAt && Date.now() - loadedAt < CACHE_MS) return current;
-  loadedAt = Date.now();
+  if (!options.force && loadedAtKept.value && Date.now() - loadedAtKept.value < CACHE_MS) return currentKept.value;
+  loadedAtKept.value = Date.now();
   try {
     const { data } = await client.from("cms_settings").select("name, legal_name, logo, primary_color, address, phone, email, website, abn, rto, cricos, tenant_id")
       .order("id", { ascending: true }).limit(5);
     const rows = Array.isArray(data) ? data as Array<Record<string, unknown>> : [];
-    const row = rows.find((r) => r.tenant_id === null) ?? rows[0];
+    const row = rows[0];
     let rule: string | null = null;
     if (client.rpc) {
       try {
@@ -111,17 +112,17 @@ export async function loadEmailBranding(client: BrandingClient, options: { force
       const logo = clean(row.logo, 1000);
       const logoUrl = logo && /^https:\/\//i.test(logo) ? safeEmailUrl(logo) : null;
       let size: { width: number; height: number } | null = null;
-      if (logoUrl && logoUrl !== current.logoUrl) {
+      if (logoUrl && logoUrl !== currentKept.value.logoUrl) {
         try {
           const response = await (options.fetch ?? fetch)(logoUrl, { headers: { Range: "bytes=0-63" }, signal: AbortSignal.timeout(3000) });
           size = response.ok ? pngSize(new Uint8Array(await response.arrayBuffer()).slice(0, 64)) : null;
         } catch { size = null; }
-      } else if (logoUrl && current.logoWidth && current.logoHeight) size = { width: current.logoWidth, height: current.logoHeight };
+      } else if (logoUrl && currentKept.value.logoWidth && currentKept.value.logoHeight) size = { width: currentKept.value.logoWidth, height: currentKept.value.logoHeight };
       // Business Rule comms.email_institution_name (its own fallback is the built-in name), as the plain-text sign-off uses.
-      const name = rule ?? DEFAULT_EMAIL_BRANDING.name;
-      current = {
-        name: name ?? DEFAULT_EMAIL_BRANDING.name,
-        legalName: clean(row.legal_name, 200) ?? name ?? DEFAULT_EMAIL_BRANDING.legalName,
+      const name = rule ?? rtoWords(DEFAULT_EMAIL_BRANDING.name);
+      currentKept.value = {
+        name,
+        legalName: clean(row.legal_name, 200) ?? name,
         logoUrl, logoWidth: size?.width ?? null, logoHeight: size?.height ?? null,
         primary: HEX.test(String(row.primary_color ?? "")) ? String(row.primary_color) : DEFAULT_EMAIL_BRANDING.primary,
         address: clean(row.address, 300), phone: clean(row.phone, 60), email: clean(row.email, 254),
@@ -130,7 +131,7 @@ export async function loadEmailBranding(client: BrandingClient, options: { force
       };
     } else if (rule) setEmailBranding({ name: rule });
   } catch { /* keep the current branding */ }
-  return current;
+  return currentKept.value;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ colours
@@ -247,7 +248,7 @@ function footerHtml(b: EmailBranding, link: string, note?: string | null): strin
 }
 
 /** The branded email document. */
-export function brandedEmailHtml(email: BrandedEmail, branding: EmailBranding = current): string {
+export function brandedEmailHtml(email: BrandedEmail, branding: EmailBranding = currentKept.value): string {
   const brandColor = HEX.test(email.primary ?? "") ? email.primary! : branding.primary;
   const primary = readableOnWhite(brandColor);
   const link = primary;
@@ -324,7 +325,7 @@ function isSignOff(lines: string[], names: string[]): boolean {
 export interface TextEmailOptions { heading?: string | null; eyebrow?: string | null; signOff?: boolean | string | null; footerNote?: string | null; preheader?: string | null; branding?: EmailBranding }
 
 /** Splits a plain-text email into layout blocks, keeping every word (only the plain-text sign-off becomes the signature). */
-export function textEmailBlocks(text: string, branding: EmailBranding = current): { blocks: EmailBlock[]; greeting: boolean; signedOff: boolean } {
+export function textEmailBlocks(text: string, branding: EmailBranding = currentKept.value): { blocks: EmailBlock[]; greeting: boolean; signedOff: boolean } {
   const paragraphs = String(text ?? "").replace(/\r\n?/g, "\n").trim().split(/\n[ \t]*\n+/).map((p) => p.split("\n").map((l) => l.replace(/\s+$/, ""))).filter((p) => p.some((l) => l.trim()));
   let signedOff = false;
   const names = [branding.name, branding.legalName, DEFAULT_EMAIL_BRANDING.name, "Skyline Institute Of Technology"];
@@ -388,7 +389,7 @@ export function textEmailBlocks(text: string, branding: EmailBranding = current)
 
 /** A plain-text email in the branded layout (the text itself stays the plain-text part of the email). */
 export function textEmailHtml(subject: string, text: string, options: TextEmailOptions = {}): string {
-  const branding = options.branding ?? current;
+  const branding = options.branding ?? currentKept.value;
   const { blocks, greeting, signedOff } = textEmailBlocks(text, branding);
   return brandedEmailHtml({
     heading: (options.heading ?? subject ?? "").trim() || branding.name, eyebrow: options.eyebrow ?? null, blocks,
@@ -399,7 +400,7 @@ export function textEmailHtml(subject: string, text: string, options: TextEmailO
 
 /** An HRMS template body (already sanitised HTML) in the branded layout. */
 export function htmlEmailDocument(bodyHtml: string, options: { heading?: string | null; preheader?: string | null; branding?: EmailBranding } = {}): string {
-  const branding = options.branding ?? current;
+  const branding = options.branding ?? currentKept.value;
   const heading = (options.heading ?? "").trim();
   const plain = bodyHtml.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
   return brandedEmailHtml({ heading: heading || branding.name, preheader: options.preheader ?? plain.slice(0, 140), blocks: [{ type: "html", html: bodyHtml }], signOff: null }, branding);

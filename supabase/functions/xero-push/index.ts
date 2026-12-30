@@ -24,9 +24,11 @@
 // one that Xero returns is dropped as soon as the answer is read. Of a bank account in Xero the database keeps the last 3 digits.
 // =====================================================================
 // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): Xero's API addresses, page size and limits; the rules are in the database and fixedRules.ts.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { accessToken } from "../_shared/integrations/credentials.ts";
 import { tfnDigits, tfnProblem } from "../_shared/validation/tfn.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -330,7 +332,7 @@ const calendarRows = (data: Row | null) => ((data?.PayrollCalendars as Row[] | u
 
 /** The update this request is about, once it is known who asks. */
 type Job = { failed?: (reason: string) => Promise<unknown>; /** What is still not in Xero, when that is less than what was chosen. */ left?: string[]; /** A tax file number that Xero did not take before and that is not in this request: it stays on the list. */ owed?: string };
-Deno.serve(async (req: Request) => { const job: Job = {}; return await settle(await handle(req, job), job); });
+Deno.serve(forTenant(async (req: Request) => { const job: Job = {}; return await settle(await handle(req, job), job); }));
 /** An update that did not reach Xero is kept with its reason. */
 async function settle(res: Response, job: Job): Promise<Response> {
   if (job.failed && res.status >= 400) {
@@ -394,7 +396,7 @@ async function handle(req: Request, job: Job): Promise<Response> {
       const conn = await admin.from("integration_connections").select("id,connector_id,updated_at,status").eq("connector_id", "xero").order("created_at").limit(1).maybeSingle();
       if (conn.error) return json({ error: "The Xero connection could not be read." }, 500);
       if (!conn.data || conn.data.status === "disabled") return json({ error: "Connect Xero first (Integrations › Connections › Xero).", code: "sign_in" }, 409);
-      try { token = (await accessToken(conn.data, (n, a) => admin.rpc(n, a), (n) => Deno.env.get(n))).token; break; }
+      try { token = (await accessToken(conn.data, (n, a) => admin.rpc(n, a), (n) => rtoEnv(n))).token; break; }
       catch (e) {
         const code = e instanceof Error ? e.message : "";
         // a page asks for several things at once: one request renews the sign-in, the others wait for it and use the new one

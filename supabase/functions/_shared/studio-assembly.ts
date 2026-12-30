@@ -5,6 +5,7 @@ import { sanitizeRichHtml } from "./rich-html.ts";
 import type { FormDelta } from "./document-form.ts";
 import type { LetterGroup, LetterVariable } from "./letter-variables.ts";
 import type { Ref, StudioContent, StudioItem, StudioKind, StudioVersion } from "./studio-types.ts";
+import { perRto } from "./per-rto.ts";
 
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 const numberOf = (v: Pick<StudioVersion, "major" | "minor" | "patch" | "revision">) => `${v.major}.${v.minor}.${v.patch}.${v.revision}`;
@@ -441,16 +442,16 @@ const evalExpr = (e: Expr, vals: Record<string, string>, byId: Map<string, Varia
 export interface DocumentFormat { language: string; date_format: string; currency: string }
 // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
 export const DEFAULT_FORMAT: DocumentFormat = { language: "en-AU", date_format: "d MMMM yyyy", currency: "AUD" };
-let documentFormat: DocumentFormat = DEFAULT_FORMAT;
+const documentFormatKept = perRto<DocumentFormat>(() => DEFAULT_FORMAT);
 /** Runs the work with a language profile's formats, then puts the usual ones back. */
 export async function withDocumentFormat<T>(f: Partial<DocumentFormat> | null | undefined, work: () => Promise<T> | T): Promise<T> {
-  const before = documentFormat;
+  const before = documentFormatKept.value;
   // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
-  documentFormat = { language: /^[a-z]{2}(-[A-Z]{2})?$/.test(f?.language ?? "") ? f!.language! : DEFAULT_FORMAT.language, date_format: f?.date_format || DEFAULT_FORMAT.date_format, currency: /^[A-Z]{3}$/.test(f?.currency ?? "") ? f!.currency! : DEFAULT_FORMAT.currency };
-  try { return await work(); } finally { documentFormat = before; }
+  documentFormatKept.value = { language: /^[a-z]{2}(-[A-Z]{2})?$/.test(f?.language ?? "") ? f!.language! : DEFAULT_FORMAT.language, date_format: f?.date_format || DEFAULT_FORMAT.date_format, currency: /^[A-Z]{3}$/.test(f?.currency ?? "") ? f!.currency! : DEFAULT_FORMAT.currency };
+  try { return await work(); } finally { documentFormatKept.value = before; }
 }
 // rule-policy: technical studio-language 2026-12-26 owner (STUDIO-LANGUAGE): dates and money print as the document's language profile says (fixed rules STUDIO-LANGUAGE); no configurable value.
-export const formatDate = (iso: string, f: DocumentFormat = documentFormat): string => {
+export const formatDate = (iso: string, f: DocumentFormat = documentFormatKept.value): string => {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return iso;
   const two = (n: number) => String(n).padStart(2, "0");
@@ -462,7 +463,7 @@ export const formatDate = (iso: string, f: DocumentFormat = documentFormat): str
 const formatValue = (v: Variable, raw: string): string => {
   if (raw === "") return raw;
   if (v.type === "date" && /^\d{4}-\d{2}-\d{2}/.test(raw)) return formatDate(raw);
-  if (v.type === "currency" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString(documentFormat.language, { style: "currency", currency: documentFormat.currency });
+  if (v.type === "currency" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString(documentFormatKept.value.language, { style: "currency", currency: documentFormatKept.value.currency });
   if (v.type === "boolean") return /^(true|yes|y|1)$/i.test(raw) ? "Yes" : "No";
   return raw;
 };

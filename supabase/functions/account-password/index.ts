@@ -7,12 +7,14 @@
  * Refused in Switch view and for an inactive login; the database refuses the same for a call made straight to the sign-in service
  * (account_password_guard). A password is never logged, stored or returned.
  */
+import { forTenant, ownAddress } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { activationSite, sendAccountEmail } from "../_shared/activation-mail.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
 import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
 import { institutionTimeZone, loadInstitutionTimeZone } from "../_shared/time-zone.ts";
 import { changedEmail, currentPasswordRefusal, MESSAGES, newPasswordRefusal, saveRefusal, sessionRefusal, type PasswordState, type Refusal } from "./core.ts";
+import { rtoEnvAll } from "../_shared/per-rto.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-tenant-domain", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -33,7 +35,7 @@ async function auth(path: string, method: string, bearer: string, body?: unknown
   return { status: response.status, code: String(answer.error_code ?? ""), message: String(answer.msg ?? ""), answer };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   if (!URL_ || !ANON || !SERVICE) return json({ error: "Edge Function configuration is unavailable." }, 503);
@@ -65,7 +67,7 @@ Deno.serve(async (req) => {
       // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
       if (!(await sendAllowed("email", state.email, "auth_reset"))) return json({ error: heldBackMessage(state.email), code: "held_back" }, 409);
       const anon = createClient(URL_, ANON, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { error } = await anon.auth.resetPasswordForEmail(state.email, typeof body.redirectTo === "string" ? { redirectTo: body.redirectTo } : undefined);
+      const { error } = await anon.auth.resetPasswordForEmail(state.email, ownAddress(body.redirectTo) ? { redirectTo: ownAddress(body.redirectTo) } : undefined);
       if (error) return json({ error: error.status === 429 ? MESSAGES.asked : "The link could not be sent. Try again later.", code: error.status === 429 ? "too_many" : "failed" }, error.status === 429 ? 429 : 502);
       await note("reset_asked");
       return json({ ok: true, email: state.email });
@@ -97,7 +99,7 @@ Deno.serve(async (req) => {
     // The first password of a new login is not a change: no email.
     if (state.hasPassword) {
       EdgeRuntime.waitUntil((async () => {
-        const env = Deno.env.toObject();
+        const env = rtoEnvAll();
         await loadInstitutionTimeZone(service);
         const sent = await sendAccountEmail(env, { to: state.email, ...changedEmail(state.name, new Date(), institutionTimeZone(), activationSite(env)) });
         if ("error" in sent) console.warn("account-password: the password-changed email was not sent", sent.error);
@@ -108,7 +110,7 @@ Deno.serve(async (req) => {
     console.error("account-password failed", error instanceof Error ? error.name : "error");
     return json({ error: MESSAGES.failed, code: "failed" }, 500);
   }
-});
+}));
 
 // deno-lint-ignore no-explicit-any
 declare const EdgeRuntime: { waitUntil: (p: Promise<any>) => void };

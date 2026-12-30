@@ -1,3 +1,4 @@
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { ActionError, handle, type Ports } from "./core.ts";
 
@@ -12,7 +13,7 @@ const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Head
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
 const s = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return json({ message: "Method not allowed." }, 405);
   const token = request.headers.get("Authorization");
@@ -59,4 +60,4 @@ Deno.serve(async (request) => {
     console.error("omara-discovery unexpected error", e instanceof Error ? e.name : "unknown");
     return json({ message: "Agent discovery failed. Try again." }, 500);
   }
-});
+}));

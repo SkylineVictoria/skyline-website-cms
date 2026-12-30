@@ -1,3 +1,4 @@
+import { currentTenant, forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 // Public provider endpoint; HMAC authentication (Stripe) or a link key (ClickSend delivery reports) replaces user JWT. Stores event metadata, and applies payment events to public.payments
 // (payment_apply_stripe: idempotent, so Stripe's retries leave a settled payment as it is). The signature check is inlined so the
@@ -12,9 +13,12 @@ async function verifyStripeSignature(raw:string, header:string, secret:string, n
  for(const signature of signatures)if(await crypto.subtle.verify('HMAC',key,signature,new TextEncoder().encode(`${timestamp}.${raw}`)))return true;
  return false;
 }
-Deno.serve(async(req:Request)=>{
+// The connection in the address says which RTO; the provider's signature is then checked with that RTO's own secret.
+const ofConnection=(req:Request):[string,string]|null=>{const id=new URL(req.url).searchParams.get('connection')??'';return /^[0-9a-f-]{36}$/i.test(id)?['connection',id]:null;};
+Deno.serve(forTenant(async(req:Request)=>{
  const answer=(status:number)=>new Response(JSON.stringify({received:status===200}),{status,headers:{'Content-Type':'application/json'}});
  if(req.method!=='POST')return answer(405);
+ if(!currentTenant())return answer(new URL(req.url).searchParams.get('connection')?401:400);
  try{
   const id=new URL(req.url).searchParams.get('connection');
   if(!id||! /^[0-9a-f-]{36}$/i.test(id))return answer(400);
@@ -66,4 +70,4 @@ Deno.serve(async(req:Request)=>{
   }
   return answer(200);
  }catch{return answer(500);}
-});
+}, { find: ofConnection, allowNone: () => true }));

@@ -1,3 +1,4 @@
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { loadRules, ruleList } from "../_shared/business-rules.ts";
@@ -8,7 +9,7 @@ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-tenant-domain", "Content-Type": "application/json" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
   const configuration = backendConfiguration(url, serviceKey, anonKey);
   if (configuration) return reply(configuration, 503);
@@ -73,4 +74,4 @@ Deno.serve(async (request) => {
   }
   await admin.from("enrollment_document_deletion_recovery").update({ resolved_at: new Date().toISOString() }).eq("document_id", documentId);
   return reply({ ok: true, documentId });
-});
+}));

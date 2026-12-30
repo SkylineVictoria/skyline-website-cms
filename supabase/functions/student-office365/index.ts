@@ -18,20 +18,22 @@
 // Secrets: EF_MICROSOFT365_CLIENT_ID, _CLIENT_SECRET, _TENANT_ID, _STUDENT_DOMAIN, _WELCOME_SENDER; optional _STUDENT_SKU, _STAFF_DOMAIN,
 // _STAFF_SKU, _USAGE_LOCATION (default AU). App permissions (Application, admin consent): User.ReadWrite.All, LicenseAssignment.ReadWrite.All,
 // Organization.Read.All, Domain.Read.All, Mail.Send.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { microsoft365Status } from '../_shared/microsoft365.ts';
 import { checkAddress, KINDS, LICENCE_RULE_IDS, link, listGroups, lookup, MESSAGES, provision, resend, type PersonKind, type Ports } from '../_shared/office365-provision.ts';
 import { loadRules } from '../_shared/business-rules.ts';
 import { loadEmailBranding } from '../_shared/email-html.ts';
 import { directoryList, licenceAssign, licenceRemove, signinSet } from '../_shared/office365-directory.ts';
+import { rtoEnv } from "../_shared/per-rto.ts";
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-tenant-domain','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store'}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const env=(n:string)=>(Deno.env.get(n)??'').trim();
+const env=(n:string)=>(rtoEnv(n)??'').trim();
 const domainRe=/^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const emailRe=/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 function configured(){return !!(env('EF_MICROSOFT365_CLIENT_ID')&&env('EF_MICROSOFT365_CLIENT_SECRET')&&env('EF_MICROSOFT365_TENANT_ID')&&domainRe.test(env('EF_MICROSOFT365_STUDENT_DOMAIN').toLowerCase())&&emailRe.test(env('EF_MICROSOFT365_WELCOME_SENDER')));}
-Deno.serve(async(req:Request)=>{
+Deno.serve(forTenant(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
  if(req.method!=='POST')return json({error:'Method not allowed.'},405);
  try{
@@ -45,7 +47,7 @@ Deno.serve(async(req:Request)=>{
   let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json({error:'Invalid JSON.'},400);}
   const action=String(body.action??'');
   // Business Rules: the licence used when EF_MICROSOFT365_*_SKU is not set (office365.*_license_fallback).
-  const ports:Ports={env:(n)=>Deno.env.get(n),fetch,rpc:(name,args)=>caller.rpc(name,args),rules:await loadRules(caller,LICENCE_RULE_IDS)};
+  const ports:Ports={env:(n)=>rtoEnv(n),fetch,rpc:(name,args)=>caller.rpc(name,args),rules:await loadRules(caller,LICENCE_RULE_IDS)};
   if(action==='m365_status'||action==='people'||action==='groups'||action==='check_address'||action==='directory'||action==='licence_remove'||action==='licence_assign'||action==='signin_set'){
    const gate=await caller.rpc('admin_business_require');
    if(gate.error)return json({error:gate.error.code==='42501'?'Administrator access required.':'Access could not be checked.'},gate.error.code==='42501'?403:500);
@@ -67,12 +69,12 @@ Deno.serve(async(req:Request)=>{
     if(r.error)return json({error:r.error.code==='22023'?r.error.message:'The people could not be loaded.'},r.error.code==='22023'?400:500);
     return json({people:r.data??[]});
    }
-   const s=await microsoft365Status((n)=>Deno.env.get(n));
+   const s=await microsoft365Status((n)=>rtoEnv(n));
    // One status for both screens: the Connections page's Microsoft 365 entry is set from this same check.
    const service=createClient(url,env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false,autoRefreshToken:false}});
    const now=new Date().toISOString();
    await service.from('integration_connections').update({status:s.ready?'connected':s.configured?'error':'not_connected',...(s.ready?{last_success_at:now}:{}),updated_at:now})
-    .eq('connector_id','microsoft365').is('tenant_id',null).neq('status','disabled');
+    .eq('connector_id','microsoft365').neq('status','disabled');
    return json(s);
   }
   // The student page (studentId) or Create Email (personType + personId).
@@ -103,4 +105,4 @@ Deno.serve(async(req:Request)=>{
   }
   return json(r.body,r.status);
  }catch{return json({error:'The request could not be completed. Retry.'},500);}
-});
+}));

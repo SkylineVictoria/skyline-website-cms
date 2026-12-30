@@ -4,6 +4,7 @@
  * secret names SLIT must enter in Supabase › Edge Functions › Secrets and whether each is set. Only presence is reported: a value is
  * never read out, returned or logged. Keep the names in step with the Deno.env.get calls of the functions named in `usedBy`.
  */
+import { rtoEnv } from "./../per-rto.ts";
 export type ServerSecret = { name: string; required: boolean; note: string };
 
 export const SERVER_SECRETS: Record<string, readonly ServerSecret[]> = {
@@ -38,7 +39,7 @@ export const SERVER_SECRETS: Record<string, readonly ServerSecret[]> = {
 };
 
 /** For each server-managed connector: every secret name, whether it is set, and whether it is required. Values are never read out. */
-export function serverSecretStatus(get: (name: string) => string | undefined = (name) => Deno.env.get(name)) {
+export function serverSecretStatus(get: (name: string) => string | undefined = (name) => rtoEnv(name)) {
   const out: Record<string, { name: string; required: boolean; note: string; set: boolean }[]> = {};
   for (const [connector, secrets] of Object.entries(SERVER_SECRETS)) {
     out[connector] = secrets.map((s) => ({ ...s, set: (get(s.name) ?? "").trim() !== "" }));

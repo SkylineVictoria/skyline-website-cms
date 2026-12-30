@@ -65,7 +65,7 @@ export async function syncCourse(db: SupabaseClient, tenantId: string | null, co
   providerCode: string | null, hoursLookup: HoursLookup) {
   let query = db.from("cms_courses")
     .select("id,code,career,full_description,entry_requirements,training_package,tga_url").eq("id", courseId);
-  query = tenantId ? query.eq("tenant_id", tenantId) : query.is("tenant_id", null);
+  if (tenantId) query = query.eq("tenant_id", tenantId);
   const { data: course, error: courseError } = await query.maybeSingle();
   if (courseError) return reply({ error: "The course could not be read." }, 500);
   if (!course) return reply({ error: "Course not found." }, 404);
@@ -113,7 +113,7 @@ export async function syncCourse(db: SupabaseClient, tenantId: string | null, co
   // full register entry through cricos-lookup and rto_course_cricos_save.
   patch.updated_at = new Date().toISOString();
   let update = db.from("cms_courses").update(patch).eq("id", courseId);
-  update = tenantId ? update.eq("tenant_id", tenantId) : update.is("tenant_id", null);
+  if (tenantId) update = update.eq("tenant_id", tenantId);
   const { error: updateError } = await update;
   if (updateError) return reply({ error: "The course could not be updated." }, 500);
 
@@ -230,7 +230,7 @@ export async function fillUnitContent(db: SupabaseClient, active: { id: string; 
 export async function addUnits(db: SupabaseClient, tenantId: string | null, courseId: string, codes: string[], hoursLookup: HoursLookup,
   options: { imported?: string[]; attested?: boolean; remove?: string[] } = {}) {
   let query = db.from("cms_courses").select("id,code").eq("id", courseId);
-  query = tenantId ? query.eq("tenant_id", tenantId) : query.is("tenant_id", null);
+  if (tenantId) query = query.eq("tenant_id", tenantId);
   const { data: course } = await query.maybeSingle();
   if (!course) return reply({ error: "Course not found." }, 404);
   const code = String(course.code ?? "").trim().toUpperCase();

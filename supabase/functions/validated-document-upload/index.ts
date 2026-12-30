@@ -1,3 +1,4 @@
+import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -10,16 +11,17 @@ import { DOCUMENT_MAX_BYTES, documentFileProblem, documentLimits } from "../_sha
 import { loadRules, ruleList, ruleNumber } from "../_shared/business-rules.ts";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { carryPreviousDocuments } from "./carry.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
-const checkCategory = createDocumentCategoryCheck({
-  apiKey: Deno.env.get("OPENAI_API_KEY") ?? "",
-  model: Deno.env.get("OPENAI_DOCUMENT_MODEL") ?? "",
+const checkCategory: ReturnType<typeof createDocumentCategoryCheck> = (...asked) => createDocumentCategoryCheck({
+  apiKey: rtoEnv("OPENAI_API_KEY") ?? "",
+  model: rtoEnv("OPENAI_DOCUMENT_MODEL") ?? "",
   // LAB ONLY: the lab's mock reader when SUPABASE_URL is local (EF_OPENAI_API_URL); plain fetch on any hosted project.
-  fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: Deno.env.get("EF_OPENAI_API_URL") ?? "" }),
-});
+  fetch: readerFetch({ SUPABASE_URL: url, EF_OPENAI_API_URL: rtoEnv("EF_OPENAI_API_URL") ?? "" }),
+})(...asked);
 const headers = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
@@ -31,7 +33,7 @@ const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body)
 const fail = (error: string, status: number) => reply({ error }, status);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return fail("Method not allowed.", 405);
   if (backendConfiguration(url, serviceKey, anonKey)) return fail("Document checking is unavailable.", 503);
@@ -130,4 +132,4 @@ Deno.serve(async (request) => {
     return fail("The file could not be verified. Please try again.", 503);
   }
   return reply({ path });
-});
+}));

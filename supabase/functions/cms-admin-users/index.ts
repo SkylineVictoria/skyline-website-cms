@@ -8,6 +8,7 @@
 //
 // Caller must be a signed-in, Active Admin (checked against cms_users).
 // =====================================================================
+import { forTenant, loginsShownHere, ownAddress, provenPerson } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { cleanEmail, cleanName } from "../_shared/user-input.ts";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -18,9 +19,9 @@ import { HR_MAIL_ENV } from "../_shared/hr-mail-drain.ts";
 import { normalizeMobile } from "../_shared/validation/phone.ts";
 import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
 import { MFA_REQUIRED_MESSAGE, staffMfaNeeded } from "../_shared/staff-mfa.ts";
+import { rtoEnv, rtoEnvAll, rtoWords } from "../_shared/per-rto.ts";
 
-const mailEnv: Record<string, string> = {};
-for (const key of HR_MAIL_ENV) mailEnv[key] = Deno.env.get(key) ?? "";
+const mailEnv = rtoEnvAll("");
 const TEXT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
@@ -60,7 +61,7 @@ async function textInvite(admin: any, parsed: Record<string, unknown>) {
   const { data: used } = await admin.rpc("link_alias_use", { p_hash: hash });
   if (used !== true) return json({ error: "This link was already used. Ask an administrator for a new invitation." }, 410);
   const site = (mailEnv.EF_HR_PUBLIC_SITE_URL || "").replace(/\/+$/, "");
-  const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "recovery", email: person.email, options: site ? { redirectTo: `${site}/reset-password` } : undefined });
+  const { data: link, error: linkErr } = await provenPerson<any>(() => admin.auth.admin.generateLink({ type: "recovery", email: person.email, options: site ? { redirectTo: `${site}/reset-password` } : undefined }));
   if (linkErr || !link?.properties?.action_link) return json({ error: "The password link could not be made. Ask an administrator to resend the invitation." }, 502);
   return json({ ok: true, link: link.properties.action_link });
 }
@@ -128,7 +129,7 @@ async function activateProfile(
   return { error };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const configuration = backendConfiguration(SUPABASE_URL, SERVICE_KEY, ANON_KEY);
   if (configuration) return json(configuration, 503);
@@ -156,7 +157,6 @@ Deno.serve(async (req) => {
     });
 
     const caller = callerData.user;
-    if (req.headers.has("x-tenant-domain")) return json({ error: "Use tenant membership administration for a scoped request." }, 403);
     let profile: { role?: string; must_change_password?: boolean; status?: string } | null = null;
     const { data: byId } = await admin
       .from("cms_users")
@@ -196,7 +196,7 @@ Deno.serve(async (req) => {
         // Unknown roles are rejected rather than silently becoming Editor.
         const role = String(parsed.role ?? "");
         if (role !== "Admin" && role !== "Editor") return json({ error: "Role must be Admin or Editor." }, 400);
-        const redirectTo = typeof parsed.redirectTo === "string" ? parsed.redirectTo : undefined;
+        const redirectTo = ownAddress(parsed.redirectTo);
 
         let authUserId = "";
         let inviteLink: string | null = null;
@@ -263,7 +263,7 @@ Deno.serve(async (req) => {
           const { data: added } = await admin.rpc("link_alias_add", { p_scope: "cms", p_subject: reserved.id, p_base_hash: null, p_alias_hash: await sha256Hex(textToken),
             p_email: email, p_mobile: mobile, p_expires: new Date(Date.now() + 7 * 86400_000).toISOString() });
           const sent = added === true && site ? await sendText(admin, { mobile, deliveryId: `cms-invite-${reserved.id}`,
-            body: `Hi ${name.split(" ")[0]}, you have been invited to the Skyline Institute of Technology CMS. We also emailed you; you will confirm your email with a code.\n${site}/admin/text-invite#t=${textToken}` })
+            body: `Hi ${name.split(" ")[0]}, you have been invited to the ${rtoWords("Skyline Institute of Technology")} CMS. We also emailed you; you will confirm your email with a code.\n${site}/admin/text-invite#t=${textToken}` })
             : { state: "skipped" as const, code: "not_ready", to: "" };
           text = sent.state === "sent" ? "sent" : sent.code || sent.state;
         }
@@ -278,7 +278,7 @@ Deno.serve(async (req) => {
         const person = target as { authUserId: string; email: string };
         // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
         if (!(await sendAllowed("email", person.email, "auth_reset"))) return json({ error: heldBackMessage(person.email) }, 409);
-        const { error } = await anon.auth.resetPasswordForEmail(person.email, typeof parsed.redirectTo === "string" ? { redirectTo: parsed.redirectTo } : undefined);
+        const { error } = await anon.auth.resetPasswordForEmail(person.email, ownAddress(parsed.redirectTo) ? { redirectTo: ownAddress(parsed.redirectTo) } : undefined);
         if (error) return json({ error: error.status === 429 ? "A link was just sent to this person. Wait a minute before sending another." : "The reset link could not be sent. Try again later." }, error.status === 429 ? 429 : 502);
         const { error: noteError } = await admin.rpc("account_password_note", { p_user: person.authUserId, p_event: "reset_sent", p_actor: caller.id });
         if (noteError) console.warn("cms-admin-users: the reset link was not logged", noteError.message);
@@ -313,9 +313,10 @@ Deno.serve(async (req) => {
       case "list": {
         const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
         if (error) return json({ error: error.message }, 400);
+        const shown = await loginsShownHere(data.users.map((u: { id: string }) => u.id));
         return json({
           ok: true,
-          users: data.users.map((u: { id: string; email?: string | null; email_confirmed_at?: string | null }) => ({
+          users: data.users.filter((u: { id: string }) => shown.has(u.id)).map((u: { id: string; email?: string | null; email_confirmed_at?: string | null }) => ({
             id: u.id,
             email: u.email,
             confirmed: !!u.email_confirmed_at,
@@ -329,4 +330,4 @@ Deno.serve(async (req) => {
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);
   }
-});
+}));

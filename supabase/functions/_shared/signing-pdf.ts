@@ -8,7 +8,7 @@ import { drawTickMark } from "./pdf-checkbox.ts";
 import { PdfWriter, textOf, textWidth, type ImageData, type Row } from "./notification/pdf-layout.ts";
 import { formatDateTime } from "./notification/submission-pdf.ts";
 import { paletteOf } from "./offer-letter-pdf.ts";
-import { DEFAULT_INSTITUTION, type Letterhead } from "./letterhead.ts";
+import { defaultInstitution, type Letterhead } from "./letterhead.ts";
 import { initialsOf } from "./signing.ts";
 import { institutionTimeZone } from "./time-zone.ts";
 
@@ -190,7 +190,7 @@ export async function stampDocument(original: Uint8Array | readonly Uint8Array[]
   }
   const loose = input.recipients.filter((r) => r.state === "signed" && !placedSignature.has(r.id));
   if (loose.length) {
-    writer.header({ institution: DEFAULT_INSTITUTION, logo: null, title: "Signatures", meta: ["Signature page", input.reference] });
+    writer.header({ institution: defaultInstitution(), logo: null, title: "Signatures", meta: ["Signature page", input.reference] });
     for (const signer of loose) {
       let image: ImageData | null = null;
       if (signer.signature_kind !== "typed" && signer.signature_image) { image = { bytes: signatureImageBytes(signer.signature_image), type: "png" }; await writer.prepareImage(image); }
@@ -201,7 +201,7 @@ export async function stampDocument(original: Uint8Array | readonly Uint8Array[]
       ];
       writer.section(signer.role, rows);
     }
-    writer.footers(DEFAULT_INSTITUTION, `${input.title} | ${input.reference}`);
+    writer.footers(defaultInstitution(), `${input.title} | ${input.reference}`);
   } else pdf.removePage(pdf.getPageCount() - 1);
   pdf.setSubject(`Signed electronically. Reference ${input.reference}`.replace(/[^\x20-\x7e]/g, "?"));
   return await writer.save({ objectStreams: false });
@@ -321,7 +321,7 @@ export const signingEventLabel = (event: string) => EVENT_LABEL[event] ?? event.
 
 /** The completion certificate: the document and its hashes, every signer with how and when they signed, and the history with its hash chain. */
 export async function buildCertificate(input: CertificateInput, letterhead?: Letterhead | null): Promise<Uint8Array> {
-  const institution = letterhead?.institution?.trim() || DEFAULT_INSTITUTION;
+  const institution = letterhead?.institution?.trim() || defaultInstitution();
   const writer = await PdfWriter.create(`Completion certificate ${input.reference}`, paletteOf(letterhead?.primary), { text: textOf([input, letterhead?.institution, institution, EVENT_LABEL]) });
   let logo = letterhead?.logo ?? null;
   if (logo) { try { await writer.prepareImage(logo); } catch { logo = null; } }

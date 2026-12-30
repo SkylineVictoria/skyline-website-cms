@@ -7,11 +7,13 @@
 // signed in; the page then accepts the invitation (portal_resolve_access). Once the invitation is accepted the token gives nothing.
 // POST { action: "resend", email } from the expired-link page: a new one-time token for a pending invitation into an operational
 // business, at most one every two minutes and ten a day (portal_invitation_self_resend); the answer is the same whatever happened.
+import { forTenant, ownAddress, provenPerson } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { activationSite, sendActivationEmail } from "../_shared/activation-mail.ts";
 import { loadEmailBranding } from "../_shared/email-html.ts";
 import { loadInstitutionTimeZone } from "../_shared/time-zone.ts";
 import { findAuthUserByEmail } from "../_shared/invite-delivery.ts";
+import { rtoEnvAll } from "../_shared/per-rto.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -20,7 +22,7 @@ const EMAIL = /^[^@\s<>",]+@[^@\s<>",]+\.[^@\s<>",]+$/;
 const base64Url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const sha256Hex = async (value: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-Deno.serve(async (req) => {
+Deno.serve(forTenant(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   try {
@@ -31,8 +33,8 @@ Deno.serve(async (req) => {
     let body: { token?: unknown; action?: unknown; email?: unknown } = {};
     try { body = JSON.parse(raw) as typeof body; } catch { return json({ error: INVALID }, 400); }
     const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-    const env = Deno.env.toObject();
-    const site = activationSite(env, req.headers.get("origin") ?? undefined);
+    const env = rtoEnvAll();
+    const site = activationSite(env, ownAddress(req.headers.get("origin")));
 
     if (body.action === "resend") {
       // Always the same answer: whether the address has an invitation is not revealed.
@@ -61,13 +63,13 @@ Deno.serve(async (req) => {
       const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name: String(data.name ?? "") } });
       if (createErr && !/already|exists/i.test(createErr.message ?? "")) return json({ error: "Your access could not be activated right now. Try the link again in a moment." }, 500);
     } else if (!existing.user.email_confirmed_at) {
-      await admin.auth.admin.updateUserById(existing.user.id, { email_confirm: true }).catch(() => undefined);
+      await provenPerson(() => admin.auth.admin.updateUserById(existing.user!.id, { email_confirm: true })).catch(() => undefined);
     }
-    const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "recovery", email });
+    const { data: link, error: linkErr } = await provenPerson(() => admin.auth.admin.generateLink({ type: "recovery", email }));
     const tokenHash = link?.properties?.hashed_token;
     if (linkErr || typeof tokenHash !== "string") return json({ error: "Your access could not be activated right now. Try the link again in a moment." }, 500);
     return json({ ok: true, tokenHash, type: "recovery", email: email.replace(/^(.).*(@.*)$/, "$1…$2") });
   } catch {
     return json({ error: "Your access could not be activated right now. Try the link again in a moment." }, 500);
   }
-});
+}));

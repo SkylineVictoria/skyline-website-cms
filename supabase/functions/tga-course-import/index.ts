@@ -1,3 +1,4 @@
+import { currentTenant, forTenant } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { coreUnits, ImportError, qualificationDetails, rtoScope, searchQualifications, selectedUnits } from "./tga.ts";
 import { addUnits, lookupUnit, storedLookups, syncCourse } from "./sync.ts";
@@ -15,7 +16,7 @@ function json(body: unknown, status = 200) {
   });
 }
 
-Deno.serve(async req => {
+Deno.serve(forTenant(async req => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const url = Deno.env.get("SUPABASE_URL");
@@ -70,15 +71,14 @@ Deno.serve(async req => {
     }
     const db = createClient(url, service, { auth });
     // The tenant's CRICOS provider code (Settings), else the site-wide one, to look up its CRICOS registration.
-    const { data: settings } = await db.from("cms_settings").select("tenant_id,cricos,rto")
-      .or(scope.tenantId ? `tenant_id.eq.${scope.tenantId},tenant_id.is.null` : "tenant_id.is.null");
+    const { data: settings } = await db.from("cms_settings").select("tenant_id,cricos,rto");
     const rows = (settings ?? []) as { tenant_id: string | null; cricos: string | null; rto: string | null }[];
-    const siteSettings = rows.find(row => row.tenant_id === scope.tenantId) ?? rows.find(row => row.tenant_id === null);
+    const siteSettings = rows.find(row => row.tenant_id === scope.tenantId) ?? rows[0];
     const providerCode = siteSettings?.cricos?.trim().toUpperCase() || null;
     // SCOPE-END (owner 2026-12-18): each read of the RTO's scope writes the qualifications' scope end date, status and current flag
     // onto the tenant's courses (course_scope_record). A failed refresh never fails the import or the sync.
     const recordScope = async (items: unknown[]) => {
-      const { error } = await db.rpc("course_scope_record", { p_tenant: scope.tenantId ?? null, p_items: items });
+      const { error } = await db.rpc("course_scope_record", { p_tenant: currentTenant(), p_items: items });
       if (error) console.warn("tga-course-import scope record", error.message);
     };
     const refreshScope = async () => {
@@ -106,7 +106,7 @@ Deno.serve(async req => {
       const review = await qualificationDetails(input.code.trim().toUpperCase(), providerCode, hoursLookup);
       const units = coreUnits(review);
       const { data: courseId, error } = await db.rpc("rto_tga_import_save", {
-        p_actor: user.id, p_tenant: scope.tenantId, p_course: {
+        p_actor: user.id, p_tenant: currentTenant(), p_course: {
           code: review.code, name: review.name, aqf: review.aqf, packageName: review.packageName,
           description: review.description, entryRequirements: review.entryRequirements,
           packageCode: review.packageCode, status: review.status, releaseNumber: review.releaseNumber,
@@ -126,7 +126,7 @@ Deno.serve(async req => {
       if (!("courseId" in input) || typeof input.courseId !== "string" || !input.courseId) return json({ error: "Choose a course to sync." }, 400);
       stage = "sync";
       await refreshScope();
-      return await syncCourse(db, scope.tenantId ?? null, input.courseId, providerCode, hoursLookup);
+      return await syncCourse(db, currentTenant(), input.courseId, providerCode, hoursLookup);
     }
     if (input.action === "unit_lookup") {
       if (!("code" in input) || typeof input.code !== "string") return json({ error: "Enter a unit code." }, 400);
@@ -150,7 +150,7 @@ Deno.serve(async req => {
         return json({ error: "Choose the units to add." }, 400);
       }
       stage = "add_units";
-      return await addUnits(db, scope.tenantId ?? null, input.courseId, input.codes as string[], hoursLookup,
+      return await addUnits(db, currentTenant(), input.courseId, input.codes as string[], hoursLookup,
         { imported: imported as string[], remove: remove as string[], attested: "attested" in input && input.attested === true });
     }
     if ((input.action !== "details" && input.action !== "save") || !("code" in input) || typeof input.code !== "string") {
@@ -171,7 +171,7 @@ Deno.serve(async req => {
     const { units, specialisation } = selectedUnits(review, "electives" in input ? input.electives : null,
       "attested" in input && input.attested, "specialisation" in input ? input.specialisation : null);
     const { data: courseId, error } = await db.rpc("rto_tga_import_save", {
-      p_actor: user.id, p_tenant: scope.tenantId, p_course: {
+      p_actor: user.id, p_tenant: currentTenant(), p_course: {
         code: review.code, name: review.name, aqf: review.aqf, packageName: review.packageName,
         description: review.description, entryRequirements: review.entryRequirements,
         packageCode: review.packageCode, status: review.status, releaseNumber: review.releaseNumber,
@@ -197,4 +197,4 @@ Deno.serve(async req => {
     console.error("tga-course-import unexpected error", stage, location ?? "unknown location");
     return json({ error: "The course import could not be completed." }, 502);
   }
-});
+}));

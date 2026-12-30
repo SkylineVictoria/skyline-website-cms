@@ -1,3 +1,4 @@
+import { perRto } from "../per-rto.ts";
 export type ExpiryDocument = "passport" | "visa" | "english";
 export type ExpiryStatus = "expired" | "expiring_soon" | "valid" | "unknown";
 
@@ -15,13 +16,13 @@ export const EXPIRY_FIELDS: Record<ExpiryDocument, string> = { passport: "passpo
 const NOUN: Record<ExpiryDocument, string> = { passport: "passport", visa: "visa", english: "English test result" };
 // Business Rules admissions.document_expiry_warning_months / admissions.english_result_valid_years (setDocumentExpiryRules);
 // these are the values until the rules have loaded.
-let SOON_MONTHS = 6;
-let ENGLISH_VALID_YEARS = 2;
+const SOON_MONTHSKept = perRto<number>(() => 6);
+const ENGLISH_VALID_YEARSKept = perRto<number>(() => 2);
 /** Applies the live Business Rules values; anything that is not a whole number in range keeps the current value. */
 export function setDocumentExpiryRules(rules: { warningMonths?: unknown; englishValidYears?: unknown }): void {
   const whole = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null;
-  SOON_MONTHS = whole(rules.warningMonths, 1, 24) ?? SOON_MONTHS;
-  ENGLISH_VALID_YEARS = whole(rules.englishValidYears, 1, 10) ?? ENGLISH_VALID_YEARS;
+  SOON_MONTHSKept.value = whole(rules.warningMonths, 1, 24) ?? SOON_MONTHSKept.value;
+  ENGLISH_VALID_YEARSKept.value = whole(rules.englishValidYears, 1, 10) ?? ENGLISH_VALID_YEARSKept.value;
 }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -52,7 +53,7 @@ export function getDocumentExpiryStatus(type: ExpiryDocument, values: Record<str
     const printed = parseDate(values.english_valid_until) ?? parseDate(values.english_expiry);
     const taken = parseDate(values.english_date);
     if (printed) expiry = dayNumber(printed.year, printed.month, printed.day);
-    else if (taken) expiry = dayNumber(taken.year + ENGLISH_VALID_YEARS, taken.month, taken.day);
+    else if (taken) expiry = dayNumber(taken.year + ENGLISH_VALID_YEARSKept.value, taken.month, taken.day);
   } else {
     const parsed = parseDate(values[EXPIRY_FIELDS[type]]);
     if (parsed) expiry = dayNumber(parsed.year, parsed.month, parsed.day);
@@ -62,7 +63,7 @@ export function getDocumentExpiryStatus(type: ExpiryDocument, values: Record<str
   const now = dayNumber(today.getFullYear(), today.getMonth(), today.getDate());
   const date = iso(expiry);
   if (expiry < now) return { status: "expired", date, expiresToday: false };
-  if (type !== "english" && expiry <= dayNumber(today.getFullYear(), today.getMonth() + SOON_MONTHS, today.getDate())) return { status: "expiring_soon", date, expiresToday: expiry === now };
+  if (type !== "english" && expiry <= dayNumber(today.getFullYear(), today.getMonth() + SOON_MONTHSKept.value, today.getDate())) return { status: "expiring_soon", date, expiresToday: expiry === now };
   return { status: "valid", date, expiresToday: expiry === now };
 }
 
@@ -78,7 +79,7 @@ export function expiryMessage(type: ExpiryDocument, expiry: DocumentExpiry): str
   const when = formatExpiryDate(expiry.date);
   if (expiry.status === "expired") return `This ${NOUN[type]} expired on ${when}. Please upload a valid one.`;
   if (expiry.status === "expiring_soon" && expiry.expiresToday) return `This ${NOUN[type]} expires today.`;
-  if (expiry.status === "expiring_soon") return `This ${NOUN[type]} expires on ${when} (within ${SOON_MONTHS} months).`;
+  if (expiry.status === "expiring_soon") return `This ${NOUN[type]} expires on ${when} (within ${SOON_MONTHSKept.value} months).`;
   return "";
 }
 

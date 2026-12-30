@@ -5,6 +5,7 @@
 
 import { htmlEmailDocument } from "./email-html.ts";
 import { formatPhone } from "./validation/phone.ts";
+import { rtoWords } from "./per-rto.ts";
 
 export type TemplateType = "offer_letter" | "offer_email" | "document_request" | "document_reupload" | "welcome_login" | "rejection";
 export const TEMPLATE_TYPES: ReadonlyArray<{ type: TemplateType; label: string; kind: "letter" | "email"; description: string; requires: readonly string[] }> = [
@@ -426,7 +427,7 @@ function baseTemplateValues(person: TemplatePerson, links: Record<string, string
     hours_per_week: Number.isFinite(hours) && hours > 0 ? String(Number(hours.toFixed(2))) : "",
     manager_name: String(person.managerName ?? "").trim(),
     work_location: String(person.workLocation ?? "").trim(),
-    company_name: String(person.companyName ?? "").trim() || "Skyline Institute of Technology",
+    company_name: String(person.companyName ?? "").trim() || rtoWords("Skyline Institute of Technology"),
     today: longDate(person.today) || longDate(new Date().toISOString()),
     employee_address: plainText(person.employeeAddress),
     work_location_address: plainText(person.workLocationAddress),

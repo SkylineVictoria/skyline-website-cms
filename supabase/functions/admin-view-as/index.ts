@@ -12,13 +12,14 @@
 // - { action: 'end' } : "Back to admin": the admin's open switch ends (audit ended_at).
 // A signed-in-as session is never an admin (a CMS user is never a target), so it cannot start another one (403).
 // It returns a one-time sign-in token hash; no email is sent.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const kinds = ['student', 'agent', 'staff'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-Deno.serve(async (req: Request) => {
+Deno.serve(forTenant(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   try {
@@ -134,9 +135,9 @@ Deno.serve(async (req: Request) => {
     }
     const link = await admin.auth.admin.generateLink({ type: 'magiclink', email });
     const tokenHash = link.data?.properties?.hashed_token;
-    if (link.error || !tokenHash) return json({ error: 'The sign-in could not be started.' }, 500);
+    if (link.error || !tokenHash) return link.error?.status === 403 ? json({ error: 'This person also signs in at another organisation, so their view cannot be opened from here.' }, 403) : json({ error: 'The sign-in could not be started.' }, 500);
     return json({ ok: true, kind, email, tokenHash });
   } catch {
     return json({ error: 'The request could not be completed. Retry.' }, 500);
   }
-});
+}));

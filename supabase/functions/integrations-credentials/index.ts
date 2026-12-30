@@ -3,13 +3,14 @@
 // verify_jwt = true; the same checks as integrations-admin (integration_can_manage, integration_module_access, the connection
 // must belong to the caller's organization scope). The values go to Vault through integration_credential_write as one JSON
 // document ({version:1,fields:{...}}) and are never returned or logged. Nothing is sent to any provider from here.
+import { currentTenant, forTenant } from "../_shared/tenant.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-tenant-domain','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store'}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const providers=['usi','vevo','prisms','datazoo'];
 const text=(v:unknown,max:number)=>typeof v==='string'&&v.trim().length<=max?v.trim():null;
-Deno.serve(async(req:Request)=>{
+Deno.serve(forTenant(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
  if(req.method!=='POST')return json({error:'Method not allowed.'},405);
  try{
@@ -21,8 +22,7 @@ Deno.serve(async(req:Request)=>{
   if(userError||!user.user)return json({error:'Sign in required.'},401);
   const raw=await req.text();if(raw.length>12000)return json({error:'Request too large.'},413);
   let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json({error:'Invalid JSON.'},400);}
-  const tenant=body.tenantId===null?null:typeof body.tenantId==='string'&&uuid.test(body.tenantId)?body.tenantId:undefined;
-  if(tenant===undefined)return json({error:'Valid organization scope required.'},400);
+  const tenant=currentTenant();
   const allowed=await caller.rpc('integration_can_manage',{p_tenant:tenant});
   if(allowed.error)return json({error:'Integration database setup is not complete.'},503);
   if(allowed.data!==true)return json({error:'Administrator access required.'},403);
@@ -51,4 +51,4 @@ Deno.serve(async(req:Request)=>{
   await admin.from('integration_logs').insert({connection_id:c.id,connector_id:c.connector_id,severity:'info',code:action==='save'?'credential_rotated':'credentials_revoked',correlation_id:crypto.randomUUID()});
   return json({ok:true,saved:action==='save'});
  }catch{return json({error:'The request could not be completed. Retry.'},500);}
-});
+}));

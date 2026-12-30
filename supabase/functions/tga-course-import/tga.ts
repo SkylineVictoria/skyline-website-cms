@@ -1,4 +1,5 @@
 import { DOMParser, type Element } from "npm:@xmldom/xmldom@0.9.12";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 // Contract: TrainingComponentServiceV13.svc?singleWsdl (SOAP 1.1 Training
 // binding and embedded V13 data-contract XSD). The SDK resolves ReleaseFile
@@ -94,8 +95,8 @@ async function discardResponse(response: Response) {
 }
 
 async function soap(op: "Search" | "GetDetails", request: string) {
-  const username = Deno.env.get("EF_TGA_SANDBOX_USERNAME");
-  const password = Deno.env.get("EF_TGA_SANDBOX_PASSWORD");
+  const username = rtoEnv("EF_TGA_SANDBOX_USERNAME");
+  const password = rtoEnv("EF_TGA_SANDBOX_PASSWORD");
   if (!username || !password) throw new ImportError("The Training.gov.au sandbox credentials have not been configured on the server.", 503);
   const now = Date.now();
   const envelope = `<s:Envelope xmlns:s="${soapNamespace}" xmlns:u="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">

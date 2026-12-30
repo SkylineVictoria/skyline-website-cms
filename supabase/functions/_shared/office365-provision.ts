@@ -23,6 +23,7 @@
 import { ruleText, type RuleValues } from "./business-rules.ts";
 import { textEmailHtml } from "./email-html.ts";
 import { heldBackMessage, sendAllowed, TESTING_MODE_CODE } from "./testing-mode.ts";
+import { rtoWords } from "./per-rto.ts";
 
 export type PersonKind = "student" | "employee" | "trainer" | "agent";
 export const KINDS: readonly PersonKind[] = ["student", "employee", "trainer", "agent"];
@@ -66,7 +67,7 @@ export function addressFormat(rules: RuleValues = {}): AddressFormat {
   return (ADDRESS_FORMATS as readonly string[]).includes(f) ? f as AddressFormat : "first.last";
 }
 /** Business Rule office365.agent_mailbox: "No mailbox" means no SLIT mailbox is created for an agent. */
-export const agentMailboxOff = (rules: RuleValues = {}) => ruleText(rules, "office365.agent_mailbox", "Staff mailbox at slit.edu.au").trim().toLowerCase() === "no mailbox";
+export const agentMailboxOff = (rules: RuleValues = {}) => ruleText(rules, "office365.agent_mailbox", rtoWords("Staff mailbox at slit.edu.au")).trim().toLowerCase() === "no mailbox";
 
 type Env = (name: string) => string | undefined;
 const read = (env: Env, n: string) => (env(n) ?? "").trim();
@@ -79,7 +80,7 @@ export function planFor(kind: PersonKind, env: Env, rules: RuleValues = {}): Pla
     const sku = studentSku;
     return { kind, staff: false, domain: studentDomain, sku, licenceName: LICENCE_NAMES[sku] ?? sku };
   }
-  const domain = (read(env, "EF_MICROSOFT365_STAFF_DOMAIN") || "slit.edu.au").toLowerCase();
+  const domain = (read(env, "EF_MICROSOFT365_STAFF_DOMAIN") || rtoWords("@slit.edu.au").slice(1)).toLowerCase();
   const sku = ruleSku(rules, "office365.staff_license_fallback", STAFF_LICENCES) || read(env, "EF_MICROSOFT365_STAFF_SKU") || "STANDARDWOFFPACK_FACULTY";
   if (domain === studentDomain || sku === studentSku) throw new Error("staff_plan_invalid");
   return { kind, staff: true, domain, sku, licenceName: LICENCE_NAMES[sku] ?? sku };
@@ -298,7 +299,7 @@ export async function lookup(ports: Ports, kind: PersonKind, personId: string): 
 }
 
 function queryFor(person: Person, plan: Plan, env: Env, rules: RuleValues = {}) {
-  const domains = [plan.domain, read(env, "EF_MICROSOFT365_STUDENT_DOMAIN").toLowerCase(), (read(env, "EF_MICROSOFT365_STAFF_DOMAIN") || "slit.edu.au").toLowerCase()].filter(Boolean);
+  const domains = [plan.domain, read(env, "EF_MICROSOFT365_STUDENT_DOMAIN").toLowerCase(), (read(env, "EF_MICROSOFT365_STAFF_DOMAIN") || rtoWords("@slit.edu.au").slice(1)).toLowerCase()].filter(Boolean);
   const email = String(person.recordEmail ?? "").toLowerCase().trim();
   // The chosen format and first.last (addresses made before the format changed) are both looked up.
   const bases = [...new Set([localPart(person.fullName, addressFormat(rules)), localPart(person.fullName)])].filter(Boolean);

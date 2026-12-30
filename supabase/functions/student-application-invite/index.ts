@@ -1,3 +1,4 @@
+import { forTenant, provenPerson } from "../_shared/tenant.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { appToken, graphFor, type Graph, type Ports } from "../_shared/office365-provision.ts";
 import { loadRules } from "../_shared/business-rules.ts";
@@ -7,6 +8,7 @@ import { simpleEmailHtml } from "../_shared/email-html.ts";
 import { createClickSendProvider } from "../_shared/notification/sms.ts";
 import { normalizeMobile } from "../_shared/validation/phone.ts";
 import { heldBackMessage, sendAllowed, TESTING_MODE_CODE } from "../_shared/testing-mode.ts";
+import { rtoEnv } from "../_shared/per-rto.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -240,13 +242,13 @@ async function textLink(admin: any, kind: "student" | "guardian", id: string, li
   }
 }
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { headers });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const authorization = request.headers.get("Authorization") ?? "";
   if (!authorization.startsWith("Bearer ")) return json({ error: "Sign in before sending invitations." }, 401);
 
-  const env = (name: string) => Deno.env.get(name);
+  const env = (name: string) => rtoEnv(name);
   const url = env("SUPABASE_URL");
   const anon = env("SUPABASE_ANON_KEY") ?? env("SUPABASE_PUBLISHABLE_KEY");
   const service = env("SUPABASE_SERVICE_ROLE_KEY");
@@ -285,7 +287,7 @@ Deno.serve(async (request) => {
     if (created.error && !/already|registered|exists/i.test(created.error.message)) {
       return json({ error: "Your application could not be opened. Try again." }, 502);
     }
-    const link = await admin.auth.admin.generateLink({ type: "magiclink", email: found.email });
+    const link = await provenPerson(() => admin.auth.admin.generateLink({ type: "magiclink", email: found.email }));
     const tokenHash = link.data?.properties?.hashed_token;
     if (link.error || !tokenHash) return json({ error: "Your application could not be opened. Try again." }, 502);
     return json({ tokenHash, email: found.email });
@@ -404,4 +406,4 @@ Deno.serve(async (request) => {
   const sms = smsLink ? await textLink(admin, "student", invitation.id, smsLink,
     (name) => `SLIT: ${name ? `Hi ${name}, y` : "Y"}our application is ready to check and sign. Open it here:`) : "not_requested";
   return json({ ok: true, sms });
-});
+}));

@@ -5,6 +5,7 @@
 // unit-content under the type's own content type; the unit_contents row is written with the caller's token, so RLS, the size trigger
 // and the admin audit apply as for any other edit. One bad file never stops the others: every file gets its own result.
 // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): request shape and per-file results; sizes come from Business Rules.
+import { forTenant } from "../_shared/tenant.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { extractEntry, readArchive } from "../lms-bulk-worker/archive.ts";
 import { CATEGORIES, type Category, contentMatches, extensionOf, MIME, safeName, skipReason, storedTitle, titleFromName } from "./files.ts";
@@ -29,7 +30,7 @@ type Meta = { unitId?: string; category?: string; mode?: string; items?: Item[];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Result = { key: string; ok: boolean; id?: string; error?: string };
 
-Deno.serve(async (request) => {
+Deno.serve(forTenant(async (request) => {
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): upload checks shared with AI Bulk Upload; sizes from Business Rules, no new value.
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): upload checks shared with AI Bulk Upload; sizes from Business Rules, no new value.
@@ -278,4 +279,4 @@ Deno.serve(async (request) => {
   }
   for (const missing of wanted.keys()) results.push({ key: missing, ok: false, error: "This file is not in the ZIP or cannot be saved from it." });
   return json({ results, skipped });
-});
+}));

@@ -1,5 +1,5 @@
 import { supabase } from '@/pages/admin/lib/supabase';
-import { currentTenantSite } from '@/lib/tenantSite';
+import { rto } from '@/lib/rto';
 export type Definition = { id: string; name: string; auth_type: string; availability: string; description: string };
 export const isEnvironmentManaged = (definition?: Definition) => definition?.availability === 'environment_managed';
 export type Connection = { id: string; connector_id: string; status: string; last_success_at: string | null; updated_at: string; credential_configured: boolean; webhook_configured: boolean; can_operate: boolean };
@@ -11,7 +11,7 @@ export type Settings = { timeout_seconds: number; max_retries: number; alerts_en
 export type ServerSecret = { name: string; required: boolean; note: string; set: boolean };
 export type Snapshot = { serverSecrets?: Record<string, ServerSecret[]>; isAdmin: boolean; eligibleUsers: {id:string;label:string}[]; permissions: {connection_id:string;user_id:string;role:string}[]; eventAttempts: {id:string;event_id:string;status:string;code:string;created_at:string;correlation_id:string}[]; definitions: Definition[]; connections: Connection[]; jobs: Job[]; logs: Log[]; events: Event[]; registrations: { id:string; connection_id:string; provider_id:string; endpoint_url:string; event_types:string[] }[]; settings: Settings };
 export async function integrationRequest<T>(action: string, values: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('integrations-admin', { body: { ...values, action, tenantId: currentTenantSite()?.tenantId ?? null } });
+  const { data, error } = await supabase.functions.invoke('integrations-admin', { body: { ...values, action, tenantId: rto().id } });
   if (error) {
     let message = error.message;
     if (error.context instanceof Response) { try { message = (await error.context.clone().json()).error || message; } catch { /* preserve transport error */ } }
@@ -24,7 +24,7 @@ export async function integrationRequest<T>(action: string, values: Record<strin
 /** Access details for USI / VEVO / PRISMS / DataZoo, stored ahead of their connectors (integrations-credentials). Values never come back. */
 export type PendingCredentialFields = { apiKey: string; accountId: string; organisationCode: string; environment: 'test' | 'production' };
 export async function pendingCredentialRequest(action: 'save' | 'clear', connectionId: string, fields?: PendingCredentialFields): Promise<void> {
-  const { data, error } = await supabase.functions.invoke('integrations-credentials', { body: { action, connectionId, fields, tenantId: currentTenantSite()?.tenantId ?? null } });
+  const { data, error } = await supabase.functions.invoke('integrations-credentials', { body: { action, connectionId, fields, tenantId: rto().id } });
   if (error) {
     let message = error.message;
     if (error.context instanceof Response) { try { message = (await error.context.clone().json()).error || message; } catch { /* preserve transport error */ } }

@@ -5,6 +5,7 @@
  * opens in its drawer (?open=auditor:<id>) with everything the auditor opened, and "Stop now". Only an Admin or RTO Manager gives or stops
  * access, the CEO reads, Switch view is read-only.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -123,7 +124,7 @@ function NewDrawer({ access, today, onClose, onSaved }: { access: Access; today:
       <Field label="Auditor's name"><input className={input} maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} data-testid="auditor-name" /></Field>
       <Field label="Email" hint="The link and the sign-in codes go to this address."><input className={input} type="email" maxLength={254} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} data-testid="auditor-email" /></Field>
       <Field label="Organisation"><input className={input} maxLength={160} value={f.organisation} onChange={(e) => setF({ ...f, organisation: e.target.value })} data-testid="auditor-org" /></Field>
-      <Field label="Access ends on" hint={`At most ${maxDays} days from today (a SLIT setting).`}><DatePicker className={input} min={today} max={addDaysIso(today, maxDays)} value={f.endsOn} onChange={(e) => setF({ ...f, endsOn: e.target.value })} required /></Field>
+      <Field label="Access ends on" hint={brandText(`At most ${maxDays} days from today (a SLIT setting).`)}><DatePicker className={input} min={today} max={addDaysIso(today, maxDays)} value={f.endsOn} onChange={(e) => setF({ ...f, endsOn: e.target.value })} required /></Field>
       <fieldset className="space-y-2"><legend className="font-semibold text-foreground-900">What they see</legend>
         {AUDIT_PARTS.map(([k, label, hint]) => <label key={k} className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={f.parts.includes(k)} onChange={() => togglePart(k)} data-testid={`auditor-part-${k}`} />
           <span><b>{label}</b><span className="block text-xs text-foreground-500">{hint}</span></span></label>)}

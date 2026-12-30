@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, Modal } from '@/pages/admin/components/ui';
@@ -128,7 +129,7 @@ const stubRow = (e: RosterEntry): Row => ({
 // Sync state of one row: live while a job runs, else the student's latest import result, else imported / not imported.
 type Sync = { state: 'waiting' | 'syncing' | 'imported' | 'updated' | 'same' | 'review' | 'failed' | 'skipped' | 'held' | 'deleting' | 'deleted' | 'new'; note?: string; at?: string };
 const SYNC_LABEL: Record<Sync['state'], string> = { waiting: 'Waiting', syncing: 'Syncing…', imported: 'Imported', updated: 'Updated', same: 'Up to date',
-  review: 'Needs review', failed: 'Failed', skipped: 'Skipped (deleted in Skyline)', held: 'Held: fix first', deleting: 'Deleting…', deleted: 'Deleted', new: 'Not imported' };
+  review: 'Needs review', failed: 'Failed', skipped: brandText('Skipped (deleted in Skyline)'), held: 'Held: fix first', deleting: 'Deleting…', deleted: 'Deleted', new: 'Not imported' };
 const SYNC_TONE: Record<Sync['state'], 'success' | 'muted' | 'primary' | 'warn'> = { waiting: 'muted', syncing: 'primary', imported: 'success', updated: 'success', same: 'success',
   review: 'warn', failed: 'warn', skipped: 'muted', held: 'warn', deleting: 'primary', deleted: 'muted', new: 'muted' };
 function syncOf(r?: StudentResult & { at?: string }): Sync | null {
@@ -427,7 +428,7 @@ export default function AxcelerateStudentsOverview() {
       <Button variant="danger" icon="ri-delete-bin-line" disabled={typed !== 'DELETE'} onClick={() => void deleteAll()} data-testid="axcelerate-delete-all-confirm">Delete {imported.filter((r) => r.studentId).length} students</Button>
     </>}>
       <div className="space-y-3 text-sm">
-        <p>For testing. This deletes all {imported.filter((r) => r.studentId).length} students imported from aXcelerate from Skyline, each with everything linked to them: applications, Qualifications, unit results, documents, invoices and payments, batch places and history. It cannot be undone.</p>
+        <p>For testing. This deletes all {imported.filter((r) => r.studentId).length} {brandText("students imported from aXcelerate from Skyline, each with everything linked to them: applications, Qualifications, unit results, documents, invoices and payments, batch places and history. It cannot be undone.")}</p>
         <p>They come off the Skipped list, so Import all brings them back fresh from aXcelerate. Nothing is deleted in aXcelerate.</p>
         <label className="block">Type DELETE to confirm
           <input value={typed} onChange={(e) => setTyped(e.target.value)} className="mt-1 block min-h-[44px] w-full rounded-lg border border-background-300 bg-background-50 px-3 text-base" data-testid="axcelerate-delete-all-typed" /></label>
@@ -462,7 +463,7 @@ function StudentDrawer({ row: r, sync, busy, onImport, onClose, onRefreshed }: {
       {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): display of aXcelerate's course and status; no configurable value. */}
       <p>Not imported yet. aXcelerate's list shows {r.rosterCourse ? <strong>{r.rosterCourse}</strong> : 'no course'}{r.rosterStatus ? ` (${r.rosterStatus})` : ''}, aXcelerate contact {r.contactId}.</p>
       {sync && sync.state !== 'new' ? <p><Badge tone={SYNC_TONE[sync.state]}>{SYNC_LABEL[sync.state]}</Badge>{sync.note ? <span className="ml-2 text-red-700">{sync.note}</span> : null}</p> : null}
-      {sync?.state === 'skipped' ? <p className="text-foreground-600">This student was deleted in Skyline; restore them on the Skipped tab to import them again.</p> : null}
+      {sync?.state === 'skipped' ? <p className="text-foreground-600">{brandText("This student was deleted in Skyline; restore them on the Skipped tab to import them again.")}</p> : null}
     </div> : <div className="space-y-4">
       <p className="text-xs text-foreground-500">aXcelerate contact {r.contactId}{r.lastImported ? ` · last imported ${new Date(r.lastImported).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</p>
       <Section title="Open import problems" count={r.problems.length}>

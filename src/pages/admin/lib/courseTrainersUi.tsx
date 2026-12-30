@@ -1,12 +1,13 @@
 // COURSE-TRAINERS / AUTO-TRAINER (owner, 2026-12-08): the course trainer badges, the trainer picker options and the course checklist
 // (logic and RPC calls in courseTrainers.ts).
 // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): display only; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useMemo, useState } from "react";
 import { hoursText, splitTrainers, trainerTag, type CourseTrainer, type CtSource, type WeekHours } from "@/pages/admin/lib/courseTrainers";
 
 const SOURCE: Record<CtSource, { label: string; tone: string }> = {
   axcelerate: { label: "aXcelerate", tone: "bg-sky-50 text-sky-800 ring-sky-200" },
-  skyline: { label: "Skyline", tone: "bg-primary-50 text-primary-800 ring-primary-200" },
+  skyline: { label: brandText("Skyline"), tone: "bg-primary-50 text-primary-800 ring-primary-200" },
   manual: { label: "Manual", tone: "bg-background-100 text-foreground-700 ring-background-300" },
   onboarding: { label: "Onboarding", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
 };

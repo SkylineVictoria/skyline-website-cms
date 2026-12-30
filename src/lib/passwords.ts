@@ -1,4 +1,5 @@
 // hrRules: the lazily loaded rule getters (this file reaches the offline tests through enrolForm).
+import { brandText } from "./brandText";
 import { hrNumber, onHrRules } from "./hrRules";
 
 // PASSWORD-SIX (owner 2026-12-09: "password should be minimum 6 characters; enforce this rule on admin, student and staff, not different everywhere"): one rule for every account (admin, staff,
@@ -20,7 +21,7 @@ export function passwordProblem(password: string, confirmation?: string): string
 export function passwordRules(current?: string): { id: string; label: string; ok: (password: string) => boolean }[] {
   return [
     { id: "length", label: `At least ${MIN_PASSWORD_LENGTH} characters`, ok: (p) => p.length >= MIN_PASSWORD_LENGTH && p.length <= MAX_PASSWORD_LENGTH },
-    { id: "org", label: "Does not contain “Skyline” or “SLIT”", ok: (p) => p !== "" && !/skyline|slit/i.test(p) },
+    { id: "org", label: brandText("Does not contain “Skyline” or “SLIT”"), ok: (p) => p !== "" && !/skyline|slit/i.test(p) },
     ...(current === undefined ? [] : [{ id: "different", label: "Different from your current password", ok: (p: string) => p !== "" && p !== current }]),
   ];
 }

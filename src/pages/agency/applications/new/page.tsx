@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -192,7 +193,7 @@ export default function NewApplicationPage() {
         }
         if (role === "student") {
           // A student starts their own application: no student step, no agent to choose.
-          if (!studentId) throw new Error("Your student record could not be found. Ask your consultant or SLIT Administration.");
+          if (!studentId) throw new Error(brandText("Your student record could not be found. Ask your consultant or SLIT Administration."));
           // Every new application starts with: are you working with an agent? (owner 2026-11-26)
           const options = await studentAgencyOptions().catch(() => null);
           // STUDENT-ONE-APPLICATION (owner 2026-12-08: "disable new application"): a student with an application never starts
@@ -312,9 +313,9 @@ export default function NewApplicationPage() {
   if (agreementBlock) {
     return (
       <div data-testid="agreement-blocked">
-        <PageHeading eyebrow="Add New Form" title="New applications are paused" description="Your agency's agreement with SLIT does not allow new applications at the moment." />
+        <PageHeading eyebrow="Add New Form" title="New applications are paused" description={brandText("Your agency's agreement with SLIT does not allow new applications at the moment.")} />
         <div className="mt-6 max-w-2xl space-y-3"><PortalError message={agreementBlock} />
-          <p className="text-sm text-foreground-600">Existing applications and students continue as before. Contact SLIT about renewing the agreement.</p>
+          <p className="text-sm text-foreground-600">{brandText("Existing applications and students continue as before. Contact SLIT about renewing the agreement.")}</p>
           <Link to={paths.list} className={secondary}>Back to applications</Link></div>
       </div>
     );
@@ -384,7 +385,7 @@ export default function NewApplicationPage() {
                   {agentChoices.map((a) => <option key={a.id} value={a.id}>{a.name}{a.role === "agency_admin" ? " (business admin consultant)" : ""}{a.id === current?.agentId ? " · your consultant" : ""}</option>)}
                 </SearchableSelect>
                 <p className="mt-1 text-xs text-foreground-500">Your consultant from before is chosen. You can pick any consultant of {current?.businessName}.
-                  {" "}Not happy with any of them? <Link to="/agency/messages" className="font-semibold text-primary-700 underline-offset-2 hover:underline">Message SLIT</Link>.</p>
+                  {" "}Not happy with any of them? <Link to="/agency/messages" className="font-semibold text-primary-700 underline-offset-2 hover:underline">{brandText("Message SLIT")}</Link>.</p>
               </div>
             </div>
           ) : withAgency && ask ? (
@@ -405,13 +406,13 @@ export default function NewApplicationPage() {
                   <option value="">{!chosenBusinessId ? "Choose the agency first" : agentsLoading ? "Loading consultants…" : agentChoices.length ? "Select your consultant" : "This agency has no active consultants"}</option>
                   {agentChoices.map((a) => <option key={a.id} value={a.id}>{a.name}{a.role === "agency_admin" ? " (business admin consultant)" : ""}</option>)}
                 </SearchableSelect>
-                <p className="mt-1 text-xs text-foreground-500">Your consultant is not listed? Ask them to register with SLIT, or choose No for now.</p>
+                <p className="mt-1 text-xs text-foreground-500">{brandText("Your consultant is not listed? Ask them to register with SLIT, or choose No for now.")}</p>
               </div>
             </div>
           ) : null}
 
-          {yesBlocked ? <p className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">You applied to SLIT directly before. To work with an agency now, <Link to="/agency/messages" className="font-semibold underline">message SLIT</Link> to link you to it.</p> : null}
-          {noBlocked ? <p className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">You are recorded with {current?.businessName}{current?.agentName ? ` (${current.agentName})` : ""}. To apply without a consultant, <Link to="/agency/messages" className="font-semibold underline">message SLIT</Link>, or choose Yes.</p> : null}
+          {yesBlocked ? <p className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{brandText("You applied to SLIT directly before. To work with an agency now,")} <Link to="/agency/messages" className="font-semibold underline">{brandText("message SLIT")}</Link> to link you to it.</p> : null}
+          {noBlocked ? <p className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">You are recorded with {current?.businessName}{current?.agentName ? ` (${current.agentName})` : ""}. To apply without a consultant, <Link to="/agency/messages" className="font-semibold underline">{brandText("message SLIT")}</Link>, or choose Yes.</p> : null}
 
           {withAgency !== null && !yesBlocked && !noBlocked ? (
             <p className="mt-6 border-t border-background-200 pt-5 text-sm text-foreground-600">Continue opens the application wizard: upload your passport and documents, choose your course and intake, then tick the declarations and sign.</p>

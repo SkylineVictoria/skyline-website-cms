@@ -4,6 +4,7 @@
  * and provider suspension / cancellation notices (Std 9). The database sets each due date and appeal period (working days); this screen
  * records, lists and decides them. Overdue open cases show on Compliance › Compliance check.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -84,7 +85,7 @@ export default function ComplianceRegistersPage() {
       <div>
         <h1 className="font-heading text-2xl font-bold text-foreground-950">Complaints, privacy and notices</h1>
         {/* // rule-policy: technical privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): register labels and display; no configurable value. */}
-        <p className="text-sm text-foreground-500">Skyline sets the due dates and the 20-working-day appeal periods from the National Code, and the 30 days for data breaches and privacy requests. Record each case when it starts.</p>
+        <p className="text-sm text-foreground-500">{brandText("Skyline sets the due dates and the 20-working-day appeal periods from the National Code, and the 30 days for data breaches and privacy requests. Record each case when it starts.")}</p>
       </div>
       <button type="button" data-testid="case-add" onClick={() => setAdding(true)} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-1" />Record a {spec.one}</button>
     </header>
@@ -154,7 +155,7 @@ function AddCase({ kind, spec, today, onClose, onSaved }: { kind: Kind; spec: (t
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         <DatePicker className={`${box} mt-1 font-normal`} max={today} required value={opened} onChange={(e) => setOpened(e.target.value)} />
       </label>
-      <p className="text-xs text-foreground-500">Skyline sets the date it must be decided by.</p>
+      <p className="text-xs text-foreground-500">{brandText("Skyline sets the date it must be decided by.")}</p>
       {error ? <p role="alert" className="text-red-700">{error}</p> : null}
       <button type="button" data-testid="case-save" disabled={summary.trim().length < 3 || !opened} onClick={() => void save()} className="rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Save</button>
     </div>
@@ -203,7 +204,7 @@ function Decide({ c, spec, today, onClose, onSaved }: { c: Case; spec: (typeof K
       </label> : null}
       {c.kind === "complaint" || c.kind === "appeal" ? <label className="flex items-center gap-2"><input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} />Student referred to the external appeal (Overseas Students Ombudsman)</label> : null}
       {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
-      <p className="text-xs text-foreground-500">{c.kind === "data_breach" ? "A breach likely to cause serious harm must be reported to the OAIC and the people affected as soon as practicable; do not wait for the 30 days." : c.kind === "privacy_request" ? "A refusal needs written reasons and must tell the person they can complain to the OAIC." : "A refusal or report gives the student 20 working days to appeal; Skyline works out the date."}</p>
+      <p className="text-xs text-foreground-500">{c.kind === "data_breach" ? "A breach likely to cause serious harm must be reported to the OAIC and the people affected as soon as practicable; do not wait for the 30 days." : c.kind === "privacy_request" ? "A refusal needs written reasons and must tell the person they can complain to the OAIC." : brandText("A refusal or report gives the student 20 working days to appeal; Skyline works out the date.")}</p>
       {error ? <p role="alert" className="text-red-700">{error}</p> : null}
       <button type="button" data-testid="case-decide-save" disabled={!outcome || !on || missing} onClick={() => void save()} className="rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Save decision</button>
     </div>

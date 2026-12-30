@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -31,7 +32,7 @@ export default function FriendDrawer({ id, admin, onClose }: { id: string; admin
         {d.joinedAmountCents !== d.amountCents ? <p className="mt-1 text-foreground-600">It was {dollars(d.joinedAmountCents)} when the friend joined.</p> : null}{d.reason ? <p className="mt-1">{reasonWords(d.reason, d.reasonWords)}.</p> : null}
         {/* // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value. */}
         {d.usedCents > 0 ? <p className="mt-1">{dollars(d.usedCents)} used.{d.state === "approved" ? ` ${dollars(d.amountCents - d.usedCents)} waits for the next invoice.` : d.droppedCents > 0 ? ` ${dollars(d.droppedCents)} ended unused.` : ""}</p> : d.state === "approved" ? <p className="mt-1">It waits for the next unpaid invoice.</p> : null}
-        <ul className="m-0 mt-3 list-none space-y-1 p-0">{check(d.checks.started, "Started class", "Has not started class")}{check(d.checks.paid, "First fee paid and cleared", "First fee not paid and cleared")}{check(d.checks.noAgent, "No agent", "Has an agent")}{check(d.checks.notBefore, "Not a student or lead before", "Known to SLIT before")}{check(d.checks.local, "Citizen or permanent resident", "Citizen or permanent resident: not confirmed")}</ul>
+        <ul className="m-0 mt-3 list-none space-y-1 p-0">{check(d.checks.started, "Started class", "Has not started class")}{check(d.checks.paid, "First fee paid and cleared", "First fee not paid and cleared")}{check(d.checks.noAgent, "No agent", "Has an agent")}{check(d.checks.notBefore, "Not a student or lead before", brandText("Known to SLIT before"))}{check(d.checks.local, "Citizen or permanent resident", "Citizen or permanent resident: not confirmed")}</ul>
         {d.uses.map((u) => <p key={`${u.note}`} className="mt-2">{dollars(u.amountCents)} off invoice {u.invoice} (credit note {u.note}).</p>)}
         {admin && (open || d.state === "finance") && !ask ? <div className="mt-4 flex flex-wrap gap-2">
           {/* // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value. */}

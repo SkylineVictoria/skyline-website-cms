@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useInstitution } from "@/lib/digitalId";
@@ -28,7 +29,7 @@ export default function LetterCheckPage() {
   const issued = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" });
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-white text-[#23282D]">
-      <div className="px-6 py-5">{inst?.logo ? <img src={inst.logo} alt={inst.name || "SLIT"} className="h-[50px] w-[200px] object-contain object-left" /> : <span className="text-lg font-bold">{inst?.name}</span>}</div>
+      <div className="px-6 py-5">{inst?.logo ? <img src={inst.logo} alt={inst.name || brandText("SLIT")} className="h-[50px] w-[200px] object-contain object-left" /> : <span className="text-lg font-bold">{inst?.name}</span>}</div>
       {error ? <p role="alert" className="px-6 py-8 text-[17px]">{error}</p>
         : !result ? <p className="px-6 py-8 text-[17px] text-[#55595E]">Checking…</p>
         : result.valid ? (<>
@@ -49,7 +50,7 @@ export default function LetterCheckPage() {
           </div>
           <div className="flex flex-col gap-4 px-6 py-8">
             <h2 className="m-0 text-2xl font-bold">Do not rely on this letter</h2>
-            <p className="m-0 text-[17px] leading-normal text-[#3A3D41]">This letter was not issued by SLIT, or it has been cancelled.</p>
+            <p className="m-0 text-[17px] leading-normal text-[#3A3D41]">{brandText("This letter was not issued by SLIT, or it has been cancelled.")}</p>
             {inst?.phone ? <a href={`tel:${inst.phone.replace(/[^+0-9]/g, "")}`} className="flex min-h-[52px] items-center justify-center rounded-xl border border-[#9BA1A7] text-[17px] font-semibold text-[#23282D] no-underline">Call the college: {inst.phone}</a> : null}
           </div>
         </>)}

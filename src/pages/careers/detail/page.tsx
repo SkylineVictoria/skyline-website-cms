@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -21,7 +22,7 @@ export default function CareerDetailPage() {
   const title = job?.title ?? "Job";
   return (
     <>
-      <Seo title={`${title} | Careers | Skyline Institute Of Technology`} description={job ? `${EMPLOYMENT_TYPE_LABEL[job.employmentType]} · ${job.location}. ${job.description.slice(0, 150)}` : "Job opening at Skyline Institute Of Technology."} path={`/careers/${id}`}
+      <Seo title={brandText(`${title} | Careers | Skyline Institute Of Technology`)} description={job ? `${EMPLOYMENT_TYPE_LABEL[job.employmentType]} · ${job.location}. ${job.description.slice(0, 150)}` : brandText("Job opening at Skyline Institute Of Technology.")} path={`/careers/${id}`}
         jsonLd={[breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Careers", path: "/careers" }, { name: title, path: `/careers/${id}` }])]} />
       <PageHero title={title} breadcrumb="Careers" lead={job ? `${EMPLOYMENT_TYPE_LABEL[job.employmentType]} · ${job.location}${job.salary ? ` · ${job.salary}` : ""}` : undefined} />
       <section className="bg-background-50 py-section-sm">

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
@@ -95,7 +96,7 @@ export function ApplicantStatusBanner({ application, history, onChanged }: { app
           </ul>
         ) : (
           <p className="mt-2 text-sm text-foreground-700" data-testid="status-now-none">
-            {info.final ? "This application is finished; nothing more to do here." : "Nothing for you to do right now. SLIT admissions takes the next step and you will be told when it changes."}
+            {info.final ? "This application is finished; nothing more to do here." : brandText("Nothing for you to do right now. SLIT admissions takes the next step and you will be told when it changes.")}
           </p>
         )}
       </div>

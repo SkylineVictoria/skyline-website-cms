@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import MfaStepUp from "@/components/MfaStepUp";
@@ -20,7 +21,7 @@ const MODE_TEXT: Record<Overview["mode"], string> = {
   off: "Off: staff are not asked for a code.",
   // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA)
   setup: "Set-up period: staff see a reminder to set up an authenticator app; not yet required.",
-  required: "Required: every SLIT admin and staff login needs the authenticator code.",
+  required: brandText("Required: every SLIT admin and staff login needs the authenticator code."),
 };
 const day = (value: string | null) => value ? new Date(value).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne" }) : "";
 
@@ -58,8 +59,8 @@ export default function TwoStepSignInPanel() {
     <div className="rounded-lg border border-background-200 bg-white p-4 text-sm">
       <p className="font-semibold text-foreground-950"><i className="ri-shield-keyhole-line mr-1" aria-hidden="true" />{MODE_TEXT[data.mode]}</p>
       {/* // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA) */}
-      <p className="mt-1 text-foreground-700">{data.people.length - missing} of {data.people.length} staff logins have set it up; {data.adminsReady} SLIT admin{data.adminsReady === 1 ? "" : "s"}.
-        {data.mode !== "required" ? (data.adminsReady >= 2 ? " It can now be required." : ` It can be required once at least two SLIT admins have set it up (${2 - data.adminsReady} more).`) : ""}</p>
+      <p className="mt-1 text-foreground-700">{data.people.length - missing} of {data.people.length} staff logins have set it up; {data.adminsReady} {brandText("SLIT admin")}{data.adminsReady === 1 ? "" : "s"}.
+        {data.mode !== "required" ? (data.adminsReady >= 2 ? " It can now be required." : brandText(` It can be required once at least two SLIT admins have set it up (${2 - data.adminsReady} more).`)) : ""}</p>
       {/* // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA) */}
       <MfaStageControl mode={data.mode} adminsReady={data.adminsReady} people={data.people} onChanged={() => void load()} />
       <p className="mt-3 text-foreground-600">Also on <Link className="font-semibold text-primary-700 underline" to="/admin/business-rules?q=Two-step">All rules › Two-step sign-in</Link> (with its history). Agency users and students: {data.portalOptional ? "may set it up on their profile." : "not offered (setting off)."}</p>
@@ -76,7 +77,7 @@ export default function TwoStepSignInPanel() {
           <td className="px-3 py-2">{p.enrolled ? <span className="text-emerald-800">Set up {day(p.since)}</span> : <span className="text-amber-800">Not set up</span>}</td>
           <td className="px-3 py-2">{day(p.lastReset)}</td>
           <td className="px-3 py-2 text-right">{p.authUserId === data.me
-            ? <span className="text-xs text-foreground-500" title="Another SLIT admin resets yours">Your own</span>
+            ? <span className="text-xs text-foreground-500" title={brandText("Another SLIT admin resets yours")}>Your own</span>
             // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA)
             : <button type="button" disabled={!p.enrolled} title={p.enrolled ? undefined : "Nothing to reset: not set up yet"} className="rounded border border-background-300 px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50" onClick={() => { setResetFor(p); setReason(""); setResetError(""); }} data-testid="mfa-reset-open">Reset (lost phone)</button>}</td>
         </tr>)}</tbody>

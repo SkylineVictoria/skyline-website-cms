@@ -1,3 +1,4 @@
+import { rto } from "@/lib/rto";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { social, type Look } from "./api";
 export type PlatformId = "facebook" | "instagram" | "threads" | "linkedin" | "tiktok" | "youtube" | "x" | "google";
@@ -38,7 +39,7 @@ export async function putFile(file: File, folder: "media" | "permissions"): Prom
   const ext = OK[file.type];
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): file kinds and sizes the platforms take; no configurable value.
   if (!ext) throw new Error("Use a JPG or PNG picture, an MP4 video, or a PDF form."); if (file.size > 100 * 1048576) throw new Error("The file is larger than 100 MB.");
-  const tenant = (await import("@/lib/tenantSite")).currentTenantSite()?.tenantId ?? "main", path = `${tenant}/${folder}/${crypto.randomUUID()}.${ext}`;
+  const path = `${rto().founding ? "main" : rto().id}/${folder}/${crypto.randomUUID()}.${ext}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type }); if (error) throw new Error("The file could not be saved. Check your internet and try again."); return path;
 }
 const cache = new Map<string, Promise<string>>();

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { questionVariables } from "../../../../../supabase/functions/_shared/letter-questions";
 import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -209,8 +210,8 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     if (template || loo || afm || draft.kind !== "text" || isTemplateType(draft.category) || draft.header_html.trim() || draft.footer_html.trim()) return;
     let active = true;
     void listTemplateParts().then((parts) => {
-      const header = parts.find((p) => p.kind === "header" && p.name === "SLIT house letterhead")?.html ?? "";
-      const footer = parts.find((p) => p.kind === "footer" && p.name === "SLIT house footer")?.html ?? "";
+      const header = parts.find((p) => p.kind === "header" && p.name === brandText("SLIT house letterhead"))?.html ?? "";
+      const footer = parts.find((p) => p.kind === "footer" && p.name === brandText("SLIT house footer"))?.html ?? "";
       if (active && (header || footer)) setDraft((d) => (d.header_html.trim() || d.footer_html.trim() ? d : { ...d, header_html: header, footer_html: footer }));
     }, () => undefined);
     return () => { active = false; };
@@ -492,7 +493,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
         setPreview(await previewApplicationForm(printedParts(), String(data.id)));
         setAfmPreview(null);
       })}>{busy ? "Preparing…" : "Show the PDF"}</Button></>}>
-    <Field label="Application reference" hint="A submitted application, for example SLIT-2026-0148. Nothing is saved or sent.">
+    <Field label="Application reference" hint={brandText("A submitted application, for example SLIT-2026-0148. Nothing is saved or sent.")}>
       <TextInput value={afmPreview.reference} onChange={(e) => setAfmPreview({ ask: true, reference: e.target.value })} data-testid="application-form-test-reference" /></Field>
     {error && <p role="alert" className={ALERT}>{error}</p>}
   </Modal>;
@@ -526,7 +527,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
         <p className="mt-1 text-xs">The current version is kept on file; letters already made keep their own copy.</p>
       </div> : null}
       {draft.kind !== "email" && <div className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm" data-testid="template-used-for"><span className="text-foreground-600">Used for: </span><span className="font-semibold text-foreground-900">{({ student: "Students", employee: "Employees", agent: "Agents", agency: "Agencies", any: "Anyone" } as const)[loo ? "student" : draft.audience]}</span></div>}
-      {afm && <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-700" data-testid="application-form-help">This form prints a signed application: the PDF the student, the consultant and SLIT admissions get and keep. {"{{application.answers}}"} prints every answer, {"{{application.declarations}}"} the declarations as agreed, {"{{application.signatures}}"} the signature. Each save is a new version; an application keeps the version it was signed with.</p>}
+      {afm && <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-700" data-testid="application-form-help">{brandText("This form prints a signed application: the PDF the student, the consultant and SLIT admissions get and keep.")} {"{{application.answers}}"} prints every answer, {"{{application.declarations}}"} the declarations as agreed, {"{{application.signatures}}"} the signature. Each save is a new version; an application keeps the version it was signed with.</p>}
       {!template && !afm && <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="Kind of template">
         <label className="flex items-center gap-2"><input type="radio" checked={draft.kind === "text"} onChange={() => changeKind("text")} /> Letter or document to sign (rich text with placeholders)</label>
         {audience !== "agent" && <label className="flex items-center gap-2"><input type="radio" checked={draft.kind === "email"} onChange={() => changeKind("email")} /> Email</label>}

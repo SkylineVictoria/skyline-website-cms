@@ -1,5 +1,6 @@
 // STUDENT-SUPPORT-REGISTER (owner 2026-12-25): one case: the need, the support provided, the notes, the communications, the files and the history, with one next action.
 // rule-policy: technical student-support 2026-12-25 owner (STUDENT-SUPPORT-REGISTER): screen layout; the database checks the person, the status and the reasons again.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import HrDrawer from "@/components/hr/HrDrawer";
 import { ALERT, Badge, Choice, LINK, Saved } from "@/components/hr/HrUi";
@@ -120,7 +121,7 @@ export default function CaseDrawer({ id, readOnly = false, onClose }: { id: stri
           <p className="-mt-1 mb-2 text-xs text-foreground-600">{SOURCE_WORD[l.source]}{l.ref ? ` ${l.ref}` : ""} · {timeText(l.at)} · added by {l.linkedBy ?? "staff"}</p>
           {l.removedAt ? <p className="text-sm text-foreground-600">Taken off {timeText(l.removedAt)} by {l.removedBy}: {l.removedReason}</p> : l.messages ? <Messages items={l.messages} onError={setError} /> : <p className="whitespace-pre-wrap break-words text-sm">{l.body || "No words were kept for this one."}</p>}</Section>)
           : <p className="text-sm text-foreground-600">No communication is linked. Open a message in the student&apos;s Communications folder and choose Add to Student Support.</p>}</div>
-      : <ol key="history" className="fade-in space-y-3 text-sm" data-testid="support-history">{[...c.history].reverse().map((h) => <li key={h.id} className="border-l-2 border-background-300 pl-3"><p><b className="font-semibold">{h.action}</b> <span className="text-xs text-foreground-600">{h.by ?? "Skyline"}, {timeText(h.at)}</span></p>{changeLines(h).map((t) => <p key={t} className="whitespace-pre-wrap break-words text-foreground-700">{t}</p>)}{h.reason ? <p className="text-foreground-700">Reason: {h.reason}</p> : null}</li>)}</ol>}
+      : <ol key="history" className="fade-in space-y-3 text-sm" data-testid="support-history">{[...c.history].reverse().map((h) => <li key={h.id} className="border-l-2 border-background-300 pl-3"><p><b className="font-semibold">{h.action}</b> <span className="text-xs text-foreground-600">{h.by ?? brandText("Skyline")}, {timeText(h.at)}</span></p>{changeLines(h).map((t) => <p key={t} className="whitespace-pre-wrap break-words text-foreground-700">{t}</p>)}{h.reason ? <p className="text-foreground-700">Reason: {h.reason}</p> : null}</li>)}</ol>}
     </div>}
   </HrDrawer>
     {c && step ? isEntry(step) ? <EntryForm c={c} step={step} onClose={() => setStep(null)} onDone={done} /> : step.kind === "change" ? <ChangeForm c={c} onClose={() => setStep(null)} onDone={done} /> : <WordsForm c={c} step={step} onClose={() => setStep(null)} onDone={done} /> : null}

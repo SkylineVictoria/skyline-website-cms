@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -80,7 +81,7 @@ export default function LmsCompletionPage() {
   const saveSigner = async () => {
     if (!signTemplate || !signName.trim()) return;
     setBusy("signer");
-    try { await saveCertificateTemplate(signTemplate.id, { ...draftOfCertificate(signTemplate), signer_name: signName.trim(), signer_title: signTitle.trim() || null }); say(`${signName.trim()} will sign SLIT's certificates.`); await loadSigner(); }
+    try { await saveCertificateTemplate(signTemplate.id, { ...draftOfCertificate(signTemplate), signer_name: signName.trim(), signer_title: signTitle.trim() || null }); say(brandText(`${signName.trim()} will sign SLIT's certificates.`)); await loadSigner(); }
     catch (e) { setError(e instanceof Error ? e.message : "The signatory could not be saved."); } finally { setBusy(""); }
   };
 
@@ -169,7 +170,7 @@ export default function LmsCompletionPage() {
       {l}{counts[t] !== null ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 text-xs">{counts[t]}</span> : null}</button>)}</nav>
 
     {noSigner ? <section data-testid="completion-signer-setup" className="rounded-xl border border-amber-300 bg-amber-50 p-4">
-      <p className="text-sm font-semibold text-amber-900">Name who signs SLIT's certificates (once)</p>
+      <p className="text-sm font-semibold text-amber-900">{brandText("Name who signs SLIT's certificates (once)")}</p>
       {signTemplate ? <div className="mt-2 flex flex-wrap gap-2">
         {/* // rule-policy: technical cert-signer 2026-12-22 owner (CERT-SIGNER): part of the rule recorded in fixedRules.ts; no configurable value. */}
         <input aria-label="Signatory name" className="rounded-md border border-amber-300 bg-white px-2 py-1.5 text-sm" maxLength={80} placeholder="Full name" value={signName} onChange={(e) => setSignName(e.target.value)} />

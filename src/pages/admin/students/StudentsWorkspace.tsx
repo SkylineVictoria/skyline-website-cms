@@ -4,6 +4,7 @@
 // (course, cohort / intake, agent, business, sign-in, application stage), the to-do chips (Needs attention, No intake, Needs placement,
 // PRISMS to report) with their lists, sort, group and pages of 50. A row opens the student page (Qualification tab); the row menu keeps every
 // Students-list action (Edit, Change application status, Invite, Open application, Disable / Enable, Delete).
+import { brandText } from "@/lib/brandText";
 import { lettersWaiting } from "@/lib/studentLetters";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
@@ -82,7 +83,7 @@ const ATTENTION: { id: AttentionId; action: string; why: string; icon: string; t
   { id: "tasks", action: "Finish open tasks", why: "Open tasks on the Qualification", icon: "ri-task-line", tone: "bg-secondary-100 text-secondary-900" },
   { id: "outside", action: "Decide outside units", why: "Units from elsewhere waiting for a decision", icon: "ri-git-merge-line", tone: "bg-background-200 text-foreground-700" },
   // STUDENT-LETTERS (owner 2026-12-23): a letter the student asked for waits for staff (Letter requests)
-  { id: "letters", action: "Answer letter request", why: "A letter the student asked for waits for SLIT", icon: "ri-mail-open-line", tone: "bg-amber-100 text-amber-800" },
+  { id: "letters", action: "Answer letter request", why: brandText("A letter the student asked for waits for SLIT"), icon: "ri-mail-open-line", tone: "bg-amber-100 text-amber-800" },
 ];
 const todoOf = (e: EnrolmentRow | null) => (e ? e.problems + e.openTasks + (e.outsidePending ?? 0) : 0);
 const nameOf = (i: Item) => i.student?.name || i.enrolment?.studentName || "";

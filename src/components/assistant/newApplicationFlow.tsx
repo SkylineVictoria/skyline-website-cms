@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { titleFromGender } from "@/pages/agency/lib/wizardFinish";
 import type { ReactNode } from "react";
 import type { Bot, Choice } from "@/components/assistant/AssistantShell";
@@ -266,7 +267,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
     },
   });
   const askContact = (values: Values) => bot.ask({
-    prompt: <p>Who should Skyline call in an emergency for {who(values)}?<span className="block text-xs text-foreground-500">Their full name and phone, e.g. Ravi Sharma +91 98765 43210</span></p>,
+    prompt: <p>{brandText("Who should Skyline call in an emergency for")} {who(values)}?<span className="block text-xs text-foreground-500">Their full name and phone, e.g. Ravi Sharma +91 98765 43210</span></p>,
     placeholder: "Name and phone",
     onAnswer: async (v) => {
       const { name, phone } = splitContact(v);
@@ -404,7 +405,7 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
           });
           await finish();
         };
-        if (!intakes.length) { bot.say(<p>{course.code} has no start date open yet; the student or Skyline picks it later.</p>); await choose(null); return; }
+        if (!intakes.length) { bot.say(<p>{course.code} {brandText("has no start date open yet; the student or Skyline picks it later.")}</p>); await choose(null); return; }
         bot.ask({ prompt: <p>When would {firstName || "the student"} like to start?</p>, input: "none", chips: intakes.slice(0, 8).map((i, n) => { const r = runFor(i); return { label: r ? prereqStartText(r.date, i.joinDate ?? i.startDate) : i.display, value: String(n), testid: "assistant-intake" }; }),
           onAnswer: (n) => choose(intakes[Number(n)]) });
       },

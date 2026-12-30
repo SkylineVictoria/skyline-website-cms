@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import type { SigningView } from "@/lib/signingApi";
 import { conditionValues } from "../../../supabase/functions/_shared/agent-form";
 import { conditionHolds, type AddedField } from "../../../supabase/functions/_shared/document-form";
@@ -51,7 +52,7 @@ export const QUESTIONS: Array<{ key: string; label: string; short: string; attac
   { key: "works_with_sub_agents", label: "Do you work, or have you worked, with sub-agents?", short: "Sub-agents", follow: { key: "sub_agent_names", label: "Names of the sub-agent agencies", required: true, long: false } },
 ];
 export const NUMBERS: Array<[string, string]> = [["agent_years_as_education_agent", "Years as an agent"], ["students_recruited_per_year", "Students a year"], ["number_of_offices", "Offices"],
-  ["staff_count", "Staff"], ["slit_recruitment_target", "SLIT target a year"]];
+  ["staff_count", "Staff"], ["slit_recruitment_target", brandText("SLIT target a year")]];
 export const SERVICES = ["Course counselling", "Applications and admissions", "Student visa applications", "Pre-departure briefing", "Accommodation", "Airport pickup", "Health cover (OSHC)", "English test preparation"];
 export const COUNTRIES = ["Canada", "United Kingdom", "United States", "New Zealand", "Ireland"];
 export const POSITIONS = F04_POSITIONS;

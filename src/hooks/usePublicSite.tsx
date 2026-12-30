@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { fallbackSiteData, loadPublicSiteData, type PublicSiteData } from "@/lib/publicData";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { rto } from "@/lib/rto";
 import { supabase } from "@/pages/admin/lib/supabase";
 import TenantLoader, { cacheBrand } from "@/components/TenantLoader";
 
@@ -31,7 +31,7 @@ export function PublicSiteProvider({ children }: { children: ReactNode }) {
   const [resolved, setResolved] = useState(false);
   const [overlay, setOverlay] = useState<"fading" | "gone">("fading");
   const revisionRef = useRef<number | null>(null);
-  const tenantRef = useRef<string | null>(null);
+  const tenantRef = useRef<string | null>(rto().id);
 
   const load = useCallback(async (silent: boolean) => {
     // A route refresh and the initial load must never fan out into concurrent
@@ -49,13 +49,12 @@ export function PublicSiteProvider({ children }: { children: ReactNode }) {
       // Remember this site's branding (cms_settings.name / logo / primary_color) for a branded loader on the next visit.
       cacheBrand({ name: next.settings.name, logoUrl: next.settings.logo, primary: next.theme?.primaryColor });
       revisionRef.current = next.publicVersion ?? null;
-      tenantRef.current = next.tenantSite?.tenantId ?? null;
       setResolved(true);
       setStatus("ready");
       setError(null);
     } catch (e) {
       const message = e instanceof Error ? e.message : "Could not load website content.";
-      if (silent && !requestWebsiteDomain()) {
+      if (silent) {
         // Background refresh failed: keep whatever is already on screen.
         return;
       }
@@ -87,7 +86,6 @@ export function PublicSiteProvider({ children }: { children: ReactNode }) {
       const { data: revision, error: revisionError } = await supabase.rpc("cms_public_revision");
       if (disposed) return;
       if (revisionError) {
-        if (requestWebsiteDomain()) { setResolved(false); setStatus("error"); setError("Website unavailable."); }
         return;
       }
       if (revision.contentVersion !== revisionRef.current) await refresh();

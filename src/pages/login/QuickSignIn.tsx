@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -8,9 +9,9 @@ import { loadAuthProviders, rememberSignUpIntent, sendPhoneCode, signInWithProvi
 const SHOW_MORE = false;
 
 const NOT_ON: Record<"google" | "facebook" | "phone", string> = {
-  google: "Google sign-in isn't switched on yet. Use your email for now, or ask SLIT Administration.",
-  facebook: "Facebook sign-in isn't switched on yet. Use your email for now, or ask SLIT Administration.",
-  phone: "Phone sign-in isn't switched on yet. Use your email for now, or ask SLIT Administration.",
+  google: brandText("Google sign-in isn't switched on yet. Use your email for now, or ask SLIT Administration."),
+  facebook: brandText("Facebook sign-in isn't switched on yet. Use your email for now, or ask SLIT Administration."),
+  phone: brandText("Phone sign-in isn't switched on yet. Use your email for now, or ask SLIT Administration."),
 };
 
 /**

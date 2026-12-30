@@ -1,5 +1,6 @@
 // STUDENT-BOARD (owner 2026-12-23): News from SLIT ("I have read it", or "I am coming" for an event) and the student's alerts.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { board, day, dayTime, messageOf, newsKind, useBoardData, type Alert, type News } from "@/lib/board";
 import { Big, States } from "./parts";
@@ -10,7 +11,7 @@ export function NewsList() {
   const [err, setErr] = useState("");
   const mark = async (id: string, what: string) => { setBusy(id + what); setErr(""); try { await board("board_news_mark", { p_id: id, p_what: what }, true); again(); } catch (e) { setErr(messageOf(e)); } finally { setBusy(""); } };
   return <div className="space-y-3">
-    <h1 className="font-heading text-xl font-bold text-[#23282D]">News from SLIT</h1>
+    <h1 className="font-heading text-xl font-bold text-[#23282D]">{brandText("News from SLIT")}</h1>
     {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
     <States loading={loading} error={error} empty={!data?.length} onAgain={again} emptyText="No news right now.">
       <ul className="space-y-3" data-testid="board-news">
@@ -53,7 +54,7 @@ export function AlertsList({ go }: { go: Go }) {
   return <div className="space-y-3">
     <div className="flex items-center justify-between"><h1 className="font-heading text-xl font-bold text-[#23282D]">Alerts</h1>
       {unread ? <button type="button" className="min-h-[44px] text-sm font-semibold text-[#9A4A06]" onClick={() => void board("board_alerts_read", {}, true).then(again)} data-testid="board-alerts-all">Mark all as read</button> : null}</div>
-    <p className="rounded-2xl bg-background-50 p-3 text-xs text-foreground-600" data-testid="board-no-phone-alerts">Alerts show here in Skyline only. Phone alerts are not available yet.</p>
+    <p className="rounded-2xl bg-background-50 p-3 text-xs text-foreground-600" data-testid="board-no-phone-alerts">{brandText("Alerts show here in Skyline only. Phone alerts are not available yet.")}</p>
     <States loading={loading} error={error} empty={!data?.length} onAgain={again} emptyText="No alerts.">
       <ul className="divide-y divide-background-100 overflow-hidden rounded-2xl border border-background-200 bg-white" data-testid="board-alerts">
         {data?.map((a) => <li key={a.id}><button type="button" onClick={() => void openAlert(a)} className="flex min-h-[60px] w-full items-center gap-3 p-3 text-left hover:bg-background-50">

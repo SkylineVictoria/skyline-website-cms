@@ -4,6 +4,7 @@
 // them, and the rest of the form (passport, ...) follows in the wizard. Closing before that saves nothing (no empty student).
 // The agency and consultant come from Add student (admin) or from the agent filling the form (agency portal); a SLIT admin with no
 // consultant chosen adds a direct student (SLIT's own business), as before.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import EmailField from "@/components/identity/EmailField";
 import EmailWhereLink from "@/components/identity/EmailWhereLink";
@@ -88,7 +89,7 @@ export default function EnrolmentFirstStep({ area, businessId, agentId, profileI
     if (!lastName.trim()) errors.lastName = "Enter the last name.";
     const emailIssue = validateEmail(address);
     if (emailIssue) errors.email = emailIssue;
-    if (area === "portal" && !agent) errors.form = "Your consultant record could not be found. Ask your agency's Global Admin or SLIT.";
+    if (area === "portal" && !agent) errors.form = brandText("Your consultant record could not be found. Ask your agency's Global Admin or SLIT.");
     setField(errors); setError(""); setEmailError(null);
     if (Object.keys(errors).length) { if (errors.form) setError(errors.form); return; }
     setBusy(true);
@@ -120,7 +121,7 @@ export default function EnrolmentFirstStep({ area, businessId, agentId, profileI
 
   const input = (bad: boolean) => `w-full rounded-md border bg-background-50 px-3 py-2.5 text-sm text-foreground-950 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40 ${bad ? "border-red-400" : "border-background-300"}`;
   const who = area === "cms"
-    ? [business?.name ?? (businessId ? "" : "SLIT (direct student)"), business?.direct || !agentId ? "no consultant" : agent?.name ?? ""].filter(Boolean).join(" · ")
+    ? [business?.name ?? (businessId ? "" : brandText("SLIT (direct student)")), business?.direct || !agentId ? "no consultant" : agent?.name ?? ""].filter(Boolean).join(" · ")
     : agent ? `Consultant: ${agent.name}` : "";
   return <div className="mx-auto max-w-2xl space-y-5 px-4 py-6" data-testid="enrolment-first-step">
     <div>

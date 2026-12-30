@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useState } from "react";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
@@ -140,7 +141,7 @@ export default function SeoPage() {
             <div className="rounded-md border border-background-200 bg-background-100 p-4">
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-foreground-500">Search preview</p>
               <p className="text-[15px] font-medium text-primary-700">{draft.title || "Page title"}</p>
-              <p className="text-xs text-foreground-500">slit.edu.au{draft.path}</p>
+              <p className="text-xs text-foreground-500">{brandText("slit.edu.au")}{draft.path}</p>
               <p className="mt-0.5 text-label text-foreground-700">{draft.description || "Meta description preview."}</p>
             </div>
           </div>

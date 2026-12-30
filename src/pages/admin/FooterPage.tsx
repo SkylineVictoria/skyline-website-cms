@@ -10,7 +10,7 @@ import { tenantThemeStyle } from "@/lib/tenantTheme";
 import { FOOTER_LIMITS, validateFooterLinks } from "@/config/cmsLimits";
 import SiteFooterView, { type FooterViewModel } from "@/components/feature/SiteFooterView";
 import { footerLinks as builtInQuickLinks, studentLinks as builtInStudentLinks } from "@/data/site";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { otherRto } from "@/lib/rto";
 import { footerLogos } from "@/config/brandFallbacks";
 import { publicLikeSettings } from "@/pages/admin/lib/previewModels";
 
@@ -29,7 +29,7 @@ export default function FooterPage() {
 
   const set = <K extends keyof FooterConfig>(key: K, value: FooterConfig[K]) => setDraft((d) => ({ ...d, [key]: value }));
   // Same rule as the public data layer: a tenant or a configured footer uses the saved links; the legacy site otherwise shows its built-in links.
-  const usesSaved = Boolean(requestWebsiteDomain()) || Boolean(draft.linksConfigured);
+  const usesSaved = otherRto() || Boolean(draft.linksConfigured);
   const links = (key: LinkColumn) => (usesSaved ? draft[key] ?? [] : key === "quickLinks" ? builtInQuickLinks : builtInStudentLinks).map((l) => ({ label: l.label, to: l.to }));
   const setLinks = (key: LinkColumn, next: { label: string; to: string }[]) => setDraft((d) => ({ ...d, linksConfigured: true, [key]: next }));
 
@@ -49,7 +49,7 @@ export default function FooterPage() {
   const settings = data.settings;
   // The preview feeds the SAME footer component the public site uses with the unsaved form state (links, titles, text) and the site theme.
   const shown = publicLikeSettings(settings);
-  const logos = footerLogos(settings.logo, Boolean(requestWebsiteDomain()));
+  const logos = footerLogos(settings.logo, otherRto());
   const model: FooterViewModel = {
     footer: draft,
     quickLinks: links("quickLinks"),

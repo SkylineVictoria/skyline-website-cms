@@ -2,6 +2,7 @@
 // "the teacher just clicks a button and it's done"; the mock-up approved: "make it a vertical view as other pages and give it a link on the
 // menu"). Courses › Batches › Units › the unit's class days (delivered once they end, else Reschedule) and its students (hours delivered to each, unit state).
 // The hours come from the timetable (each class's planned length); nothing is typed. Admin / RTO Manager see every batch, a trainer their own.
+import { brandText } from "@/lib/brandText";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -97,7 +98,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
   const short = unit && unit.needed ? Math.max(0, Number(unit.needed) - Number(unit.planned)) : 0;
   return (
     // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
-    <FourColumn title={view?.title ?? "Hours delivered"} eyebrow={view?.eyebrow} intro={view?.intro ?? "A unit is complete only when SLIT has delivered its RTO hours to the student and the assessment and office use are done. Every class counts as delivered once it ends; a class that cannot run is rescheduled, never cancelled. The hours come from the timetable. Student attendance does not change the hours; classes while a student is deferred or suspended don't count for them (their catch-up does)."}>
+    <FourColumn title={view?.title ?? "Hours delivered"} eyebrow={view?.eyebrow} intro={view?.intro ?? brandText("A unit is complete only when SLIT has delivered its RTO hours to the student and the assessment and office use are done. Every class counts as delivered once it ends; a class that cannot run is rescheduled, never cancelled. The hours come from the timetable. Student attendance does not change the hours; classes while a student is deferred or suspended don't count for them (their catch-up does).")}>
       <Column n={1} title="Courses">
         <input aria-label="Search courses" placeholder="Search courses" className={`${inputClass} mb-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
         {shownCourses.map((c) => <Pick key={c.id} active={c.id === courseId} onClick={() => { setCourseId(c.id); setNotice(""); setError(""); }}>

@@ -31,10 +31,11 @@ export function newPasswordRefusal(password: unknown, min: number): Refusal | nu
 
 /** Why this session may not do it; null when it may. "change" is the form in My profile, "set" a page opened from an emailed link, "reset" the link itself. */
 // rule-policy: security change-password 2026-12-24 owner (CHANGE-PASSWORD): only the person, active logins only, the code first, five tries; fixed rules, no configurable value.
-export function sessionRefusal(state: PasswordState | null, action: "change" | "set" | "reset"): Refusal | null {
+export function sessionRefusal(state: PasswordState | null, action: "change" | "set" | "reset" | "switch"): Refusal | null {
   if (!state) return no(401, "session_expired", MESSAGES.expired);
   if (state.switched) return no(403, "switch_view", MESSAGES.switched);
   if (state.inactive) return no(403, "inactive", MESSAGES.inactive);
+  if (action === "switch") return null;
   if (action === "reset") return state.asked > 0 ? no(429, "too_many", MESSAGES.asked) : null;
   if (state.mfa && !state.codeFresh) return no(403, "mfa_required", MESSAGES.code);
   if (action === "set") return state.mayset ? null : no(403, "link_needed", MESSAGES.link);

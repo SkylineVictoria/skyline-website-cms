@@ -26,7 +26,7 @@ export default function OtherFeesSettings() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.from("letter_other_fees").select("id,label,amount_cents,is_active,sort").is("tenant_id", null).order("sort");
+    const { data, error: e } = await supabase.from("letter_other_fees").select("id,label,amount_cents,is_active,sort").order("sort");
     if (e) { setError(e.message); setRows([]); return; }
     const list = (data ?? []).map(toRow); setRows(list); setSaved(JSON.stringify(list)); setError("");
   }, []);

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -96,7 +97,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
         const r = await supabase.rpc("student_my_profile");
         if (r.error) { if (live) setError(r.error.message); return; }
         const v = (r.data ?? null) as { student_id?: string; profile?: Record<string, unknown>; photo_path?: string | null } | null;
-        if (!v?.student_id) { if (live) setError("Your student record is not linked to this account yet. Please contact SLIT."); return; }
+        if (!v?.student_id) { if (live) setError(brandText("Your student record is not linked to this account yet. Please contact SLIT.")); return; }
         id = v.student_id; mine = v;
       }
       const [s, p, m, ownPhoto] = await Promise.all([
@@ -182,7 +183,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
       complete={!c.issues.length} summary={c.issues.length ? c.issues.join(" · ") : c.rows.map((r) => r.value).slice(0, 2).join(" · ")}
       onToggle={(o) => setOpen((prev) => { const next = new Set(prev); if (o) next.add(c.key); else next.delete(c.key); return next; })}>
       {c.issues.length ? <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-sm text-amber-900">{c.issues.map((i) => <p key={i} className="flex items-center gap-1.5"><i className="ri-error-warning-line" aria-hidden="true" />{i}</p>)}
-        {self ? <p className="mt-1 text-xs">Please send this to SLIT in <Link to="/agency/messages" className="font-semibold text-amber-950 underline">Messages</Link> so your record can be updated.</p> : null}</div> : null}
+        {self ? <p className="mt-1 text-xs">{brandText("Please send this to SLIT in")} <Link to="/agency/messages" className="font-semibold text-amber-950 underline">Messages</Link> so your record can be updated.</p> : null}</div> : null}
       {/* // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value. */}
       {c.rows.length ? <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">{c.rows.map((r) => <div key={r.key} className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 text-label leading-5">
         <dt className="truncate text-foreground-500" title={r.label}>{r.label}</dt><dd className="break-words text-foreground-900">{self ? r.value.replace(" (ask the student)", "") : r.value}</dd></div>)}</dl>
@@ -213,12 +214,12 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
       {c.issues.length ? <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-sm text-amber-900">
         {c.issues.map((i) => <p key={i} className="flex items-center gap-1.5"><i className="ri-error-warning-line" aria-hidden="true" />{i}</p>)}
         {c.fields ? <button type="button" onClick={() => startEdit(c.key, c.fields!)} className="mt-1 text-xs font-semibold text-amber-950 underline">Fix it with Edit</button>
-          : self ? <p className="mt-1 text-xs">Please send this to SLIT in <Link to="/agency/messages" className="font-semibold text-amber-950 underline">Messages</Link> so your record can be updated.</p>
+          : self ? <p className="mt-1 text-xs">{brandText("Please send this to SLIT in")} <Link to="/agency/messages" className="font-semibold text-amber-950 underline">Messages</Link> so your record can be updated.</p>
           : <button type="button" onClick={goFix} className="mt-1 text-xs font-semibold text-amber-950 underline">Fix it in the AVETMISS section</button>}
       </div> : null}
       {/* // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value. */}
       {c.fields && editing?.key === c.key ? <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid={`profile-edit-${c.key}`}>
-        {lockShown && c.fields.some(([k]) => STUDENT_LOCKED_FIELDS.has(k)) ? <p className="flex items-center gap-1.5 text-xs text-foreground-600" data-testid="profile-locked-note"><i className="ri-lock-line" aria-hidden="true" />{self ? "Your" : "The student's"} name, title, gender, date and place of birth, nationality and citizenship can only be corrected by SLIT staff: <Link to="/agency/messages" className="font-semibold text-primary-700 underline">ask in Messages</Link>.</p> : null}
+        {lockShown && c.fields.some(([k]) => STUDENT_LOCKED_FIELDS.has(k)) ? <p className="flex items-center gap-1.5 text-xs text-foreground-600" data-testid="profile-locked-note"><i className="ri-lock-line" aria-hidden="true" />{self ? "Your" : "The student's"} {brandText("name, title, gender, date and place of birth, nationality and citizenship can only be corrected by SLIT staff:")} <Link to="/agency/messages" className="font-semibold text-primary-700 underline">ask in Messages</Link>.</p> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{c.fields.filter(([k]) => canEdit(k)).map(([k, label]) => <label key={k} className="block text-xs font-semibold text-foreground-700">{label}
           {CHOICES[k] ? <SearchableSelect value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT}>
             <option value="">Choose…</option>{(CHOICES[k].includes(editing.values[k] ?? "") || !editing.values[k] ? CHOICES[k] : [editing.values[k], ...CHOICES[k]]).map((o) => <option key={o} value={o}>{o}</option>)}</SearchableSelect>
@@ -233,7 +234,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
       </form> : <>
       {c.rows.length ? <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">{c.rows.map((r) => <div key={r.key} className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 text-label leading-5">
         <dt className="truncate text-foreground-500" title={r.label}>{r.label}</dt><dd className="break-words text-foreground-900">{self ? r.value.replace(" (ask the student)", "") : r.value}
-          {lockShown && STUDENT_LOCKED_FIELDS.has(r.key) ? <span className="ml-1.5 inline-flex items-center gap-1 text-2xs text-foreground-500" data-testid={`profile-locked-${r.key}`}><i className="ri-lock-line" aria-label="Locked" /><Link to="/agency/messages" className="underline hover:text-primary-700">Ask SLIT staff to correct this</Link></span> : null}</dd></div>)}</dl>
+          {lockShown && STUDENT_LOCKED_FIELDS.has(r.key) ? <span className="ml-1.5 inline-flex items-center gap-1 text-2xs text-foreground-500" data-testid={`profile-locked-${r.key}`}><i className="ri-lock-line" aria-label="Locked" /><Link to="/agency/messages" className="underline hover:text-primary-700">{brandText("Ask SLIT staff to correct this")}</Link></span> : null}</dd></div>)}</dl>
         : <p className="text-sm text-foreground-500">Not recorded</p>}
       {c.fields ? <button type="button" onClick={() => startEdit(c.key, c.fields!)} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary-700 hover:underline" data-testid={`profile-edit-open-${c.key}`}>
         <i className="ri-edit-line" aria-hidden="true" />Edit</button> : null}

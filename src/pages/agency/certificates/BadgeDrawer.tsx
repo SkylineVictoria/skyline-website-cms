@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { makeBadge } from "@/lib/certificateBadge";
@@ -31,7 +32,7 @@ export default function BadgeDrawer({ certificate: c, onClose }: { certificate: 
       <a href={badge?.linkedIn ?? undefined} aria-disabled={!badge?.linkedIn} target="_blank" rel="noopener noreferrer" data-testid="badge-linkedin" className={`block w-full rounded-md border border-background-300 px-4 py-2.5 text-center font-semibold text-foreground-800 ${badge?.linkedIn ? "hover:bg-background-100" : "opacity-50"}`}>Add to LinkedIn</a>
       <p className="pt-1 text-foreground-600">Send the file you download. A screenshot loses the signed record.</p>
       <details className="text-foreground-600"><summary className="cursor-pointer font-semibold text-foreground-800">What is in it?</summary>
-        <p className="mt-1">Your name, the course and the document number, signed by Skyline. Not your contact details, date of birth or results. An employer can check it on Skyline's Check a certificate page.</p></details>
+        <p className="mt-1">{brandText("Your name, the course and the document number, signed by Skyline. Not your contact details, date of birth or results. An employer can check it on Skyline's Check a certificate page.")}</p></details>
     </div>
   </Drawer>;
 }

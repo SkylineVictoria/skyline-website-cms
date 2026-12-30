@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -130,12 +131,12 @@ export const fetchEmailPeople =(personType: PersonType, q = "") => call<{ people
 
 /** The checklist both screens show, in the order to fix things. */
 export function m365Checklist(s: Microsoft365Status | null): Array<{ key: string; label: string; state: CheckState; detail: string }> {
-  const slit = s?.domains.find((d) => d.name === "slit.edu.au");
+  const slit = s?.domains.find((d) => d.name === brandText("slit.edu.au"));
   const student = s?.licences.find((l) => l.student);
   return [
     { key: "connection", label: "Microsoft 365 connection", state: s?.checks.connection ?? "not_checked",
       detail: !s ? "Checking…" : s.connected ? `Signed in to ${s.tenant?.name ?? "the tenant"} as the Skyline app${s.clientIdEnd ? ` (…${s.clientIdEnd})` : ""}` : s.configured ? "The app could not sign in" : "Not set up" },
-    { key: "domain", label: "Verified slit.edu.au domain", state: s?.checks.domain ?? "not_checked",
+    { key: "domain", label: brandText("Verified slit.edu.au domain"), state: s?.checks.domain ?? "not_checked",
       detail: !s?.connected ? "Needs the connection" : s.domains.map((d) => `${d.name}: ${d.verified ? "verified" : d.found ? "not verified" : "not added"}`).join(" · ") || (slit ? "" : "Not checked") },
     { key: "consent", label: "Admin consent", state: s?.checks.consent ?? "not_checked",
       detail: !s?.connected ? "Needs the connection" : s.consent.missing.length ? `Missing: ${s.consent.missing.join(", ")}` : `Granted: ${s.consent.granted.join(", ")}` },

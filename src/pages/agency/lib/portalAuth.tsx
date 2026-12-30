@@ -13,12 +13,11 @@ import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import { passwordRecoveryUrl } from "@/lib/siteUrl";
-import { useNavigate } from "react-router-dom";
 import { markSessionSeen } from "@/lib/loginRouting";
 import { checkSession, retryUntil } from "@/lib/authSession";
 import { portalAccessMessage } from "@/pages/agency/lib/applicationAccess";
-import { currentPortalScope, setPortalScope, flushPortalBeforeSwitch, type PortalScope } from "@/lib/portalScope";
-import SearchableSelect from "@/components/ui/SearchableSelect";
+import { setPortalScope, flushPortalBeforeSwitch } from "@/lib/portalScope";
+import { rto } from "@/lib/rto";
 
 function basePathPrefix(): string {
   const base = __BASE_PATH__.split("/").filter(Boolean).join("/");
@@ -61,10 +60,6 @@ function mapAgency(row: Record<string, unknown>): PortalAgency {
 }
 
 export function PortalAuthProvider({ children }: { children: ReactNode }) {
-  const navigate = useNavigate();
-  const [scopes, setScopes] = useState<PortalScope[]>([]);
-  const [selectedScope, setSelectedScope] = useState<PortalScope | null>(null);
-  const [scopeEpoch, setScopeEpoch] = useState(0);
   const identitySequence = useRef(0);
   const [authUser, setAuthUser] = useState<{ id: string; email: string; name: string } | null>(null);
   const [role, setRole] = useState<PortalRole | null>(null);
@@ -81,9 +76,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const clearIdentity = useCallback(() => {
     ++identitySequence.current;
     identityRef.current = { userId: "", at: 0, pending: null };
-    setScopes([]);
     setPortalScope(null);
-    setSelectedScope(null);
     setRole(null); setStudentId(null);
     setProfile(null);
     setAgency(null);
@@ -91,7 +84,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resolveIdentity = useCallback(
-    async (u: { id: string; email: string; name: string }, requestedKey?: string, force = false) => {
+    async (u: { id: string; email: string; name: string }, force = false) => {
       const stamp = Date.now();
       if (!force && identityRef.current.userId === u.id && stamp - identityRef.current.at < 120000) {
         if (identityRef.current.pending) return identityRef.current.pending;
@@ -110,23 +103,10 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
           const { data: access } = await supabase.rpc("portal_resolve_access");
           accessState = String((access as { state?: string } | null)?.state ?? "active");
         } catch { /* older database without migration 86: fall back to the identity check */ }
-        const { data: options, error: optionsError } = await supabase.rpc("portal_scope_options");
-        if (optionsError) throw new Error(optionsError.message);
-        const available: PortalScope[] = (options.choices ?? []).map((item: { tenantId: string; name: string; domain: string }) => ({ key: item.tenantId, tenantId: item.tenantId, name: item.name, domain: item.domain, userId: u.id }));
-        if (options.legacyAllowed) available.unshift({ key: "legacy", tenantId: null, name: "Skyline (existing portal)", domain: null, userId: u.id });
         if (sequence !== identitySequence.current) return;
-        setScopes(available);
-        let stored: string | null = null;
-        try { stored = sessionStorage.getItem("skyline-portal-scope:" + u.id); } catch { /* storage unavailable */ }
-        const wanted = requestedKey ?? stored ?? available[0]?.key;
-        const selected = available.find((option) => option.key === wanted);
-        if (!selected && available.length === 0 && !["active", "org_admin"].includes(accessState)) throw new Error(portalAccessMessage(accessState));
-        if (!selected) {
-          setPortalScope({ key: "denied", tenantId: null, name: "Unavailable", domain: "unavailable.invalid", userId: u.id });
-          setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null); setAdminBranch(null); setSelectedScope(null);
-          throw new Error("The selected institution is no longer authorized. Choose an available institution.");
-        }
-        setPortalScope(selected);
+        if (!["active", "org_admin"].includes(accessState)) throw new Error(portalAccessMessage(accessState));
+        // One page, one organisation: the one of this web address (src/lib/rto.ts).
+        setPortalScope({ key: rto().id, name: rto().name, userId: u.id });
         const { data, error } = await supabase.rpc("portal_identity");
         if (error) throw new Error(error.message);
         const identity = (data ?? {}) as { role?: PortalRole | null; profile_id?: string | null; agency_id?: string | null; student_id?: string | null };
@@ -148,8 +128,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
         setMembership(m.data ? { role: m.data.role === "agency_admin" ? "agency_admin" : m.data.role === "student" ? "student" : m.data.role === "agency_accountant" ? "agency_accountant" : "agent", status: String(m.data.status) } : null);
         const branch = (ab.error ? null : ab.data) as { id?: string; name?: string; isHeadOffice?: boolean } | null;
         setAdminBranch(branch?.id ? { id: String(branch.id), name: String(branch.name ?? ""), isHeadOffice: Boolean(branch.isHeadOffice) } : null);
-        setSelectedScope(selected);
-        try { sessionStorage.setItem("skyline-portal-scope:" + u.id, selected.key); } catch { /* storage unavailable */ }
       } catch (e) {
         if (sequence !== identitySequence.current) return;
         setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null); setAdminBranch(null);
@@ -160,17 +138,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       identityRef.current.pending = task;
       return task;
     }, []);
-
-  const selectScope = useCallback(async (key: string) => {
-    if (!authUser || !scopes.some((option) => option.key === key)) return;
-    try {
-      await flushPortalBeforeSwitch();
-      setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null); setAdminBranch(null);
-      await resolveIdentity(authUser, key, true);
-      setScopeEpoch((epoch) => epoch + 1);
-      navigate("/agency/dashboard", { replace: true });
-    } catch (e) { setIdentityError(e instanceof Error ? e.message : "Save changes before switching institution."); }
-  }, [authUser, scopes, resolveIdentity, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -247,7 +214,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const reloadIdentity = useCallback(async () => {
-    if (authUser) await resolveIdentity(authUser, currentPortalScope()?.key, true);
+    if (authUser) await resolveIdentity(authUser, true);
   }, [authUser, resolveIdentity]);
 
   const updateOwnProfile = useCallback(
@@ -281,7 +248,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<PortalAuthValue>(
     () => ({
       authUser,
-      scopes, selectedScope, scopeEpoch, selectScope,
       role,
       studentId,
       profile,
@@ -299,7 +265,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       authUser,
-      scopes, selectedScope, scopeEpoch, selectScope,
       role,
       studentId,
       profile,
@@ -317,17 +282,5 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return <PortalAuthContext.Provider value={value}>
-    {/* The institution is chosen automatically (the last one used, else the first allowed). The bar only appears when
-        none could be chosen, so nobody is left without one. */}
-    {authUser && scopes.length > 0 && !selectedScope && !identityLoading ? <div className="border-b border-background-200 bg-background-50 px-5 py-3">
-      <label className="flex items-center gap-3 text-sm">Institution
-        <SearchableSelect aria-label="Institution" className="rounded border border-background-300 px-3 py-2" value={selectedScope?.key ?? ""} disabled={identityLoading} onChange={(event) => void selectScope(event.target.value)}>
-          {!selectedScope ? <option value="">Choose an institution</option> : null}
-          {scopes.map((scope) => <option key={scope.key} value={scope.key}>{scope.name}</option>)}
-        </SearchableSelect>
-      </label>
-    </div> : null}
-    {children}
-  </PortalAuthContext.Provider>;
+  return <PortalAuthContext.Provider value={value}>{children}</PortalAuthContext.Provider>;
 }

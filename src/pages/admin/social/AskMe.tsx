@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { saveFile } from "@/lib/certificateIssue";
@@ -47,7 +48,7 @@ export default function AskMe() {
     try { const old = JSON.parse(window.localStorage.getItem(asVideo ? "social-short-draft" : "social-post-draft") ?? "null") as { id?: string; body?: string; bigWords?: string; film?: { text: string }[] | null } | null; if (!sure && old && !old.id && (old.body?.trim() || old.bigWords?.trim() || old.film?.some((l) => l.text.trim()))) { setFull(true); return; } } catch { /* nothing kept */ }
     setBusy("carry"); let platforms: string[] = []; try { platforms = (await social<Account[]>("social_accounts_list")).filter((a) => a.inUse && a.state === "connected" && (asVideo ? platform(a.platform).short : !["x", "tiktok", "youtube"].includes(a.platform))).map((a) => a.platform); } catch { /* chosen on the next screen */ }
     try { window.localStorage.setItem(asVideo ? "social-short-draft" : "social-post-draft", JSON.stringify(asVideo ? { body: draft.body, alt: `A short video with the words: ${draft.scenes.join(". ")}`.slice(0, 200), look, film: draft.scenes.map((text) => ({ text })), courseId: k.courseId, platforms } : { title: draft.big, body: draft.body, bigWords: draft.big, detail: draft.detail, next: draft.next, alt: draft.alt, look, shape: k.shape === "9:16" ? "4:5" : k.shape, courseId: k.courseId, platforms })); setParams((q) => { const n = new URLSearchParams(q); n.set("make", asVideo ? "short" : "post"); n.delete("post"); return n; }, { replace: true }); }
-    catch { setError("Your browser does not let Skyline keep the words. Copy them into Post by hand."); setBusy(""); } };
+    catch { setError(brandText("Your browser does not let Skyline keep the words. Copy them into Post by hand.")); setBusy(""); } };
   const gap = draft ? asVideo ? filmGap(draft) || draft.scenes.some((s) => !s.trim()) : hasGap(draft) : false, q = topic && !done ? topic.asks[k.at] : null, course = facts.courses.find((c) => c.id === k.courseId);
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   return <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]" data-testid="ask-me">

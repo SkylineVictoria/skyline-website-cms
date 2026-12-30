@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTabs } from '@/pages/admin/components/ui';
@@ -40,7 +41,7 @@ export default function AxcelerateImportCentre() {
   };
 
   if (!allowed) return <div><PageHeader title="aXcelerate Import centre" breadcrumb="External Integrations" />
-    <EmptyState icon="ri-lock-line" title="Not available" description="The aXcelerate import is for SLIT admins with the aXcelerate import permission." /></div>;
+    <EmptyState icon="ri-lock-line" title="Not available" description={brandText("The aXcelerate import is for SLIT admins with the aXcelerate import permission.")} /></div>;
 
   const tabs = [
     { id: 'imports', label: 'Import step by step' },
@@ -57,7 +58,7 @@ export default function AxcelerateImportCentre() {
 
   return <div data-testid="axcelerate-import-centre">
     <PageHeader title="aXcelerate Import centre" breadcrumb="aXcelerate Import"
-      description="Brings data from aXcelerate into Skyline, one way only: Skyline reads aXcelerate and never sends anything back. Follow the steps in order; imported records are ordinary Skyline records: edit, delete or merge them as usual." />
+      description={brandText("Brings data from aXcelerate into Skyline, one way only: Skyline reads aXcelerate and never sends anything back. Follow the steps in order; imported records are ordinary Skyline records: edit, delete or merge them as usual.")} />
     {error && <p role="alert" className="mb-4 rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}
     {notice && <p role="status" className="mb-4 rounded border border-green-300 p-3 text-sm">{notice}</p>}
     {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
@@ -130,17 +131,17 @@ export default function AxcelerateImportCentre() {
             <td className="p-3 text-right"><Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => resolveImportError(e.id), 'Marked as fixed.')}>Mark fixed</Button></td>
           </tr>)}</tbody>
         </table>}
-        <p className="p-3 text-xs text-foreground-500">Fix the record in Skyline (or in aXcelerate), then import that page again. Mark fixed only hides the message.</p>
+        <p className="p-3 text-xs text-foreground-500">{brandText("Fix the record in Skyline (or in aXcelerate), then import that page again. Mark fixed only hides the message.")}</p>
       </Card>}
 
       {tab === 'conflicts' && <Card className="overflow-x-auto p-0">
-        {!data?.conflicts.length ? <p className="p-4 text-sm text-foreground-600">No conflicts. A conflict appears when aXcelerate changed a record an admin had already changed in Skyline.</p> : <table className="w-full text-left text-sm" data-testid="axcelerate-conflicts">
-          <thead className="text-xs text-foreground-500"><tr><th className="p-3">Record</th><th>Field</th><th>Skyline</th><th>aXcelerate</th><th /></tr></thead>
+        {!data?.conflicts.length ? <p className="p-4 text-sm text-foreground-600">{brandText("No conflicts. A conflict appears when aXcelerate changed a record an admin had already changed in Skyline.")}</p> : <table className="w-full text-left text-sm" data-testid="axcelerate-conflicts">
+          <thead className="text-xs text-foreground-500"><tr><th className="p-3">Record</th><th>Field</th><th>{brandText("Skyline")}</th><th>aXcelerate</th><th /></tr></thead>
           <tbody>{data.conflicts.map((k) => <tr key={k.id} className="border-t border-background-200 align-top">
             <td className="p-3">{ENTITY_LABEL[k.entity] ?? k.entity}: {k.label}</td><td className="pr-3">{k.field.replace(/_/g, ' ')}</td>
             <td className="pr-3">{show(k.skyline)}</td><td className="pr-3">{show(k.axcelerate)}</td>
             <td className="p-3 text-right"><div className="flex justify-end gap-2">
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => decideConflict(k.id, false), 'Skyline value kept.')}>Keep Skyline</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => decideConflict(k.id, false), brandText('Skyline value kept.'))}>{brandText("Keep Skyline")}</Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => decideConflict(k.id, true), 'aXcelerate value taken.')}>Take aXcelerate</Button>
             </div></td>
           </tr>)}</tbody>
@@ -148,12 +149,12 @@ export default function AxcelerateImportCentre() {
       </Card>}
 
       {tab === 'reviews' && <Card className="overflow-x-auto p-0">
-        {!data?.reviews?.length ? <p className="p-4 text-sm text-foreground-600">No possible duplicates. A student from aXcelerate waits here when a Skyline student already has the same email, the same mobile, or the same name and date of birth.</p> : <div className="divide-y divide-background-200" data-testid="axcelerate-reviews">
+        {!data?.reviews?.length ? <p className="p-4 text-sm text-foreground-600">{brandText("No possible duplicates. A student from aXcelerate waits here when a Skyline student already has the same email, the same mobile, or the same name and date of birth.")}</p> : <div className="divide-y divide-background-200" data-testid="axcelerate-reviews">
           {data.reviews.map((v) => <div key={v.id} className="space-y-2 p-4 text-sm">
             <p><span className="font-medium">aXcelerate: {v.label ?? v.axcelerateId}</span>
               <span className="text-foreground-600">{[v.email, v.mobile, v.dob?.slice(0, 10)].filter(Boolean).length ? ` · ${[v.email, v.mobile, v.dob?.slice(0, 10)].filter(Boolean).join(' · ')}` : ''} · contact {v.axcelerateId}</span></p>
             <ul className="space-y-1">{v.candidates.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2">
-              <span>Skyline: <Link className="font-medium text-primary-700 hover:underline" to={`/admin/students/${c.id}`}>{c.name || '(no name)'}</Link>
+              <span>{brandText("Skyline:")} <Link className="font-medium text-primary-700 hover:underline" to={`/admin/students/${c.id}`}>{c.name || '(no name)'}</Link>
                 <span className="text-foreground-600">{[c.studentNumber, c.email, c.phone, c.dob].filter(Boolean).length ? ` · ${[c.studentNumber, c.email, c.phone, c.dob].filter(Boolean).join(' · ')}` : ''}</span></span>
               <Badge tone="warn">{c.reasons.join(', ')}</Badge>
               {c.linked ? <span className="text-xs text-foreground-500">already linked to another aXcelerate contact</span>
@@ -168,7 +169,7 @@ export default function AxcelerateImportCentre() {
       </Card>}
 
       {tab === 'skipped' && <Card className="overflow-x-auto p-0">
-        {!data?.skipped.length ? <p className="p-4 text-sm text-foreground-600">Nothing skipped. Records an admin deletes in Skyline are listed here so later imports do not bring them back.</p> : <table className="w-full text-left text-sm" data-testid="axcelerate-skipped">
+        {!data?.skipped.length ? <p className="p-4 text-sm text-foreground-600">{brandText("Nothing skipped. Records an admin deletes in Skyline are listed here so later imports do not bring them back.")}</p> : <table className="w-full text-left text-sm" data-testid="axcelerate-skipped">
           <thead className="text-xs text-foreground-500"><tr><th className="p-3">Record</th><th>aXcelerate ID</th><th>Deleted</th><th /></tr></thead>
           <tbody>{data.skipped.map((s) => <tr key={`${s.entity}:${s.axcelerate_id}`} className="border-t border-background-200">
             <td className="p-3">{ENTITY_LABEL[s.entity] ?? s.entity}: {s.label ?? ''}</td><td className="pr-3">{s.axcelerate_id}</td><td className="pr-3">{when(s.skipped_at)}</td>
@@ -191,13 +192,13 @@ export default function AxcelerateImportCentre() {
 
       {tab === 'permission' && <Card className="overflow-x-auto p-0">
         <table className="w-full text-left text-sm" data-testid="axcelerate-permission">
-          <thead className="text-xs text-foreground-500"><tr><th className="p-3">SLIT admin</th><th>Email</th><th>aXcelerate import</th><th /></tr></thead>
+          <thead className="text-xs text-foreground-500"><tr><th className="p-3">{brandText("SLIT admin")}</th><th>Email</th><th>aXcelerate import</th><th /></tr></thead>
           <tbody>{(data?.permission ?? []).map((p) => <tr key={p.userId} className="border-t border-background-200">
             <td className="p-3">{p.name}</td><td className="pr-3">{p.email}</td><td className="pr-3">{p.granted ? <Badge tone="success">Allowed</Badge> : <Badge tone="muted">No</Badge>}</td>
             <td className="p-3 text-right"><Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => setImportPermission(p.userId, !p.granted), p.granted ? 'Permission removed.' : 'Permission granted.')}>{p.granted ? 'Remove' : 'Allow'}</Button></td>
           </tr>)}</tbody>
         </table>
-        <p className="p-3 text-xs text-foreground-500">Only SLIT admins can hold this permission. Staff, trainers, consultants and students never see the import controls.</p>
+        <p className="p-3 text-xs text-foreground-500">{brandText("Only SLIT admins can hold this permission. Staff, trainers, consultants and students never see the import controls.")}</p>
       </Card>}
     </div>
   </div>;

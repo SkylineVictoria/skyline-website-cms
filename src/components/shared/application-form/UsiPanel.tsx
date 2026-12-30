@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
@@ -369,15 +370,15 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
           <label className="flex items-start gap-2 text-xs text-foreground-800">
             <input type="checkbox" className="mt-0.5" checked={permitted} disabled={busy === "consent"} onChange={(e) => setPermission(e.target.checked)} data-testid="usi-consent" />
             <span>
-              {state?.role === "student" ? "I permit Skyline Institute of Technology to find or create my USI on my behalf with the USI Registry, using the details in this application."
-                : "The student permits Skyline Institute of Technology to find or create their USI on their behalf with the USI Registry, using the details in this application."}
+              {state?.role === "student" ? brandText("I permit Skyline Institute of Technology to find or create my USI on my behalf with the USI Registry, using the details in this application.")
+                : brandText("The student permits Skyline Institute of Technology to find or create their USI on their behalf with the USI Registry, using the details in this application.")}
               {permitted && state?.consentByName ? <span className="block text-foreground-500">Recorded {when(state.consentAt)} by {state.consentByName}.</span> : null}
             </span>
           </label>
 
           {path === "locate" ? (
             <div className="space-y-1">
-              <p className="text-xs text-foreground-600">Skyline searches the USI Registry with the student's name, date of birth, gender, town or city of birth and email from this application.</p>
+              <p className="text-xs text-foreground-600">{brandText("Skyline searches the USI Registry with the student's name, date of birth, gender, town or city of birth and email from this application.")}</p>
               <button type="button" className={PRIMARY} disabled={!!busy || !!findBlocked} onClick={() => locate()} data-testid="usi-locate">
                 <i className={busy === "locate" ? "ri-loader-4-line animate-spin" : "ri-search-line"} aria-hidden="true" />{busy === "locate" ? "Searching…" : "Find the USI"}
               </button>
@@ -388,9 +389,9 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
 
           {path === "create" && !isStaff ? (
             <div className="space-y-1 text-xs text-foreground-700">
-              <p>SLIT staff create the USI with the student's identity document when they review the application. Add the student's town or city of birth to the application.</p>
+              <p>{brandText("SLIT staff create the USI with the student's identity document when they review the application. Add the student's town or city of birth to the application.")}</p>
               {state?.createRequestedAt ? <p className="font-medium text-emerald-800">Requested {when(state.createRequestedAt)}.</p>
-                : <button type="button" className={BUTTON} disabled={!permitted || !!busy} onClick={() => setPermission(true, true)} data-testid="usi-request-create">Ask Skyline to create the USI</button>}
+                : <button type="button" className={BUTTON} disabled={!permitted || !!busy} onClick={() => setPermission(true, true)} data-testid="usi-request-create">{brandText("Ask Skyline to create the USI")}</button>}
             </div>
           ) : null}
 

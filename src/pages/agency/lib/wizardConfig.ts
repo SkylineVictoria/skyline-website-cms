@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import type { ScanType } from "@/lib/docScan";
 import { requiredDocumentSteps, usiRequired } from "@/pages/agency/lib/admissionsRules";
 
@@ -142,7 +143,7 @@ export const WIZARD_QUESTIONS: WizardQuestion[] = [
   // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value.
   // WIZARD-INTAKE-FIELD (owner 2026-12-21): "Start Date" becomes "Intake" (from the LMS intakes, labelled with its start).
   { id: "course", title: "Course and intake", short: "Course", subtitle: "Required. The course the student is applying for and the intake they start in.", icon: "ri-book-open-line" },
-  { id: "study", title: "Study details", short: "Study", subtitle: "Why the student is studying, course credit, health cover and how they heard about SLIT.", icon: "ri-booklet-line" },
+  { id: "study", title: "Study details", short: "Study", subtitle: brandText("Why the student is studying, course credit, health cover and how they heard about SLIT."), icon: "ri-booklet-line" },
   { id: "declare", title: "Declaration and submit", short: "Submit", subtitle: "Check the summary, sign the declaration and submit the application.", icon: "ri-quill-pen-line" },
 ];
 

@@ -1,5 +1,6 @@
 // STUDENT-BOARD (owner 2026-12-23): Messages and one chat. A chat is private, about one ad, and never shows a phone number or email.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { board, dayTime, messageOf, newKey, useBoardData, useDraft, type Chat } from "@/lib/board";
@@ -49,12 +50,12 @@ export function ChatDrawer({ id, onClose, staffView = false }: { id: string; onC
     <div className="flex min-h-[60vh] flex-col py-3">
       <States loading={loading} error={error} empty={!chat?.id} emptyText="This chat is not here any more." onAgain={again}>
         {chat ? <>
-          {staffView ? <p className="mb-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">You are reading this chat because a student reported it{chat.side === "staff" ? " or it is a SLIT job chat" : ""}. Your opening is recorded.</p>
-            : <p className="mb-3 rounded-2xl bg-background-50 p-3 text-xs text-foreground-600">Private chat about one ad. Never share your bank details or pay before you meet. SLIT staff only read a chat if it is reported.</p>}
+          {staffView ? <p className="mb-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">You are reading this chat because a student reported it{chat.side === "staff" ? brandText(" or it is a SLIT job chat") : ""}. Your opening is recorded.</p>
+            : <p className="mb-3 rounded-2xl bg-background-50 p-3 text-xs text-foreground-600">{brandText("Private chat about one ad. Never share your bank details or pay before you meet. SLIT staff only read a chat if it is reported.")}</p>}
           <ul className="flex-1 space-y-2" data-testid="board-messages">
             {chat.messages?.length ? chat.messages.map((m) => <li key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
               <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-[15px] ${m.mine ? "bg-[#F58220] text-white" : m.from === "staff" ? "bg-[#23282D] text-white" : "bg-background-100 text-[#23282D]"}`}>
-                {staffView || m.from === "staff" ? <span className="block text-[11px] font-semibold opacity-80">{m.from === "staff" ? "SLIT" : m.from === "owner" ? chat.ownerName ?? "Ad writer" : chat.studentName ?? "Student"}</span> : null}
+                {staffView || m.from === "staff" ? <span className="block text-[11px] font-semibold opacity-80">{m.from === "staff" ? brandText("SLIT") : m.from === "owner" ? chat.ownerName ?? "Ad writer" : chat.studentName ?? "Student"}</span> : null}
                 <span className="whitespace-pre-wrap break-words">{m.body}</span>
                 <span className="mt-0.5 block text-right text-[10px] opacity-70">{dayTime(m.at)}</span></div></li>)
               : <li className="py-6 text-center text-sm text-foreground-500">Say hello. Ask a question about the ad.</li>}

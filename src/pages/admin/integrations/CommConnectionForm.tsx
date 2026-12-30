@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
 import { Button } from '@/pages/admin/components/ui';
@@ -93,7 +94,7 @@ export default function CommConnectionForm({ connectionId, ensureConnection, con
             <p className="text-sm">From the ClickSend dashboard: Developers › API Credentials.</p>
             <label className="block">API username<input className={inputClass} value={a} onChange={e => setA(e.target.value)} autoComplete="off" required maxLength={200} /></label>
             <label className="block">API key<input className={inputClass} type="password" autoComplete="new-password" value={b} onChange={e => setB(e.target.value)} required maxLength={200} /></label>
-            <label className="block">Sender name (optional)<input className={inputClass} value={c} onChange={e => setC(e.target.value)} maxLength={16} placeholder="e.g. Skyline" /></label>
+            <label className="block">Sender name (optional)<input className={inputClass} value={c} onChange={e => setC(e.target.value)} maxLength={16} placeholder={brandText("e.g. Skyline")} /></label>
             <p className="text-xs text-foreground-600">Up to 11 letters or numbers. Register it with ClickSend first for Australian numbers.</p>
           </> : maps ? <>
             <p className="text-sm">Create an API key in Google Cloud: <a className="underline" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">APIs &amp; Services › Credentials</a>. Enable Places API (New) and restrict the key to it.</p>

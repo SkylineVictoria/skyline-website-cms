@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import Seo from "@/components/feature/Seo";
 import { breadcrumbSchema } from "@/data/seo";
 import { usePublicSite } from "@/hooks/publicSiteContext";
@@ -12,8 +13,8 @@ export default function ContactPage() {
   return (
     <>
       <Seo
-        title="Contact Us | Skyline Institute Of Technology"
-        description="Book a call with Skyline Institute Of Technology in Melbourne."
+        title={brandText("Contact Us | Skyline Institute Of Technology")}
+        description={brandText("Book a call with Skyline Institute Of Technology in Melbourne.")}
         path="/contact"
         jsonLd={[
           breadcrumbSchema([
@@ -30,7 +31,7 @@ export default function ContactPage() {
               <p className="mt-2 text-base text-foreground-600">Choose a time and we’ll call you.</p>
             </div>
             <iframe
-              title="Schedule a call with Skyline Institute of Technology"
+              title={brandText("Schedule a call with Skyline Institute of Technology")}
               src={bookingSrc}
               className="mt-6 block h-[820px] w-full border-0 sm:h-[720px]"
             />

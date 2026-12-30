@@ -1,6 +1,7 @@
 // DIGITAL-ID (owner 2026-12-23): the photo ID on the phone for students, staff and trainers. Validity, the 30-second screen QR and printed
 // codes are all worked out on the server (supabase/migrations/20261223130000_digital_id.sql); the signing secrets never reach the browser.
 // This module: calls, the QR picture, and the printed card (PDF 85.6 x 54 mm).
+import { brandText } from "./brandText";
 import { PDFDocument, StandardFonts, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import qrcode from "qrcode-generator";
 import { useEffect, useState } from "react";
@@ -175,7 +176,7 @@ export function once<T>(fn: () => Promise<T>): () => Promise<T> {
 export async function buildIdCardsPdf(cards: PrintCard[], inst: Institution | null, origin = window.location.origin): Promise<Blob> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(cards.length === 1 ? `ID card ${cards[0].state.name}` : "ID cards");
-  pdf.setProducer("Skyline");
+  pdf.setProducer(brandText("Skyline"));
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold), regular = await pdf.embedFont(StandardFonts.Helvetica);
   let logo: PDFImage | null = null;
   if (inst?.logo) {

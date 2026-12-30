@@ -3,6 +3,7 @@
 // dashboard and reports, the library and announcements; never batches or payments). Everything is filtered on the server by agency and role
 // (acm_portal_home); SLIT controls the five visibility switches. The batch opens in a drawer over the page (?open=<batch id>).
 // rule-policy: technical acm-portal 2026-12-10 client (ACM-008): display and forms; every rule is checked by the acm_* functions.
+import { brandText } from "@/lib/brandText";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { SectionTabs } from "@/pages/admin/components/ui";
@@ -13,7 +14,7 @@ import { BatchPanel, BatchTable } from "@/pages/admin/finance/commissions/Batche
 import ReportsView from "@/pages/admin/finance/commissions/ReportsView";
 
 type Row = Record<string, any>;  
-const BANK = { pending: { label: "Waiting for SLIT to verify", tone: "warn" }, verified: { label: "Verified (used for payments)", tone: "success" }, rejected: { label: "Rejected", tone: "secondary" },
+const BANK = { pending: { label: brandText("Waiting for SLIT to verify"), tone: "warn" }, verified: { label: "Verified (used for payments)", tone: "success" }, rejected: { label: "Rejected", tone: "secondary" },
   superseded: { label: "Replaced", tone: "muted" } } as const;
 
 export default function AgencyCommissionsPage() {
@@ -25,7 +26,7 @@ export default function AgencyCommissionsPage() {
     ...(financial ? [{ id: "batches", label: "Batches", icon: "ri-stack-line" }, { id: "variations", label: "Variations", icon: "ri-exchange-funds-line" },
       { id: "balance", label: "Negative balance", icon: "ri-scales-3-line" }, { id: "bank", label: "Bank details", icon: "ri-bank-line" }] : []),
     { id: "reports", label: "Reports", icon: "ri-file-chart-line" }, { id: "library", label: "Library", icon: "ri-book-2-line" },
-    { id: "announcements", label: "Announcements", icon: "ri-megaphone-line" }, ...(financial ? [{ id: "threads", label: "Ask SLIT", icon: "ri-chat-3-line" }] : [])];
+    { id: "announcements", label: "Announcements", icon: "ri-megaphone-line" }, ...(financial ? [{ id: "threads", label: brandText("Ask SLIT"), icon: "ri-chat-3-line" }] : [])];
   const view = views.find((v) => v.id === params.get("view"))?.id ?? "overview";
   const open = params.get("open");
   const setOpen = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("open", id); else n.delete("open"); return n; }, { replace: true });
@@ -47,7 +48,7 @@ export default function AgencyCommissionsPage() {
     {view === "overview" && h.role === "agency_admin" && d.applications ? <p className="text-xs text-foreground-600">Applications by stage: {Object.entries(d.applications as Record<string, number>).map(([k, v]) => `${say(k)} ${v}`).join(" · ") || "none"}</p> : null}
 
     {view === "batches" ? <div className="space-y-2">
-      <Note>SLIT sends each cycle's batches for your approval. Check every line, then approve (this locks the batch for payment) or dispute a line. A non-commissionable (NCB) statement lists receipts that earn no commission, with the reason.</Note>
+      <Note>{brandText("SLIT sends each cycle's batches for your approval. Check every line, then approve (this locks the batch for payment) or dispute a line. A non-commissionable (NCB) statement lists receipts that earn no commission, with the reason.")}</Note>
       <BatchTable rows={h.batches} onOpen={(r) => setOpen(r.id)} />
     </div> : null}
 
@@ -63,11 +64,11 @@ export default function AgencyCommissionsPage() {
 
     {view === "balance" ? <Box title="Negative balance">
       <p className="text-2xl font-semibold" data-testid="agency-negative-balance">{aud(h.negativeBalance)}</p>
-      <p className="text-sm text-foreground-600">Commission recovered after refunds. Depending on your agreement it is deducted from your next batches or repaid by bank transfer to SLIT; SLIT will tell you which. Locked batches never change.</p>
+      <p className="text-sm text-foreground-600">{brandText("Commission recovered after refunds. Depending on your agreement it is deducted from your next batches or repaid by bank transfer to SLIT; SLIT will tell you which. Locked batches never change.")}</p>
     </Box> : null}
 
     {view === "bank" ? <Box title="Bank details" actions={h.role === "agency_admin" ? <ActionForm label="Change bank details" variant="primary" testId="agency-bank-request"
-      intro="SLIT verifies every change independently (a call to a number already on file) before any payment is made to the new account. Payments are in AUD."
+      intro={brandText("SLIT verifies every change independently (a call to a number already on file) before any payment is made to the new account. Payments are in AUD.")}
       fields={[{ key: "holder", label: "Account name", required: true }, { key: "bankName", label: "Bank" }, { key: "bsb", label: "BSB (Australian account)" }, { key: "accountNumber", label: "Account number" },
         { key: "country", label: "Bank country", initial: "AU" }, { key: "swift", label: "SWIFT / BIC (overseas account)" }, { key: "iban", label: "IBAN (overseas account)" }]}
       onRun={(v) => acmDo("acm_bank_request", { p_agency: h.agencyId, p_data: { holder: str(v.holder), bankName: str(v.bankName), bsb: str(v.bsb), accountNumber: str(v.accountNumber), country: str(v.country), swift: str(v.swift), iban: str(v.iban), currency: "AUD" } })} />
@@ -78,7 +79,7 @@ export default function AgencyCommissionsPage() {
 
     {view === "reports" ? <ReportsView side="agency" /> : null}
 
-    {view === "library" ? <Box title="Documents from SLIT">
+    {view === "library" ? <Box title={brandText("Documents from SLIT")}>
       <Grid rows={h.library} empty="Nothing published yet." cols={[{ label: "Title", render: (x) => <button type="button" className="text-left text-primary-700 underline" onClick={() => void openAcmDocument(x.path)}>{x.title}</button> },
         { label: "Category", render: (x) => say(x.category) }, { label: "Version", render: (x) => x.version ?? "" }, { label: "Published", render: (x) => day(x.publishedAt) }, { label: "About", render: (x) => x.description ?? "" }]} />
     </Box> : null}
@@ -88,12 +89,12 @@ export default function AgencyCommissionsPage() {
       {a.requiresAck ? a.acknowledged ? <p className="text-xs text-emerald-700">You acknowledged this.</p> : <ActionForm label="I have read this" onRun={() => acmDo("acm_announcement_ack", { p_id: a.id })} /> : null}
     </Box>) : <p className="text-sm text-foreground-600">No announcements.</p>}</div> : null}
 
-    {view === "threads" ? <Box title="Ask SLIT about commission" actions={<ActionForm label="New question" variant="primary" testId="agency-thread-new" fields={[
+    {view === "threads" ? <Box title={brandText("Ask SLIT about commission")} actions={<ActionForm label="New question" variant="primary" testId="agency-thread-new" fields={[
       { key: "topic", label: "About", type: "select", options: Object.entries(THREAD_TOPICS) }, { key: "batch", label: "Batch", type: "select", options: [["", "None"], ...((h.batches ?? []) as Row[]).map((b) => [b.id, b.display_name] as [string, string])] },
       { key: "subject", label: "Subject", required: true }, { key: "body", label: "Message", type: "textarea", required: true }]}
       onRun={(v) => acmDo("acm_thread_create", { p_agency: h.agencyId, p_topic: v.topic, p_subject: str(v.subject), p_body: str(v.body), p_batch: str(v.batch) })}
       done={() => <span className="text-xs text-emerald-700">Sent. Replies are in Support tickets.</span>} />}>
-      <p className="text-sm text-foreground-600">Questions are support tickets in the Commissions category; you and SLIT's finance team see them. Open Support tickets to follow the replies.</p>
+      <p className="text-sm text-foreground-600">{brandText("Questions are support tickets in the Commissions category; you and SLIT's finance team see them. Open Support tickets to follow the replies.")}</p>
     </Box> : null}
 
     {open ? <Drawer title="Commission batch" onClose={() => setOpen(null)} testId="agency-batch-drawer"><BatchPanel id={open} side="agency" /></Drawer> : null}

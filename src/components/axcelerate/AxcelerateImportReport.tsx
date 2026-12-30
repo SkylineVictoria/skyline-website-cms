@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import Drawer from '@/components/ui/Drawer';
@@ -69,7 +70,7 @@ export default function AxcelerateImportReport({ run, onClose, onStep }: { run: 
     </div>
     {r.lines.length ? <div className="mt-4 overflow-x-auto rounded-2xl ring-1 ring-background-200">
       <table className="w-full bg-white text-sm" data-testid="axcelerate-report-lines">
-        <thead className="bg-background-50 text-xs font-semibold text-foreground-600"><tr><th className="px-4 py-2 text-left">Record</th><th className="px-4 py-2 text-right">In aXcelerate</th><th className="px-4 py-2 text-right">In Skyline</th><th className="px-4 py-2 text-right">Waiting</th><th className="hidden w-48 px-4 py-2 sm:table-cell" /></tr></thead>
+        <thead className="bg-background-50 text-xs font-semibold text-foreground-600"><tr><th className="px-4 py-2 text-left">Record</th><th className="px-4 py-2 text-right">In aXcelerate</th><th className="px-4 py-2 text-right">{brandText("In Skyline")}</th><th className="px-4 py-2 text-right">Waiting</th><th className="hidden w-48 px-4 py-2 sm:table-cell" /></tr></thead>
         <tbody>{r.lines.map((l) => { const w = Math.max(0, l.ax - l.sk); return <tr key={l.label} className="border-t border-background-100">
           <td className="px-4 py-2.5"><i className={`${l.icon} mr-2 text-foreground-400`} aria-hidden="true" />{l.label}</td>
           <td className="px-4 text-right text-foreground-600">{l.ax.toLocaleString()}</td>
@@ -86,6 +87,6 @@ export default function AxcelerateImportReport({ run, onClose, onStep }: { run: 
         {w.step && onStep ? <button type="button" onClick={() => onStep(w.step!)} className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100">{w.button ?? 'Fix'} <i className="ri-arrow-right-line" aria-hidden="true" /></button>
           : w.path ? <Link to={w.path} className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100">{w.button ?? 'Fix'} <i className="ri-arrow-right-line" aria-hidden="true" /></Link> : null}
       </li>)}</ul>
-    </div> : <p className="mt-4 rounded-2xl bg-emerald-50 p-4 text-sm font-medium text-emerald-800 ring-1 ring-emerald-100"><i className="ri-check-double-line mr-1" aria-hidden="true" />Nothing waits: everything this run read is in Skyline.</p>}
+    </div> : <p className="mt-4 rounded-2xl bg-emerald-50 p-4 text-sm font-medium text-emerald-800 ring-1 ring-emerald-100"><i className="ri-check-double-line mr-1" aria-hidden="true" />{brandText("Nothing waits: everything this run read is in Skyline.")}</p>}
   </Drawer>;
 }

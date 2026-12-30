@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -165,7 +166,7 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
     </LogiLauncher>
     {open ? <Drawer width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)} beside={Boolean(design)} layer={design ? "z-[100]" : undefined}
       title={<span className="flex items-center gap-2.5"><Avatar size="md" /><span className="leading-tight"><span className="block">{label}</span>
-        <span className="flex items-center gap-1 text-xs font-normal text-foreground-500"><span className={`h-1.5 w-1.5 rounded-full ${design ? "bg-purple-500" : "bg-green-500"}`} />{design ? `Designing: ${design.label}` : "Your Skyline assistant"}</span></span></span>}>
+        <span className="flex items-center gap-1 text-xs font-normal text-foreground-500"><span className={`h-1.5 w-1.5 rounded-full ${design ? "bg-purple-500" : "bg-green-500"}`} />{design ? `Designing: ${design.label}` : brandText("Your Skyline assistant")}</span></span></span>}>
       <div ref={listRef} className="-mx-4 min-h-full space-y-3 bg-background-50 px-4 pb-2 pt-4 text-sm sm:-mx-6 sm:px-6" aria-live="polite">
         {messages.map((m, i) => m.from === "you" ? (
           <div key={m.id} className="flex justify-end">

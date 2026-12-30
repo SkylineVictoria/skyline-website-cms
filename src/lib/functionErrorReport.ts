@@ -3,6 +3,7 @@
  * public.edge_function_error_report, which the daily health check reads (Needs action today > Scheduled jobs or Edge Functions failing).
  * Never throws, never blocks the caller, never reports its own report, and sends one report per function and status per minute per tab.
  */
+import { pageHost } from "./tenantHost";
 const FUNCTION_PATH = /\/functions\/v1\/([a-z0-9-]{2,48})(?:[/?#]|$)/;
 
 /** The function a request URL calls, or null when it is not an Edge Function call. */
@@ -38,7 +39,7 @@ export function reportFunctionError(name: string | null, status: number, errorTe
     const send = target.fetchImpl ?? globalThis.fetch.bind(globalThis);
     void send(`${target.supabaseUrl.replace(/\/+$/, "")}/rest/v1/rpc/edge_function_error_report`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", apikey: target.apikey, Authorization: target.authorization || `Bearer ${target.apikey}` },
+      headers: { "Content-Type": "application/json", apikey: target.apikey, "x-tenant-domain": pageHost(), Authorization: target.authorization || `Bearer ${target.apikey}` },
       body: JSON.stringify({ p_function: name, p_status: status, p_error: cleanErrorText(errorText) }),
       keepalive: true,
     }).catch(() => undefined);

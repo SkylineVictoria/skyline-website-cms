@@ -1,3 +1,4 @@
+import { rto } from "@/lib/rto";
 import { Link, useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import CourseCard from "@/components/feature/CourseCard";
@@ -37,7 +38,7 @@ export default function CourseDetailPage() {
           <aside className="border-t-4 border-primary-600 bg-background-100 p-6 lg:sticky lg:top-24">
             <h2 className="font-heading text-2xl font-semibold text-ink">At a glance</h2>
             <dl className="mt-6 divide-y divide-background-300">{facts.map(([label,value]) => <div key={label} className="py-4"><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</dt><dd className="mt-2 text-sm font-medium text-ink">{value}</dd></div>)}</dl>
-            <CourseFeesIntakes slug={course.slug} tenantId={data.tenantSite?.tenantId ?? null} />
+            <CourseFeesIntakes slug={course.slug} tenantId={rto().id} />
             <Link to="/enroll-now" className="mt-6 block bg-ink px-5 py-3 text-center font-semibold text-white hover:bg-secondary-800">Apply to study</Link>
             <Link to="/contact" className="mt-3 block border border-ink px-5 py-3 text-center font-semibold text-ink hover:bg-background-50">Book a call</Link>
             {data.settings.admissionsEmail ? <a href={data.settings.admissionsHref} className="mt-6 block break-all text-sm text-primary-700 underline">{data.settings.admissionsEmail}</a> : null}

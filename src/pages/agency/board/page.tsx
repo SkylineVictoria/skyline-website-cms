@@ -1,6 +1,7 @@
 // STUDENT-BOARD (owner 2026-12-23): the Student board for current SLIT students. One screen: the bottom menu (Board, Messages, Post, Talk,
 // My ads) changes the list; an ad, chat, discussion or form opens in a drawer over it (the open item is in the address).
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import BringAFriendPage from "@/pages/agency/friends/page";
@@ -22,7 +23,7 @@ type Tab = "board" | "messages" | "talk" | "mine" | "news" | "alerts" | "saved" 
 const WHY: Record<string, string> = {
   off: "The Student board is not open yet.",
   under18: "The Student board is for students 18 and over.",
-  left: "The Student board is for current SLIT students.",
+  left: brandText("The Student board is for current SLIT students."),
   stopped: "You cannot use the Student board now. Ask Student Support.",
   none: "You do not have access to the Student board.",
 };
@@ -141,7 +142,7 @@ function Home({ saved, state, friends, go }: { saved: boolean; state: BoardState
         <i className="ri-equalizer-line" aria-hidden />Filter</button>
     </form>
     {!saved && data?.news ? <button type="button" onClick={() => go({ tab: "news" })} className="w-full rounded-2xl border border-[#F58220]/40 bg-[#FFF4EA] p-4 text-left" data-testid="board-top-news">
-      <span className="text-xs font-semibold uppercase tracking-wide text-[#9A4A06]">From SLIT</span>
+      <span className="text-xs font-semibold uppercase tracking-wide text-[#9A4A06]">{brandText("From SLIT")}</span>
       <span className="mt-1 block font-heading text-base font-bold text-[#23282D]">{data.news.heading}</span>
       <span className="mt-1 line-clamp-2 block text-sm text-foreground-700">{data.news.message}</span></button> : null}
     {!saved ? <div className="grid grid-cols-4 gap-2" data-testid="board-categories">

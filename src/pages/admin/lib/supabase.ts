@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { pageHost } from "@/lib/tenantHost";
 import { reportFunctionError, reportIfFunctionFailed } from "@/lib/functionErrorReport";
 import { FRIENDLY_ERROR, friendlyErrorBody, logTechnicalError } from "@/lib/dbErrors";
 import { noteRequest } from "@/lib/liveData";
@@ -59,11 +59,9 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
         : rawInput instanceof URL ? new URL(pinFunctionRegion(rawInput.href))
         : pinFunctionRegion(rawInput.url) === rawInput.url ? rawInput : new Request(pinFunctionRegion(rawInput.url), rawInput);
       const headers = new Headers(init?.headers);
-      const domain = requestWebsiteDomain();
-      // Derive the selector from location, never query strings, localStorage or
-      // caller-supplied IDs. RLS separately verifies tenant membership on writes.
-      headers.delete("x-tenant-domain");
-      if (domain) headers.set("x-tenant-domain", domain);
+      // The organisation comes from the page's own address, never from a query string, saved data or an ID in the request.
+      // The database checks the person's membership of it separately.
+      headers.set("x-tenant-domain", pageHost());
       // A sign-in renewal that never answers (a phone on a weak network, a tab woken from sleep) holds supabase-js's session lock,
       // and every other request then waits behind it: the app sat on Loading for ever. Give auth calls 20 seconds; the library
       // treats the abort as a network error and tries again later, so nobody is signed out by it.

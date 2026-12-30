@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -51,7 +52,7 @@ export default function ApplicationInvitePage() {
     setBusy(true); setError("");
     try {
       const { data, error: failure } = await supabase.rpc("portal_wizard_invite_accept", { p_token: token ?? "" });
-      if (failure || typeof data !== "string") throw new Error("Open the newest SLIT application invitation and sign in with the email address that received it. If it still won't open, contact SLIT Admissions.");
+      if (failure || typeof data !== "string") throw new Error(brandText("Open the newest SLIT application invitation and sign in with the email address that received it. If it still won't open, contact SLIT Admissions."));
       try { sessionStorage.removeItem(storeKey); } catch { /* already used */ }
       await reloadIdentity();
       navigate(`/agency/applications/${data}?wizard=1`, { replace: true });
@@ -120,9 +121,9 @@ export default function ApplicationInvitePage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-background-100 px-5">
       <section className="w-full max-w-md space-y-4 rounded-card border border-background-200 bg-background-50 p-6" data-testid="application-invite">
-        <h1 className="font-heading text-xl font-semibold">Your SLIT application</h1>
+        <h1 className="font-heading text-xl font-semibold">{brandText("Your SLIT application")}</h1>
         {authLoading || token === null || (token && !check) ? <LoadingState variant="spinner" label="Checking your invitation" />
-          : !check?.valid ? <p>This link has expired or is no longer available. Open the newest SLIT application email, or ask your consultant to send you a new link.</p>
+          : !check?.valid ? <p>{brandText("This link has expired or is no longer available. Open the newest SLIT application email, or ask your consultant to send you a new link.")}</p>
           : signedInAsInvited ? <LoadingState variant="spinner" label="Opening your application" />
           : authUser ? (
             <>
@@ -131,7 +132,7 @@ export default function ApplicationInvitePage() {
             </>
           ) : check.account === "login" ? (
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void passwordSignIn(); }} data-testid="invite-sign-in">
-              <p className="text-sm text-foreground-700">{check.email} already has a SLIT account. Sign in to open your application.</p>
+              <p className="text-sm text-foreground-700">{check.email} {brandText("already has a SLIT account. Sign in to open your application.")}</p>
               <label className="block text-sm" htmlFor="invite-email">Email</label>
               <input id="invite-email" type="email" value={check.email} readOnly className={`${input} bg-background-100`} />
               <label className="block text-sm" htmlFor="invite-password">Password</label>
@@ -144,8 +145,7 @@ export default function ApplicationInvitePage() {
             </form>
           ) : (
             <div className="space-y-3" data-testid="invite-start">
-              <p className="text-sm text-foreground-700">{check.studentName ? `Hello ${check.studentName}. ` : ""}Your application has been prepared for you. Open it, check and complete it, then sign it at the end.
-                You will create your password when you sign, so you can sign in to your SLIT account later.</p>
+              <p className="text-sm text-foreground-700">{check.studentName ? `Hello ${check.studentName}. ` : ""}{brandText("Your application has been prepared for you. Open it, check and complete it, then sign it at the end. You will create your password when you sign, so you can sign in to your SLIT account later.")}</p>
               <Button disabled={busy} onClick={() => void startAsGuest()}>{busy ? "Opening…" : "Review and sign enrolment form"}</Button>
             </div>
           )}

@@ -3,6 +3,7 @@
 // DESKTOP-LINK-FIX (owner 2026-12-24): whatever stops the recording is shown with its reason and Try again.
 // ONE-CONSENT (owner 2026-12-25): consent is recorded once, at onboarding; the app asks nobody again. What is monitored is on My profile and in the tray.
 // rule-policy: technical one-consent 2026-12-25 owner (ONE-CONSENT): the link step; what is recorded is in Settings › Attendance.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -11,8 +12,8 @@ import { agentPunchChanged, agentStatus, OPEN_SETUP } from "@/lib/desktopApp";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
 
 const words = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
-const OFFLINE = "Skyline cannot be reached. Check the internet connection.";
-const NOT_CONNECTED = "The app cannot reach the Skyline server. Check the internet connection, or ask your IT person whether it is blocked.";
+const OFFLINE = brandText("Skyline cannot be reached. Check the internet connection.");
+const NOT_CONNECTED = brandText("The app cannot reach the Skyline server. Check the internet connection, or ask your IT person whether it is blocked.");
 const CANCELLED = "An Admin cancelled this computer. Ask an Admin.";
 
 export default function DesktopAgentBridge() {
@@ -92,7 +93,7 @@ export default function DesktopAgentBridge() {
     -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
     */}
     {blocked && !aside && !problem ? <div role="status" data-testid="desktop-startup" className="fixed inset-x-3 bottom-3 z-[60] mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary-300 bg-background-50 px-4 py-2.5 text-sm text-foreground-900 shadow-lg">
-      <i className="ri-computer-line text-lg text-foreground-950" aria-hidden="true" /><span className="min-w-0 flex-1 basis-56"><b className="block">Skyline does not start with Windows</b>Open Windows Settings, Apps, Startup and switch Skyline on.</span>
+      <i className="ri-computer-line text-lg text-foreground-950" aria-hidden="true" /><span className="min-w-0 flex-1 basis-56"><b className="block">{brandText("Skyline does not start with Windows")}</b>{brandText("Open Windows Settings, Apps, Startup and switch Skyline on.")}</span>
       <Button size="sm" variant="outline" onClick={() => setAside(true)}>Close</Button></div> : null}
   </>;
 }

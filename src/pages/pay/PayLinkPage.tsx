@@ -5,6 +5,7 @@
 // fees" step as the signing page (InitialPayStep): the amount due now from the database, no choice of amount. Mobile first, the brand from
 // the Website settings.
 // rule-policy: technical offer-sign-pay 2026-12-16 owner (OFFER-SIGN-PAY): amounts come from the database; layout only.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import LoadingState, { BrandLoader } from "@/components/ui/LoadingState";
@@ -13,7 +14,7 @@ import { safeLogo } from "@/lib/brandCache";
 import { ddmmyyyy, linkCheckout, linkConfirm, linkStatus, money, tsDay, type LinkStatus } from "@/lib/portalPayments";
 import InitialPayStep from "@/components/finance/InitialPayStep";
 
-const DEFAULT_INSTITUTION = "Skyline Institute of Technology";
+const DEFAULT_INSTITUTION = brandText("Skyline Institute of Technology");
 const card = "rounded-xl border border-background-200 bg-white p-4 sm:p-5";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Result = { tone: "ok" | "warn"; text: string; receiptUrl?: string | null };

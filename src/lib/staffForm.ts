@@ -1,6 +1,7 @@
 // STUDIO-FORMS-REST (owner 2026-12-28): the staff registration form (the wizard on /staff/onboard) as Document Studio manages it: Skyline's own
 // questions, which stay as they are, and the steps a question SLIT adds can join. The database keeps the version a person started with and checks the answers.
 // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): what the staff registration form asks and where a question can stand (fixed rules STUDIO-FORMS-REST); no configurable value.
+import { brandText } from "./brandText";
 import { answerProblem, conditionHolds, type AddedField, type FormFieldType, type FormStep } from "../../supabase/functions/_shared/document-form";
 import { TAX_RESIDENCY_LABEL, type StaffDetails } from "../../supabase/functions/_shared/validation/staff-onboarding";
 
@@ -21,7 +22,7 @@ export const staffSections: readonly { title: string; fields: Own[] }[] = [
     q("emergency_name", "Emergency contact name"), q("emergency_phone", "Emergency contact mobile", "tel"), q("emergency_relationship", "Emergency contact relationship")] },
   { title: "Tax", fields: [q("tax_residency", "Are you a resident for tax purposes?", "radio", true, { options: [TAX_RESIDENCY_LABEL.resident, TAX_RESIDENCY_LABEL.foreign] }),
     // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): what the staff registration form asks and when an added question applies (fixed rules STUDIO-FORMS-REST); no configurable value.
-    q("tax_free_threshold", "Do you want to claim the tax-free threshold from Skyline?", "radio", true, { ...YN, showIf: { field: "tax_residency", equals: [TAX_RESIDENCY_LABEL.resident] } }), q("study_loan", "Do you have a study or training support loan?", "radio", true, YN)] },
+    q("tax_free_threshold", brandText("Do you want to claim the tax-free threshold from Skyline?"), "radio", true, { ...YN, showIf: { field: "tax_residency", equals: [TAX_RESIDENCY_LABEL.resident] } }), q("study_loan", "Do you have a study or training support loan?", "radio", true, YN)] },
 ];
 
 export interface StaffForm { version: number; label: string | null; added: AddedField[]; answers: Record<string, string> }

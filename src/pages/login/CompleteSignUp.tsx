@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { Button } from "@/pages/admin/components/ui";
@@ -51,7 +52,7 @@ export function ApplyQuestion({ onAnswer }: { onAnswer: (apply: boolean) => void
     <div className="text-center">
       <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary-50 text-3xl text-primary-600"><i className="ri-graduation-cap-line" aria-hidden="true" /></span>
       <p className="mt-5 text-xs font-semibold uppercase tracking-wide text-primary-700">Your account is ready</p>
-      <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">Do you want to apply at SLIT?</h2>
+      <h2 className="mt-1 font-heading text-2xl font-bold text-foreground-950">{brandText("Do you want to apply at SLIT?")}</h2>
       <p className="mx-auto mt-2 max-w-sm text-sm text-foreground-600">Start your application now: upload your passport and we fill in your details. You can also come back to it later.</p>
       <div className="mt-6 space-y-2">
         <Button type="button" className="w-full" onClick={() => onAnswer(true)}>Yes, start my application</Button>

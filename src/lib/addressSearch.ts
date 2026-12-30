@@ -1,5 +1,6 @@
 import { reportFunctionFailure, supabase } from "@/pages/admin/lib/supabase";
 import { functionUrl } from "@/lib/functionRegion";
+import { pageHost } from "@/lib/tenantHost";
 
 /** One Australian address as the address-search Edge Function (Geoscape) returns it. */
 export interface AddressPick { line: string; line2: string; suburb: string; state: string; postcode: string; /** HOME-ADDRESS-SEARCH: set for an address abroad. */ country?: string }
@@ -8,8 +9,8 @@ export type AddressLookup = { kind: "ok"; suggestions: AddressPick[] } | { kind:
 export type AddressSearchFn = (q: string, signal: AbortSignal) => Promise<AddressLookup>;
 
 /**
- * Called directly rather than through the shared client: that client adds an x-tenant-domain header which the
- * address-search function's CORS rules do not allow. The caller's session token still authorises the request.
+ * Called directly rather than through the shared client: a search that fails is shown under the field, not as a screen error.
+ * The caller's session token authorises the request; the page's own address says which organisation it is for.
  */
 export async function searchAddress(q: string, signal: AbortSignal, country = ""): Promise<AddressLookup> {
   const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string;
@@ -20,7 +21,7 @@ export async function searchAddress(q: string, signal: AbortSignal, country = ""
   const response = await fetch(functionUrl("address-search", url), {
     method: "POST",
     signal,
-    headers: { Authorization: `Bearer ${token}`, apikey: anon, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${token}`, apikey: anon, "x-tenant-domain": pageHost(), "Content-Type": "application/json" },
     body: JSON.stringify(country ? { q, country } : { q }),
   });
   // rule-policy: technical address-search 2026-12-11 owner (LOGI-QUICK-QUESTIONS): moved unchanged from AddressAutocomplete; a server fault is reported.

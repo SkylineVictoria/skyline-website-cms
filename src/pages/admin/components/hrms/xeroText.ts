@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import type { PayReady, PayrollInput, TaxForm, XeroCompare, XeroHoursLeave, XeroHoursState, XeroLinkState, XeroPerson, XeroPersonStatus, XeroStaff, XeroTaxHere } from "@/lib/hrmsApi";
 import { fmtDate, fmtDateTime } from "@/lib/hrTime";
 
@@ -26,9 +27,9 @@ export function statusNote(p: XeroPerson): string {
     case "suggested": return p.candidates[0]?.by === "email" ? "Same email in Xero" : "Same name, another email in Xero";
     case "choose": return p.twin ? "Two staff have this name" : "More than one possible match in Xero";
     case "different": { const rows = p.compare.filter((c) => c.state === "different" || c.state === "missing_there"), pay = rows.find((c) => c.field === "pay");
-      const text = [...rows.filter((c) => c !== pay).map((c) => c.label), ...(pay ? [`Pay: Skyline ${pay.here}, Xero ${pay.there || "blank"}`] : [])].join(", ");
+      const text = [...rows.filter((c) => c !== pay).map((c) => c.label), ...(pay ? [brandText(`Pay: Skyline ${pay.here}, Xero ${pay.there || "blank"}`)] : [])].join(", ");
       return p.pending ? (p.pending.sending ? `Being updated. ${text}` : `Not updated in Xero yet: ${p.pending.reason} ${text}`) : text; }
-    case "matched": return p.fill ? `Xero has ${p.fill} detail${p.fill === 1 ? "" : "s"} Skyline is missing` : "";
+    case "matched": return p.fill ? brandText(`Xero has ${p.fill} detail${p.fill === 1 ? "" : "s"} Skyline is missing`) : "";
     default: return "";
   }
 }
@@ -57,7 +58,7 @@ export const RESIDENCY: Record<string, string> = { resident: "Australian residen
 export const JOB_TYPE: Record<string, string> = { full_time: "Full time", part_time: "Part time", casual: "Casual" };
 /** Why there is no tax file number. */
 export const TFN_REASON: Record<string, string> = { PENDING: "Applied for", NOTQUOTED: "Not given", UNDER18: "Under 18", PENSIONER: "Pensioner" };
-export const TFN_PROMISE = "Goes to Xero only. Skyline does not keep it.";
+export const TFN_PROMISE = brandText("Goes to Xero only. Skyline does not keep it.");
 export const PAYROLL_TAX = "Working holiday tax, seniors' offsets, extra withholding and approved variations are not asked here: payroll sets them in Xero.";
 /** The tax answers in one line, as the database writes them ("" while one is missing). */
 export const taxText = (t: Pick<XeroTaxHere, "whm" | "residency" | "threshold" | "loan" | "jobType">): string => {

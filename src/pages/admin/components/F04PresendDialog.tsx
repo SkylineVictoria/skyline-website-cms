@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import F04Wizard, { type F04PrefillControls } from "@/components/signing/F04Wizard";
@@ -110,11 +111,11 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
   // The SLIT signature as sent: the saved picture, the drawing (saved for next time when ticked), or the signatory's name typed.
   const signatureOf = (): SlitSignatureInput => signatory.method === "saved" ? { kind: "saved" } : signatory.method === "drawn" ? { kind: "drawn", png: signatory.png ?? "", save: signatory.save }
     : { kind: "typed", name: signatory.name.trim() };
-  const signatoryProblem = () => signatory.name.trim().length < 2 ? "Enter the name of the SLIT signatory." : !signatory.position.trim() ? "Choose the position of the SLIT signatory." : choiceUnnamed(signatory.position) ? "Type the SLIT signatory's position (Other)."
-    : signatory.method === "drawn" && !signatory.png ? "Draw the SLIT signature, or choose another way to sign." : signatory.method === "saved" && !signatory.savedSignature ? "You have no saved signature: draw one, or type your name." : null;
+  const signatoryProblem = () => signatory.name.trim().length < 2 ? brandText("Enter the name of the SLIT signatory.") : !signatory.position.trim() ? brandText("Choose the position of the SLIT signatory.") : choiceUnnamed(signatory.position) ? brandText("Type the SLIT signatory's position (Other).")
+    : signatory.method === "drawn" && !signatory.png ? brandText("Draw the SLIT signature, or choose another way to sign.") : signatory.method === "saved" && !signatory.savedSignature ? "You have no saved signature: draw one, or type your name." : null;
   // The SLIT witness is both a typed name and a drawn signature, or nothing (the approver can then add it).
-  const witnessProblem = () => (witness.name.trim() && !witness.png) ? "The SLIT witness must draw their signature (it cannot be typed), or clear the SLIT witness."
-    : (!witness.name.trim() && witness.png) ? "Type the SLIT witness's full name, or clear the SLIT witness." : null;
+  const witnessProblem = () => (witness.name.trim() && !witness.png) ? brandText("The SLIT witness must draw their signature (it cannot be typed), or clear the SLIT witness.")
+    : (!witness.name.trim() && witness.png) ? brandText("Type the SLIT witness's full name, or clear the SLIT witness.") : null;
   const saveDraft = async (state: F04Draft) => {
     if (busy) return;
     const problem = witnessProblem();
@@ -137,7 +138,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
     setBusy("send");
     try {
       const r = await sendPresend(agencyId, { ...dataOf(state), adminSignature: signatureOf() });
-      await onSent(r.sent ? `Application form and agreement sent to ${r.agent?.email ?? opened?.contact?.email ?? "the point of contact"} (${r.reference}) to sign once.${r.slitWitness ? " The SLIT witness is printed on the agreement." : ""}`
+      await onSent(r.sent ? `Application form and agreement sent to ${r.agent?.email ?? opened?.contact?.email ?? "the point of contact"} (${r.reference}) to sign once.${r.slitWitness ? brandText(" The SLIT witness is printed on the agreement.") : ""}`
         : r.warning ?? "The request was created but not emailed.");
     } catch (e) { const m = e instanceof Error ? e.message : "The application could not be sent."; setProblem(m); push(m, "error"); }
     finally { setBusy(""); }

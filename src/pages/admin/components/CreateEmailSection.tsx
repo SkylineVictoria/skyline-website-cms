@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Microsoft365Checklist } from "@/pages/admin/components/Microsoft365Panel";
 import { checkOffice365Address, createOffice365, fetchEmailPeople, linkOffice365, lookupOffice365, Office365Refusal, refreshMicrosoft365, resendOffice365, senderBlock,
@@ -27,7 +28,7 @@ const muted = "text-sm text-foreground-600";
 const button = "rounded-lg border border-background-300 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100 disabled:opacity-50";
 const KIND_LABEL: Record<MailboxKind, string> = { student: "Student", employee: "Employee", trainer: "Trainer", agent: "Consultant" };
 /** Business Rule office365.agent_mailbox: "No mailbox" hides Agent here (student-office365 refuses it too). */
-const agentMailboxOffered = () => ruleText("office365.agent_mailbox", "Staff mailbox at slit.edu.au").trim().toLowerCase() !== "no mailbox";
+const agentMailboxOffered = () => ruleText("office365.agent_mailbox", brandText("Staff mailbox at slit.edu.au")).trim().toLowerCase() !== "no mailbox";
 const MATCH_LABEL: Record<Office365Existing["match"], string> = { linked: "linked to this record", email: "the email on this record", username: "same username", name: "same name" };
 const certain = (e: Office365Existing) => e.match === "linked" || e.match === "email";
 
@@ -172,7 +173,7 @@ export function CreateEmailForm({ initialKind, personId: givenPerson, personQuer
         <div><label htmlFor="person-type" className="mb-2 block text-sm font-medium">Person type</label>
           <SearchableSelect id="person-type" className={field + " disabled:opacity-60"} disabled={locked} value={kind} onChange={(e) => { setKind(e.target.value as MailboxKind); setResult(null); }} data-testid="email-kind">
             {(Object.keys(KIND_LABEL) as MailboxKind[]).filter((k) => k !== "agent" || agentMailboxOffered()).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</SearchableSelect>
-          <p className="mt-2 text-xs text-foreground-500">{kind === "student" ? "Student accounts: @student.slit.edu.au with Office 365 A1 for students." : "Staff accounts (employees, trainers, consultants): @slit.edu.au with Office 365 A1 for faculty."}</p></div>
+          <p className="mt-2 text-xs text-foreground-500">{kind === "student" ? brandText("Student accounts: @student.slit.edu.au with Office 365 A1 for students.") : brandText("Staff accounts (employees, trainers, consultants): @slit.edu.au with Office 365 A1 for faculty.")}</p></div>
         <div><label htmlFor="person-record" className="mb-2 block text-sm font-medium">Existing person</label>
           <SearchableSelect id="person-record" disabled={locked || !status?.connected || !people?.length} className={field + " disabled:opacity-60"} value={personId} onChange={(e) => { setPersonId(e.target.value); setResult(null); }} data-testid="email-person">
             <option value="">{!status?.connected ? (loading ? "Checking Microsoft 365…" : "Needs the Microsoft 365 connection") : peopleError ? "Could not load the list" : people === null ? "Loading…" : people.length ? `Choose a person (${people.length})` : "No people of this type"}</option>
@@ -223,7 +224,7 @@ export function CreateEmailForm({ initialKind, personId: givenPerson, personQuer
             <span className="flex items-center border-l border-background-200 px-2 text-sm text-foreground-600">@</span>
             <label htmlFor="email-domain" className="sr-only">Domain</label>
             <SearchableSelect id="email-domain" className="border-l border-background-200 bg-white px-2 text-sm disabled:opacity-60" value={domain} disabled={!domains.length} onChange={(e) => setDomain(e.target.value)} data-testid="email-domain">
-              {domains.length ? domains.map((d) => <option key={d} value={d}>{d}</option>) : <option value="">{kind === "student" ? "student.slit.edu.au" : "slit.edu.au"}</option>}</SearchableSelect>
+              {domains.length ? domains.map((d) => <option key={d} value={d}>{d}</option>) : <option value="">{kind === "student" ? brandText("student.slit.edu.au") : brandText("slit.edu.au")}</option>}</SearchableSelect>
           </div>
           <div id="email-name-status" aria-live="polite" className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             {problem && (edited || username) ? <span className="text-red-700" data-testid="email-username-error">{problem}</span>

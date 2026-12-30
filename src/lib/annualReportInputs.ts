@@ -1,4 +1,5 @@
 /** ANNUAL-REPORTING-INPUTS: the answers an admin types per yearly report (public.annual_report_inputs). */
+import { brandText } from "./brandText";
 import type { ReportKey } from "@/lib/annualReports";
 
 export interface ReportInput { id?: string; data: Record<string, string | boolean>; lodged_on: string | null; reference: string | null }
@@ -23,10 +24,10 @@ export const FIELDS: Record<ReportKey, { steps: string[]; fields: Field[] }> = {
     steps: ["ASQA emails a unique link to the CEO (asqanet email) for the declaration window.", "The CEO confirms each statement below, then makes the same declarations on ASQA's form.", "Save the PDF copy of the submitted declaration and record the date here."],
     fields: [
       // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): display; no configurable value.
-      { key: "nvr_compliance", label: "SLIT complied with the NVR Act, including the Outcome Standards and the Compliance Requirements, and monitored its compliance", kind: "tick", required: true },
-      { key: "records_current", label: "ASQA holds up-to-date, accurate and complete records of SLIT (contacts, people in control, scope, delivery sites)", kind: "tick", required: true },
+      { key: "nvr_compliance", label: brandText("SLIT complied with the NVR Act, including the Outcome Standards and the Compliance Requirements, and monitored its compliance"), kind: "tick", required: true },
+      { key: "records_current", label: brandText("ASQA holds up-to-date, accurate and complete records of SLIT (contacts, people in control, scope, delivery sites)"), kind: "tick", required: true },
       // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): display; no configurable value.
-      { key: "fit_proper", label: "Every person in control of SLIT meets the Fit and Proper Person Requirements", kind: "tick", required: true },
+      { key: "fit_proper", label: brandText("Every person in control of SLIT meets the Fit and Proper Person Requirements"), kind: "tick", required: true },
       { key: "notes", label: "Notes (anything declared as not met, and why)", kind: "long" },
     ],
   },
@@ -132,14 +133,14 @@ export const carcEstimate = (enrolments: number) => 222 + 321 + 5 * enrolments;
 export function suggestions(key: ReportKey, c: SuggestCtx): Record<string, Suggestion> {
   const out: Record<string, Suggestion> = {};
   // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): suggested answers / display; no configurable value.
-  if (key === "tps" && c.domesticEnrolments !== null) out.domestic_enrolments = { value: String(c.domesticEnrolments), why: `Domestic enrolments studying in ${c.year}, from Skyline's enrolments` };
+  if (key === "tps" && c.domesticEnrolments !== null) out.domestic_enrolments = { value: String(c.domesticEnrolments), why: brandText(`Domestic enrolments studying in ${c.year}, from Skyline's enrolments`) };
   if (key === "agents") out.non_monetary = c.nonMonetary.length
     // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): suggested answers / display; no configurable value.
     ? { value: c.nonMonetary.join("\n"), why: "From the non-monetary benefits recorded under agent commissions" }
     : { value: "None. No non-monetary benefits were given to education agents in this period.", why: "No non-monetary benefit is recorded under agent commissions" };
   // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): every learner reported is offered the learner survey (ASQA QI); no configurable value.
   if (key === "qi" && c.qi && (c.qi.learner.sent || c.qi.employer.sent)) {
-    const L = c.qi.learner, E = c.qi.employer, why = "From the survey answers in Skyline";
+    const L = c.qi.learner, E = c.qi.employer, why = brandText("From the survey answers in Skyline");
     out.learner_sent = { value: String(L.sent), why }; out.learner_returned = { value: String(L.returned), why };
     out.employer_sent = { value: String(E.sent), why }; out.employer_returned = { value: String(E.returned), why };
     const findings = [L.findings, E.findings].filter(Boolean).join(" "), actions = [L.actions, E.actions].filter(Boolean).join(" ");
@@ -150,7 +151,7 @@ export function suggestions(key: ReportKey, c: SuggestCtx): Record<string, Sugge
   if (key === "qi" && c.learners !== null) out.learner_sent = { value: String(c.learners), why: `Every learner reported in ${c.year} (${c.learners}, AVETMISS NAT00080) is to be offered the survey` };
   if (key === "carc" && c.carcEnrolments !== null) out.amount = { value: carcEstimate(c.carcEnrolments).toFixed(2), why: `Estimate: $222 + $321 + $5 × ${c.carcEnrolments} CARC enrolments. Use the amount printed on the invoice if it differs` };
   // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): a declaration with all three met needs no note; no configurable value.
-  if (key === "adc") out.notes = { value: "All three declarations are met. Evidence is kept in Skyline (Manage Rules, AVETMISS reports, staff and provider records).", why: "Standard note when every declaration is met" };
+  if (key === "adc") out.notes = { value: brandText("All three declarations are met. Evidence is kept in Skyline (Manage Rules, AVETMISS reports, staff and provider records)."), why: "Standard note when every declaration is met" };
   return out;
 }
 

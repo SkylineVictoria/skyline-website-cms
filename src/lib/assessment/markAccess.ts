@@ -6,7 +6,7 @@
  * never recorded as the marker. This only decides what the screens offer: a link, or the reason there is none.
  */
 import { supabase } from "@/pages/admin/lib/supabase";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { pageHost } from "@/lib/tenantHost";
 import { readMarkAccess, type MarkAccess } from "@/lib/assessment/markAccessRules";
 
 export { NO_STAFF_PROFILE, markingPath, readMarkAccess, type MarkAccess } from "@/lib/assessment/markAccessRules";
@@ -26,8 +26,7 @@ export async function markAccessAs(attemptId: string, accessToken: string): Prom
   const anon = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string;
   try {
     const headers: Record<string, string> = { apikey: anon, Authorization: `Bearer ${accessToken}`, "content-type": "application/json" };
-    const domain = requestWebsiteDomain();
-    if (domain) headers["x-tenant-domain"] = domain;
+    headers["x-tenant-domain"] = pageHost();
     const res = await fetch(`${url}/rest/v1/rpc/asm_trainer`, { method: "POST", headers, body: JSON.stringify({ p_action: "attempt_get", p_data: { id: attemptId } }) });
     const body = await res.json().catch(() => null);
     if (res.status === 401) return { kind: "unknown" };

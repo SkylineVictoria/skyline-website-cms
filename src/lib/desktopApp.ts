@@ -2,6 +2,7 @@
 // it that the punch state changed. There is no file, command or screenshot call, and the computer's secret never reaches the page (only its fingerprint).
 // DESKTOP-LINK-FIX (owner 2026-12-24): a failed answer is never hidden; the caller gets the reason and shows it, and the app shows the same in the tray.
 // rule-policy: technical skyline-desktop 2026-12-24 owner (SKYLINE-DESKTOP): the bridge to the desktop app; no configurable value.
+import { brandText } from "./brandText";
 
 export interface AgentStatus { hash: string; device: string; os: string; version: string; recording: boolean; linked: boolean; /** From 1.0.2: "blocked" = switched off in Windows itself. */ autostart?: "on" | "off" | "blocked" }
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -11,7 +12,7 @@ export const inDesktopApp = (): boolean => invoke() !== null;
 /** The app sends this when "Not set up yet" is chosen in the tray. */
 export const OPEN_SETUP = "skyline:desktop-setup";
 /** The same words are used in the tray (Skyline-Desktop, NO_ANSWER). */
-export const NO_ANSWER = "The app and this page cannot reach each other. Quit Skyline from the tray and open it again.";
+export const NO_ANSWER = brandText("The app and this page cannot reach each other. Quit Skyline from the tray and open it again.");
 const ANSWER_WITHIN = 10_000;
 
 /** How the agent is; `signedIn` tells it whether a staff member is signed in here (it records nothing while nobody is), `problem` what the tray shows. Fails with a reason to show. */

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -18,7 +19,7 @@ const STAGES: { id: MfaStage; label: string; text: string }[] = [
   { id: "off", label: "Off", text: "Staff are not asked for a code." },
   // rule-policy: security staff-mfa 2026-12-22 owner (MFA-SETTING-VISIBLE): stage choice for setting security.staff_mfa; required needs two admins (database)
   { id: "setup", label: "Set-up period", text: "Staff see a reminder to set up an authenticator app. Nobody is stopped." },
-  { id: "required", label: "Required", text: "No SLIT admin or staff login works without the authenticator code." },
+  { id: "required", label: "Required", text: brandText("No SLIT admin or staff login works without the authenticator code.") },
 ];
 const melbourneToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 // rule-policy: security staff-mfa 2026-12-22 owner (MFA-SETTING-VISIBLE): stage choice for setting security.staff_mfa; required needs two admins (database)
@@ -29,7 +30,7 @@ async function publishStage(stage: MfaStage, reason: string): Promise<void> {
     const { data, error } = await supabase.rpc("business_rules_admin", { p_command: "list" });
     if (error) throw error;
     const rule = (data as Snapshot).rules.find((r) => r.identifier === "security.staff_mfa");
-    if (!rule) throw new Error("The setting Two-step sign-in for SLIT staff is not registered.");
+    if (!rule) throw new Error(brandText("The setting Two-step sign-in for SLIT staff is not registered."));
     return rule;
   };
   const rule: Rule = await list();
@@ -81,7 +82,7 @@ export default function MfaStageControl({ mode, adminsReady, people, onChanged }
           <span className="block font-semibold text-foreground-950">{current ? <i className="ri-checkbox-circle-fill mr-1 text-primary-600" aria-hidden="true" /> : locked ? <i className="ri-lock-line mr-1" aria-hidden="true" /> : null}{s.label}{current ? " (now)" : ""}</span>
           <span className="mt-0.5 block text-xs text-foreground-700">{s.text}</span>
           {/* // rule-policy: security staff-mfa 2026-12-22 owner (MFA-SETTING-VISIBLE): Required is locked until two SLIT admins have set it up. */}
-          {locked ? <span className="mt-1 block text-xs font-medium text-amber-800" data-testid="mfa-required-locked">{adminsReady} of {ADMINS_NEEDED} SLIT admins set up. Two admins press Set up mine to unlock.</span> : null}
+          {locked ? <span className="mt-1 block text-xs font-medium text-amber-800" data-testid="mfa-required-locked">{adminsReady} of {ADMINS_NEEDED} {brandText("SLIT admins set up. Two admins press Set up mine to unlock.")}</span> : null}
         </button>;
       })}
     </div>

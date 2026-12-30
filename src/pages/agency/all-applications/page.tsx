@@ -12,7 +12,6 @@ import ApplicationsTable from "@/pages/agency/components/ApplicationsTable";
 import SubmittedBanner from "@/pages/agency/components/SubmittedBanner";
 import { cmsPaths, useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import UsiBulkVerify from "@/pages/admin/components/UsiBulkVerify";
@@ -60,7 +59,7 @@ export default function AllApplicationsPage() {
   }, [load]);
 
   // Administrators of the main site manage applications inside the CMS.
-  if (paths.area === "portal" && role === "slit_admin" && !requestWebsiteDomain()) return <Navigate to={cmsPaths.list} replace />;
+  if (paths.area === "portal" && role === "slit_admin") return <Navigate to={cmsPaths.list} replace />;
 
   return (
     <div>

@@ -4,7 +4,8 @@
  */
 
 /** The system businesses (SLIT's own students, the admin preview agency): never deleted. */
-export const SYSTEM_BUSINESS_CODES = ["SLIT-DIRECT", "TEST-VIEW"] as const;
+import { brandText } from "../../../lib/brandText";
+export const SYSTEM_BUSINESS_CODES = [brandText("SLIT-DIRECT"), "TEST-VIEW"] as const;
 
 /** The CMS role "Admin" (SLIT administrator), however the session spells it. */
 export const isSlitAdmin = (role: string | null | undefined) => String(role ?? "").trim().toLowerCase() === "admin";
@@ -13,8 +14,8 @@ type DeleteRow = { status: string; onboardingLabel?: string | null; agencyCode?:
 
 /** Why Delete business is not available for this row (the tooltip of the greyed-out icon), or null when it is. */
 export function deleteBlockReason(row: DeleteRow, isAdmin: boolean): string | null {
-  if (!isAdmin) return "Only a SLIT administrator can delete an agency.";
-  if ((SYSTEM_BUSINESS_CODES as readonly string[]).includes(String(row.agencyCode ?? "").toUpperCase())) return "SLIT's own agency: it can never be deleted.";
+  if (!isAdmin) return brandText("Only a SLIT administrator can delete an agency.");
+  if ((SYSTEM_BUSINESS_CODES as readonly string[]).includes(String(row.agencyCode ?? "").toUpperCase())) return brandText("SLIT's own agency: it can never be deleted.");
   if (Number(row.students ?? 0) > 0 || Number(row.applications ?? 0) > 0) return "Has students or applications: their records are kept, so it cannot be deleted.";
   // Owner 2026-11-24: any status (Active, Inactive, Onboarding at any stage).
   return null;

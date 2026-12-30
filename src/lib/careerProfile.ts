@@ -1,3 +1,4 @@
+import { brandText } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { CareerAiContext } from "../../supabase/functions/_shared/career-writer";
 import { shownCourses } from "./careerLines";
@@ -77,45 +78,45 @@ type Examples = { about: string; skills: string[]; project: { title: string; det
 // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): example wording per SLIT course group, marked as an example and never downloaded unedited; no configurable value.
 const EXAMPLES: Record<string, Examples> = {
   CPC: {
-    about: "Building and construction student at SLIT who enjoys hands-on work. I turn up on time, follow site safety rules and take pride in a job done properly. I am looking for a role where I can keep learning on site.",
+    about: brandText("Building and construction student at SLIT who enjoys hands-on work. I turn up on time, follow site safety rules and take pride in a job done properly. I am looking for a role where I can keep learning on site."),
     skills: ["Reading plans and measuring accurately", "Using hand and power tools safely", "Following site safety procedures", "Working as part of a team", "Keeping a work area clean and organised"],
     project: { title: "Course practical project", detail: "Describe a practical task from your course: what you built, the tools you used and what you learned." },
     duty: "Helped the team on site, kept the work area tidy and followed safety instructions.",
   },
   MSF: {
-    about: "Furniture making student at SLIT who likes careful, precise work with timber and machines. I follow instructions, check my measurements and finish jobs neatly. I am looking for a workshop role where I can build my skills.",
+    about: brandText("Furniture making student at SLIT who likes careful, precise work with timber and machines. I follow instructions, check my measurements and finish jobs neatly. I am looking for a workshop role where I can build my skills."),
     skills: ["Measuring and marking out accurately", "Using workshop machinery safely", "Joining and assembling components", "Applying finishes", "Working to drawings"],
     project: { title: "Workshop project", detail: "Describe a piece you made in your course: the materials, the joints or machines you used and the finish." },
     duty: "Prepared materials, helped with assembly and kept the workshop clean and safe.",
   },
   AUR: {
-    about: "Automotive student at SLIT who enjoys finding and fixing faults. I work carefully, follow workshop procedures and like learning about new vehicle systems. I am looking for a workshop role to keep developing my skills.",
+    about: brandText("Automotive student at SLIT who enjoys finding and fixing faults. I work carefully, follow workshop procedures and like learning about new vehicle systems. I am looking for a workshop role to keep developing my skills."),
     skills: ["Servicing light vehicles", "Using diagnostic and workshop tools", "Following workshop safety procedures", "Explaining work clearly to customers", "Keeping accurate job records"],
     project: { title: "Workshop practical", detail: "Describe a service or repair task from your course: the vehicle system, the tools and what you checked." },
     duty: "Assisted technicians with servicing, kept the workshop tidy and recorded completed jobs.",
   },
   RII: {
-    about: "Civil construction student at SLIT interested in how projects are planned and delivered. I am organised, careful with detail and comfortable working with a team on site and in the office.",
+    about: brandText("Civil construction student at SLIT interested in how projects are planned and delivered. I am organised, careful with detail and comfortable working with a team on site and in the office."),
     // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value.
     skills: ["Reading project plans and specifications", "Planning and scheduling work", "Following site safety and environmental requirements", "Clear written communication", "Working with contractors and teams"],
     project: { title: "Course project", detail: "Describe a project or assessment from your course: the task, your part in it and the result." },
     duty: "Supported the team with planning, records and coordination on site.",
   },
   BSB: {
-    about: "Business student at SLIT who is organised, reliable and good with people. I like keeping things running smoothly and learning how teams work well together. I am looking for a role where I can use and grow these skills.",
+    about: brandText("Business student at SLIT who is organised, reliable and good with people. I like keeping things running smoothly and learning how teams work well together. I am looking for a role where I can use and grow these skills."),
     skills: ["Planning and organising work", "Clear written and spoken communication", "Using Microsoft Office", "Customer service", "Working in a team"],
     project: { title: "Course project", detail: "Describe a plan, report or case study from your course: what you did and what you learned." },
     duty: "Helped customers, kept records up to date and supported the team with daily tasks.",
   },
   ICT: {
-    about: "IT student at SLIT who enjoys solving technical problems and learning new tools. I explain things clearly, work carefully and like helping people get their systems working.",
+    about: brandText("IT student at SLIT who enjoys solving technical problems and learning new tools. I explain things clearly, work carefully and like helping people get their systems working."),
     skills: ["Troubleshooting computer and network problems", "Setting up and supporting users", "Documenting technical work", "Learning new software quickly", "Working in a team"],
     project: { title: "Course project", detail: "Describe a technical project from your course: the problem, the tools you used and the outcome." },
     duty: "Helped users with technical problems and recorded the fixes.",
   },
 };
 const GENERAL: Examples = {
-  about: "SLIT student who is reliable, keen to learn and works well with others. I turn up on time, follow instructions and take pride in my work. I am looking for a role where I can keep building my skills.",
+  about: brandText("SLIT student who is reliable, keen to learn and works well with others. I turn up on time, follow instructions and take pride in my work. I am looking for a role where I can keep building my skills."),
   skills: ["Reliable and on time", "Working in a team", "Clear communication", "Following instructions and procedures", "Learning new tasks quickly"],
   project: { title: "Course project", detail: "Describe a task or assessment from your course: what you did and what you learned." },
   duty: "Helped the team with daily tasks and followed workplace procedures.",
@@ -143,7 +144,7 @@ async function callWriter<T>(body: Record<string, unknown>): Promise<T> {
   if (error) {
     let message = "";
     try { message = ((await (error as { context?: Response }).context?.json?.()) as { error?: string } | undefined)?.error ?? ""; } catch { message = ""; }
-    throw new Error(message || "Skyline could not write it this time. Please try again.");
+    throw new Error(message || brandText("Skyline could not write it this time. Please try again."));
   }
   return data as T;
 }

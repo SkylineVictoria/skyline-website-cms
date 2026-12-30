@@ -1,6 +1,7 @@
 // PAYROLL-ONE-PLACE (owner 2026-12-29): step 3 of the Payroll page. The draft pay run is made in Xero with one click, then hours, pay before tax, tax, super and net pay of each person are read
 // from Xero for this screen only: they are never stored, and Skyline never posts a pay run.
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screen only; the pay run, the warnings and what changed come from the server (fixedRules.ts); no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import HrTable from "@/components/hr/HrTable";
 import { Message } from "@/components/hr/HrUi";
@@ -59,7 +60,7 @@ export default function PayRunCheck({ hours: h, onHours, onSetup, onState }: { h
   const salaried = new Set(h.staff.filter((s) => s.payBasis === "salary").map((s) => s.profileId));
   /** Salaried people have no timesheet: only their leave is counted in hours. */
   const hoursText = (p: PayRunPerson) => { const s = hoursOf(p); return !s ? "…" : p.profileId && salaried.has(p.profileId) ? (Number(s.hours) ? `Salary, ${hoursLabel(s.hours)} leave` : "Salary") : hoursLabel(s.hours); };
-  const warningsOf = (p: PayRunPerson) => { const s = hoursOf(p); return [...(s?.differs ? [`Hours differ: Skyline has ${hoursLabel(s.skyline ?? 0)}`] : []), ...p.warnings]; };
+  const warningsOf = (p: PayRunPerson) => { const s = hoursOf(p); return [...(s?.differs ? [brandText(`Hours differ: Skyline has ${hoursLabel(s.skyline ?? 0)}`)] : []), ...p.warnings]; };
   const people = [...(a?.people ?? [])].sort((x, y) => (warningsOf(y).length ? 1 : 0) - (warningsOf(x).length ? 1 : 0) || showName(x.name).localeCompare(showName(y.name)));
   const flagged = people.filter((p) => warningsOf(p).length).length, all = people.every((p) => hoursOf(p)), total = people.reduce((n, p) => n + Number(hoursOf(p)?.hours ?? 0), 0);
   return <div className="space-y-3" data-testid="payrun">
@@ -78,7 +79,7 @@ export default function PayRunCheck({ hours: h, onHours, onSetup, onState }: { h
           { key: "hours", label: "Hours", num: true, sort: (p) => Number(hoursOf(p)?.hours ?? 0), cell: hoursText },
           { key: "gross", label: "Pay before tax", num: true, sort: (p) => p.gross, cell: (p) => money(p.gross) }, { key: "tax", label: "Tax", num: true, sort: (p) => p.tax, cell: (p) => money(p.tax) },
           { key: "super", label: "Super", num: true, sort: (p) => p.super, cell: (p) => money(p.super) }, { key: "net", label: "Net pay", num: true, sort: (p) => p.net, cell: (p) => money(p.net) }]} />
-        {run.status === "DRAFT" ? <p className="text-xs text-foreground-600" data-testid="payrun-lock">Read from Xero for this screen only, not kept in Skyline. Xero locks the bank, tax and pay details of people in a draft pay run. To change them: delete the draft in Xero, save the change, prepare the pay run again.</p> : null}
+        {run.status === "DRAFT" ? <p className="text-xs text-foreground-600" data-testid="payrun-lock">{brandText("Read from Xero for this screen only, not kept in Skyline. Xero locks the bank, tax and pay details of people in a draft pay run. To change them: delete the draft in Xero, save the change, prepare the pay run again.")}</p> : null}
       </>}
   </div>;
 }

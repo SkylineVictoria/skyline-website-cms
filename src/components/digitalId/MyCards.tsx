@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -163,7 +164,7 @@ export function EditCard({ c, onClose, onSaved, admin }: { c: MyCard; onClose: (
               className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
           <label className="block text-sm font-medium text-foreground-800">Email on the card
             {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
-            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" maxLength={160} placeholder={c.values.staffEmail ?? "name@slit.edu.au"} data-testid="card-email"
+            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" maxLength={160} placeholder={c.values.staffEmail ?? brandText("name@slit.edu.au")} data-testid="card-email"
               className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
         </div>}
         <div className="flex items-center gap-3">
@@ -181,14 +182,14 @@ export function EditCard({ c, onClose, onSaved, admin }: { c: MyCard; onClose: (
             </li>
           ))}
         </ul>
-        <label className="block text-sm font-medium text-foreground-800">Office phone (blank = SLIT's main number)
+        <label className="block text-sm font-medium text-foreground-800">{brandText("Office phone (blank = SLIT's main number)")}
           <PhoneInput id="card-office" name="card_office" kind="any" value={office} onChange={setOffice} placeholder={formatPhone(c.institution.phone)} testId="card-office" /></label>
         <label className="block text-sm font-medium text-foreground-800">Work WhatsApp number
           <PhoneInput id="card-whatsapp" name="card_whatsapp" kind="mobile" value={wa} onChange={setWa} placeholder="0412 345 678" testId="card-whatsapp" /></label>
         {officeProblem || waProblem ? <p role="alert" className="text-sm text-red-700" data-testid="card-phone-problem">{officeProblem ? `Office phone: ${officeProblem}` : `WhatsApp: ${waProblem}`}</p> : null}
         <div className="space-y-3 rounded-xl border border-background-200 bg-white p-3" data-testid="card-booking-edit">
           <h3 className="text-[15px] font-semibold">Book a meeting</h3>
-          <label className="block text-sm font-medium text-foreground-800">Booking link{c.values.booking ? " (starts as the Skyline booking page)" : ""}
+          <label className="block text-sm font-medium text-foreground-800">Booking link{c.values.booking ? brandText(" (starts as the Skyline booking page)") : ""}
             {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
             <input value={bookingUrl} onChange={(e) => setBookingUrl(e.target.value)} inputMode="url" maxLength={300} placeholder="https://" data-testid="card-booking-url"
               className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -229,7 +230,7 @@ export function AgentHandoffPanel({ applicationId, handoff, onChanged, viewer = 
       {student ? (
         <p className="text-sm text-foreground-700">{handoff.state === "with_student" ? "Your consultant sent you this application. Check it on the Application form tab, change what is wrong, then sign it there. Something your consultant set is wrong? Request a change."
           : handoff.state === "waiting_guardian" ? "You have signed. It is submitted once your parent or guardian signs."
-          : handoff.state === "submitted" ? "You signed and submitted this application. SLIT admissions will review it."
+          : handoff.state === "submitted" ? brandText("You signed and submitted this application. SLIT admissions will review it.")
           : handoff.state === "change_requested" ? `You asked your consultant: “${handoff.changeNote}”. They will send it back to you.`
           : "Your consultant is making changes. You will get an email when it is ready for you again."}</p>
       ) : null}
@@ -472,7 +473,7 @@ export function SignPasswordFields({ applicationId, onChange }: { applicationId:
           <p className="text-sm font-semibold text-foreground-900">Confirm your {pending.kind === "email" ? "email" : "mobile"}</p>
           {confirmed ? <p role="status" className="text-sm text-emerald-800"><i className="ri-checkbox-circle-line" aria-hidden="true" /> Confirmed.</p> : (
             <>
-              <p className="text-xs text-foreground-600">We send a 6-digit code to {pending.value}. SLIT sends your offer and updates there.</p>
+              <p className="text-xs text-foreground-600">We send a 6-digit code to {pending.value}{brandText(". SLIT sends your offer and updates there.")}</p>
               <div className="flex flex-wrap items-end gap-3">
                 <button type="button" disabled={busy} onClick={() => void sendCode()} className="rounded-md border border-background-300 px-3 py-2 text-sm font-semibold hover:bg-background-100">{codeSent ? "Send another code" : pending.kind === "email" ? "Email me a code" : "Text me a code"}</button>
                 {codeSent ? <>
@@ -488,7 +489,7 @@ export function SignPasswordFields({ applicationId, onChange }: { applicationId:
       {needed ? (
         <div className="space-y-2">
           {/* PASSWORD-WHY (owner 2026-12-11: "ask the student properly to create a password for future study and tracking the application"). */}
-          <p className="text-sm font-semibold text-foreground-900">Create your Skyline password</p>
+          <p className="text-sm font-semibold text-foreground-900">{brandText("Create your Skyline password")}</p>
           <p className="text-xs text-foreground-700">This password is yours to keep. Next time, sign in with your email and this password to track your application, and once you start, to study: your classes, assessments, results and documents, all in one place.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">Password<input type={show ? "text" : "password"} autoComplete="new-password" value={password} onChange={(e) => update(e.target.value, confirm)} className={input} data-testid="sign-password-new" /></label>

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Modal } from "@/components/hr/HrDrawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -65,7 +66,7 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
 
   const shown = full ?? bank, small = "cursor-pointer rounded text-label font-medium text-foreground-700 hover:text-foreground-950 hover:underline disabled:opacity-50";
   return (
-    <InfoCard title="Bank" testId="bank" action={bank ? "Edit" : "Add"} onEdit={bank === undefined ? undefined : () => { setEditing({ ...EMPTY_BANK, statementText: bank?.statementText ?? "SLIT Pay" }); setProblems({}); setError(""); }}
+    <InfoCard title="Bank" testId="bank" action={bank ? "Edit" : "Add"} onEdit={bank === undefined ? undefined : () => { setEditing({ ...EMPTY_BANK, statementText: bank?.statementText ?? brandText("SLIT Pay") }); setProblems({}); setError(""); }}
       more={bank ? <>{full ? <button type="button" className={small} onClick={() => setFull(null)} data-testid="bank-hide">Hide</button>
         : <button type="button" className={small} disabled={busy} title="Shown in full and recorded in their history" onClick={() => void reveal()} data-testid="bank-reveal">{busy ? "Opening…" : "Reveal"}</button>}
         <button type="button" className={small} onClick={() => { setRemoving(true); setError(""); }} data-testid="bank-remove">Remove</button></> : null}

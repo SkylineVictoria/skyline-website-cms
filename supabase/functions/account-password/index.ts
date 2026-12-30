@@ -3,11 +3,12 @@
  * - { action: "change", current, password } : My profile / My account. The current password is checked with the sign-in service.
  * - { action: "set", password }             : a page opened from an emailed link (reset, invitation), or a person told to choose a new password.
  * - { action: "reset", redirectTo }         : emails a reset link to the login's own email, never to an address in the request.
+ * - { action: "switch", organisation }      : MULTI-TENANT, opens another organisation the person belongs to: a one-time sign-in for its own address.
  * The change is made with the person's own session, so this device stays signed in and the sign-in service ends every other session.
  * Refused in Switch view and for an inactive login; the database refuses the same for a call made straight to the sign-in service
  * (account_password_guard). A password is never logged, stored or returned.
  */
-import { forTenant, ownAddress } from "../_shared/tenant.ts";
+import { forTenant, ownAddress, provenPerson } from "../_shared/tenant.ts";
 import "../_shared/rto-auth-mail.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { activationSite, sendAccountEmail } from "../_shared/activation-mail.ts";
@@ -50,7 +51,7 @@ Deno.serve(forTenant(async (req) => {
 
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
     const action = body.action;
-    if (action !== "change" && action !== "set" && action !== "reset") return json({ error: "Unknown action." }, 400);
+    if (action !== "change" && action !== "set" && action !== "reset" && action !== "switch") return json({ error: "Unknown action." }, 400);
 
     const service = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
     const read = await service.rpc("account_password_state", { p_user: userId, p_session: sessionId(token) });
@@ -64,6 +65,18 @@ Deno.serve(forTenant(async (req) => {
       return !error;
     };
 
+    if (action === "switch") {
+      // The list is the person's own, read with their session: only active organisations they belong to, and never in Switch view.
+      const own = createClient(URL_, ANON, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
+      const { data: list } = await own.rpc("my_organisations");
+      const to = (Array.isArray(list) ? list as { id: string; host: string; here: boolean }[] : []).find((o) => o.id === body.organisation && !o.here);
+      if (!to) return json({ error: "You do not have access to that organisation.", code: "no_access" }, 403);
+      const made = await provenPerson(() => service.auth.admin.generateLink({ type: "magiclink", email: state.email }));
+      const code = made.data?.properties?.hashed_token;
+      if (made.error || !code) return json({ error: "The other organisation could not be opened. Try again.", code: "failed" }, 502);
+      await note("organisation_opened");
+      return json({ ok: true, host: to.host, code });
+    }
     if (action === "reset") {
       // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
       if (!(await sendAllowed("email", state.email, "auth_reset"))) return json({ error: heldBackMessage(state.email), code: "held_back" }, 409);

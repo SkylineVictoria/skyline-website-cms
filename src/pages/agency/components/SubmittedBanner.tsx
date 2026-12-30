@@ -1,3 +1,4 @@
+import { brandText } from "../../../lib/brandText";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
@@ -10,7 +11,7 @@ export default function SubmittedBanner() {
   const [open, setOpen] = useState(Boolean(state?.submittedReference));
   if (!open || !state?.submittedReference) return null;
   const steps = [
-    { title: "We have your application", text: "It is with SLIT admissions now." },
+    { title: "We have your application", text: brandText("It is with SLIT admissions now.") },
     { title: "We check the documents", text: "Usually within 2 working days. We email you if something is missing." },
     { title: "You receive the offer letter", text: "It is signed online, then the deposit is paid." },
   ];

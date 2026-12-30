@@ -1,10 +1,11 @@
+import { brandText } from "./brandText";
 import { DEFAULT_ACCENT_HEX, DEFAULT_PRIMARY_HEX, isHexColour } from "@/lib/colour";
 import { LOADER_STYLES, type LoaderStyle } from "@/config/cmsLimits";
 
 /** What the loader needs to look like the site before any data has arrived. Cached per tenant in localStorage (brand:<key>). */
 export interface TenantBrand { name: string; logoUrl: string; primary: string; accent: string; loaderStyle: LoaderStyle }
 
-const LEGACY_HOSTS = ["slit.edu.au", "www.slit.edu.au", "localhost", "127.0.0.1"];
+const LEGACY_HOSTS = [brandText("slit.edu.au"), brandText("www.slit.edu.au"), "localhost", "127.0.0.1"];
 
 /** Same selector the site uses to pick a tenant (the hostname); the known legacy hosts share one "legacy" key. */
 export function tenantBrandKey(): string {

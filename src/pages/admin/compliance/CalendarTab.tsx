@@ -4,6 +4,7 @@
  * (a policy in Policies, a register item, an employee, a course...), never a copy. "Download calendar" saves the shown items as an .ics
  * file. The settings drawer (?open=calendar:settings) holds the daily / Monday email settings (registered business rules) and the email log.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -235,7 +236,7 @@ function SettingsDrawer({ access, onClose }: { access: Access; onClose: () => vo
       {!s || !f ? <LoadingState variant="panel" label="Loading the settings" /> : <>
         {/* // rule-policy: technical tasks-removed 2026-12-30 owner (TASKS-REMOVED): the timed job was removed, to be defined again; display only. */}
         <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="calendar-timer-off">The morning check is not running for now: its timed job was removed on 30 Dec 2026 until the flow is defined again. No compliance email is sent until then.</p>
-        <p className="text-foreground-700">At 7:00 each morning (Melbourne time) Skyline checks the calendar. When items have become overdue since the last check, one email lists them with their links; nothing new means no email. Owners with a Skyline login also get one email for each item of theirs that goes overdue. Emails follow testing mode.</p>
+        <p className="text-foreground-700">{brandText("At 7:00 each morning (Melbourne time) Skyline checks the calendar. When items have become overdue since the last check, one email lists them with their links; nothing new means no email. Owners with a Skyline login also get one email for each item of theirs that goes overdue. Emails follow testing mode.")}</p>
         <label className="flex min-h-[44px] items-center gap-3"><input type="checkbox" checked={f.dailyOn} onChange={(e) => setF({ ...f, dailyOn: e.target.checked })} disabled={!canChange} data-testid="calendar-daily-on" />
           <span><span className="font-semibold">Daily overdue email</span><span className="block text-xs text-foreground-500">Only items that became overdue since the last email.</span></span></label>
         <label className="flex min-h-[44px] items-center gap-3"><input type="checkbox" checked={f.weeklyOn} onChange={(e) => setF({ ...f, weeklyOn: e.target.checked })} disabled={!canChange} data-testid="calendar-weekly-on" />

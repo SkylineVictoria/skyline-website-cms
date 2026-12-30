@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -20,7 +21,7 @@ import Preview, { type Shown } from "./Preview";
 // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
 type Words = Pick<Post, "title" | "body" | "bigWords" | "look" | "alt" | "firstComment" | "linkUrl" | "courseId" | "people" | "permissionIds" | "overrides" | "platforms"> & { shape: Shape; photo: string | null; video: { id: string; path: string } | null; /** Short only: the lines Skyline makes the video from; empty = an own video. madeOf = the words and files the video was made of. */ film: Line[] | null; madeOf?: string; detail?: string; next?: string; id?: string; version?: number; status?: Post["status"]; note?: string | null };
 /** The tapped link brings the person here and the lead keeps which post it came from. */
-const ENQUIRE = "https://skyline-website-cms.vercel.app/enquire";
+const ENQUIRE = brandText("https://skyline-website-cms.vercel.app/enquire");
 const EMPTY: Words = { title: "", body: "", bigWords: "", look: "orange", alt: "", firstComment: "", linkUrl: null, courseId: null, people: null, permissionIds: [], overrides: {}, platforms: [], shape: "4:5", photo: null, video: null, film: null };
 const BLANK: Line[] = [{ text: "" }, { text: "" }, { text: "" }], startOf = (kind: Post["kind"]): Words => (kind === "short" ? { ...EMPTY, film: BLANK } : EMPTY);
 const madeKey = (look: Look, film: Line[]) => JSON.stringify([look, ...film.map((l) => [l.text.trim(), l.path ?? ""])]);
@@ -64,7 +65,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
     if (file.type.startsWith("video")) { const v = await addMedia(file, await videoSize(file)); set({ video: v, photo: null, film: null, madeOf: undefined }); }
     else if (short) throw new Error("Choose an MP4 video."); else { set({ photo: await putFile(file, "media"), video: null }); }
   });
-  const course = courses.find((c) => c.id === w.courseId), linkLine = w.linkUrl ? `${window.location.origin.includes("127.0.0.1") ? "https://skyline-website-cms.vercel.app" : window.location.origin}/go/…` : "";
+  const course = courses.find((c) => c.id === w.courseId), linkLine = w.linkUrl ? `${window.location.origin.includes("127.0.0.1") ? brandText("https://skyline-website-cms.vercel.app") : window.location.origin}/go/…` : "";
   const textOf = (id: PlatformId) => [(w.overrides[id] || w.body).trim(), linkLine, course && inst ? `${inst.name} | RTO ${inst.rto} | CRICOS Provider ${inst.cricos} | ${course.name}` : ""].filter(Boolean).join("\n\n");
   const media: Shown | null = w.film ? null : w.video ? (video ? { video } : null) : poster ? { poster } : null;
   const full = !!w.film?.every((l) => l.text.trim()), key = w.film ? madeKey(w.look, w.film) : "", made = w.video && (!w.film || w.madeOf === key) ? w.video : null;
@@ -95,7 +96,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
           <Btn kind="quiet" icon="ri-hashtag" data-testid="add-hashtags" disabled={!brand.hashtags.length} title={brand.hashtags.length ? undefined : "Add your usual hashtags in Accounts › Brand kit"} onClick={() => { const add = brand.hashtags.filter((h) => !w.body.toLowerCase().includes(h.toLowerCase())); if (add.length) set({ body: `${w.body.trim()}\n\n${add.join(" ")}`.trim() }); }}>Add hashtags</Btn>
           <Btn kind="quiet" icon="ri-link" data-testid="add-link" onClick={() => set({ linkUrl: w.linkUrl === null ? course ? `${window.location.origin}/courses/${course.slug}` : "https://" : null })}>{w.linkUrl === null ? "Add tracked link" : "Take the link out"}</Btn>
           <Btn kind="quiet" icon="ri-magic-line" data-testid="post-rewrite" disabled={!!busy || !w.body.trim()} onClick={() => void run("rewrite", async () => { const old = w.body, r = await invoke<{ body: string }>("social-maker", { action: "rewrite", words: { message: old } }); setBefore(old); set({ body: r.body }); })}>{busy === "rewrite" ? "Writing…" : "Rewrite with AI"}</Btn>{before !== null ? <Btn kind="quiet" icon="ri-arrow-go-back-line" data-testid="post-unwrite" onClick={() => { set({ body: before }); setBefore(null); }}>Put my words back</Btn> : null}</div>
-        {w.linkUrl !== null ? <div className="mt-3"><label className="block text-sm font-semibold">Where the link goes<input className={input} value={w.linkUrl} onChange={(e) => set({ linkUrl: e.target.value })} data-testid="link-url" /><span className="font-normal text-[#55595E]">Skyline counts the taps for each place.</span></label><Btn kind="quiet" className="mt-2" data-testid="link-enquire" onClick={() => set({ linkUrl: ENQUIRE })}>Use our enquiry page</Btn></div> : null}
+        {w.linkUrl !== null ? <div className="mt-3"><label className="block text-sm font-semibold">Where the link goes<input className={input} value={w.linkUrl} onChange={(e) => set({ linkUrl: e.target.value })} data-testid="link-url" /><span className="font-normal text-[#55595E]">{brandText("Skyline counts the taps for each place.")}</span></label><Btn kind="quiet" className="mt-2" data-testid="link-enquire" onClick={() => set({ linkUrl: ENQUIRE })}>Use our enquiry page</Btn></div> : null}
         <label className="mt-3 block text-sm font-semibold">About a course?<Select value={w.courseId ?? ""} onChange={(e) => set({ courseId: e.target.value || null })} aria-label="Course"><option value="">No</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
       </Panel>
       <Panel title={short ? "Your video" : "Picture or video"}>

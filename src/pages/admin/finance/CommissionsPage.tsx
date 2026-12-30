@@ -3,6 +3,7 @@
 // dashboards. The view and the open record are kept in the address (?view=, ?open=); records open in drawers over the screen.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): the Commissions tabs; no configurable value.
 // COMMISSION-RUNS (owner 2026-12-18): To do, Payment runs, Agencies, More (?view=todo|runs|agencies|variations|regulatory|reassignments|compliance|reports|settings).
+import { brandText } from "@/lib/brandText";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader, SectionTabs } from "@/pages/admin/components/ui";
 import { aud, say } from "@/lib/acm";
@@ -27,7 +28,7 @@ const MORE = [
   { id: "variations", label: "Variations", icon: "ri-exchange-funds-line", description: "Changes to commission after a run is approved (refunds, corrections, clawbacks); they go into the agency's next run." },
   // COMMISSION-IN-PLANS (owner 2026-12-11): the Eligibility view moved into payment plans (library plan switch, instalment switch on Fees & payments).
   { id: "regulatory", label: "Standard 4 / 7", icon: "ri-scales-line", description: "The rules that can stop commission on a student (previous study, transfers), held amounts and the decisions taken." },
-  { id: "reassignments", label: "Reassignments", icon: "ri-user-shared-line", description: "Moving a student to another consultant (SLIT admin) or another agency (RTO Manager, then CEO)." },
+  { id: "reassignments", label: "Reassignments", icon: "ri-user-shared-line", description: brandText("Moving a student to another consultant (SLIT admin) or another agency (RTO Manager, then CEO).") },
   { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", description: "Agency risk, PRISMS submissions, information sharing, service targets, record keeping and benefits paid to consultants." },
   { id: "reports", label: "Reports", icon: "ri-file-chart-line", description: "Commission dashboards and reports (PDF, Excel, CSV), saved and scheduled." },
   { id: "settings", label: "Settings", icon: "ri-settings-3-line", description: "Commission switches (CEO), the agency portal library and announcements." },

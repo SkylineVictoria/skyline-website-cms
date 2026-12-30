@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { saveNewPassword } from "@/lib/accountPassword";
 import { Link, useNavigate } from "react-router-dom";
@@ -72,8 +73,8 @@ export default function AcceptInvitePage() {
     const state = (access as { state?: string } | null)?.state ?? "";
     if (accessError || !["active", "org_admin"].includes(state)) {
       setStep("password");
-      setMessage(state === "agency_onboarding" ? "Your password is saved, but your agency's onboarding is not complete yet. Sign in once Skyline confirms it."
-        : "Your password is saved, but the portal could not be opened yet. Sign in from the login page, or contact SLIT Administration.");
+      setMessage(state === "agency_onboarding" ? brandText("Your password is saved, but your agency's onboarding is not complete yet. Sign in once Skyline confirms it.")
+        : brandText("Your password is saved, but the portal could not be opened yet. Sign in from the login page, or contact SLIT Administration."));
       return;
     }
     navigate("/agency/dashboard", { replace: true });
@@ -93,7 +94,7 @@ export default function AcceptInvitePage() {
           <div className="text-center">
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary-50 text-xl text-primary-600"><i className="ri-lock-password-line" aria-hidden="true" /></span>
             <h1 className="mt-4 font-heading text-lg font-bold text-foreground-950">Set your password</h1>
-            <p className="mt-2 text-sm text-foreground-600">You have been invited to the Skyline consultant portal. Press Continue to create your password; this link is for you only.</p>
+            <p className="mt-2 text-sm text-foreground-600">{brandText("You have been invited to the Skyline consultant portal. Press Continue to create your password; this link is for you only.")}</p>
             <button type="button" disabled={step === "verifying" || !token} onClick={() => void continueToPassword()} data-testid="invite-continue"
               className="mt-5 inline-block rounded-md bg-primary-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{step === "verifying" ? "Checking your link…" : "Continue"}</button>
           </div>

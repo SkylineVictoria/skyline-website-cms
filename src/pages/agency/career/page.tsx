@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -40,7 +41,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function summary(part: Part, p: CareerProfile, s: SkylineFacts): { text: string; done: boolean; warn?: boolean } {
   switch (part) {
-    case "contact": { const c = contactLines(p, s); return { text: p.contact && Object.values(p.contact).some(Boolean) ? "Checked by you" : "From Skyline", done: !!c.name && (!!c.email || !!c.mobile) }; }
+    case "contact": { const c = contactLines(p, s); return { text: p.contact && Object.values(p.contact).some(Boolean) ? "Checked by you" : brandText("From Skyline"), done: !!c.name && (!!c.email || !!c.mobile) }; }
     case "about": return p.about?.example ? { text: "Example wording: make it yours", done: false, warn: true } : { text: p.about?.text ? plural(words(p.about.text), "word") : "Not added yet", done: !!p.about?.text };
     case "skills": return (p.skills ?? []).some((x) => x.example) ? { text: "Example skills: check each one", done: false, warn: true } : { text: p.skills?.length ? `${p.skills.length} added` : "Not added yet", done: !!p.skills?.length };
     case "education": { const c = s.courses[0]; return { text: c ? c.name : (p.education?.length ? `${p.education.length} added` : "Not added yet"), done: !!c || !!p.education?.length }; }
@@ -123,7 +124,7 @@ export default function CareerBuilderPage() {
             </ul>
             <div className="space-y-2 px-4 pb-4">
               {left.length ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-testid="career-examples-left">Example wording is still in: {left.join(", ")}. Change it to your own words before you download a resume or letter.</p> : null}
-              <p className="text-sm text-foreground-600">Private to you. Changing these never changes your official SLIT record.</p>
+              <p className="text-sm text-foreground-600">{brandText("Private to you. Changing these never changes your official SLIT record.")}</p>
             </div>
           </details>
         </>
@@ -240,12 +241,12 @@ function ContactEditor({ draft, sky, set, readOnly }: { draft: CareerProfile; sk
   ];
   return (
     <div className="space-y-3">
-      <p className="text-sm text-foreground-600">Filled in from Skyline. Change them here for your resume only: your SLIT record stays as it is.</p>
+      <p className="text-sm text-foreground-600">{brandText("Filled in from Skyline. Change them here for your resume only: your SLIT record stays as it is.")}</p>
       {rows.map((r) => (
         <div key={r.key}>
           <label className="block font-medium">{r.label}
             {/* // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value. */}
-            <input value={c[r.key] ?? sky.contact[r.key] ?? ""} placeholder={sky.contact[r.key] ? "" : "Not in Skyline"} disabled={readOnly} maxLength={200} className={input}
+            <input value={c[r.key] ?? sky.contact[r.key] ?? ""} placeholder={sky.contact[r.key] ? "" : brandText("Not in Skyline")} disabled={readOnly} maxLength={200} className={input}
               onChange={(e) => put({ [r.key]: e.target.value })} data-testid={`career-contact-${r.key}`} /></label>
           {r.hide ? <label className="mt-1 flex min-h-[36px] items-center gap-2 text-sm"><input type="checkbox" disabled={readOnly} checked={!c[r.hide]} onChange={(e) => put({ [r.hide!]: !e.target.checked })} /> Show on my resume</label> : null}
         </div>
@@ -298,8 +299,8 @@ function EducationEditor({ draft, sky, set, readOnly }: { draft: CareerProfile; 
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <h3 className="font-semibold">At SLIT</h3>
-        {!sky.courses.length ? <p className="text-sm text-foreground-600">No SLIT course yet.</p> : null}
+        <h3 className="font-semibold">{brandText("At SLIT")}</h3>
+        {!sky.courses.length ? <p className="text-sm text-foreground-600">{brandText("No SLIT course yet.")}</p> : null}
         {sky.courses.map((c) => (
           // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value.
           <div key={c.enrolmentId} className="rounded-xl border border-background-200 p-3" data-testid="career-slit-course">
@@ -315,7 +316,7 @@ function EducationEditor({ draft, sky, set, readOnly }: { draft: CareerProfile; 
               onChange={(e) => set({ hiddenCourses: e.target.checked ? hidden.filter((x) => x !== c.enrolmentId) : [...hidden, c.enrolmentId] })} /> Show on my resume</label>
           </div>
         ))}
-        <p className="text-sm text-foreground-600">From your SLIT record. Only units you have finished are listed.</p>
+        <p className="text-sm text-foreground-600">{brandText("From your SLIT record. Only units you have finished are listed.")}</p>
       </div>
       <div className="space-y-2">
         <h3 className="font-semibold">Other education</h3>
@@ -413,14 +414,14 @@ function LinkedInWriteDrawer({ mine, onClose, onSaved }: { mine: CareerMine; onC
     if (ai === null) return;
     if (!ai) { setDraft(withoutAi(started)); return; }
     try { const r = await careerWrite(); setDraft(r.draft); setLeft(r.usesLeft); setRemoved(r.removed ?? 0); }
-    catch (e) { setError(e instanceof Error ? e.message : "Skyline could not write it this time."); }
+    catch (e) { setError(e instanceof Error ? e.message : brandText("Skyline could not write it this time.")); }
   }, [ai, started]);
   useEffect(() => { void run(); }, [run]);
   return (
     <Drawer title="Your LinkedIn profile" onClose={onClose} width="narrow" testId="career-linkedin-write">
       <div className="space-y-4 py-4 text-[15px] text-foreground-800">
         {ai === null ? <PermissionPanel onChosen={setAi} /> : null}
-        {ai !== null && !draft && !error ? <LoadingState variant="panel" label="Skyline is writing your LinkedIn (about 20 seconds)" /> : null}
+        {ai !== null && !draft && !error ? <LoadingState variant="panel" label={brandText("Skyline is writing your LinkedIn (about 20 seconds)")} /> : null}
         {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error} <button type="button" className="font-semibold underline" onClick={() => void run()}>Try again</button></p> : null}
         {/* // rule-policy: technical career-questions 2026-12-23 owner (CAREER-QUESTIONS): career builder questions, resume and LinkedIn steps and display; no configurable value. */}
         {draft ? <ReviewDraft mine={mine} draft={draft} left={left} removed={removed} onChange={setDraft} onSaved={onSaved}
@@ -463,7 +464,7 @@ function ReviewDraft({ mine, draft, left, removed, onChange, onSaved, again }: {
           // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
           className="min-h-[48px] w-full rounded-xl bg-primary-600 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Approve and save"}</button>
         {again}
-        {left !== null ? <p className="text-center text-xs text-foreground-500">Skyline can write {left} more times today</p> : null}
+        {left !== null ? <p className="text-center text-xs text-foreground-500">{brandText("Skyline can write")} {left} more times today</p> : null}
       </div>
     </div>
   );
@@ -494,11 +495,11 @@ function LinkedInSection({ mine, onWrite, readOnly }: { mine: CareerMine; onWrit
         <div className="space-y-2 rounded-2xl bg-white p-4 shadow-sm">
           <p className="text-lg font-semibold text-foreground-900">Your LinkedIn profile, written for you</p>
           {/* // rule-policy: technical career-questions 2026-12-23 owner (CAREER-QUESTIONS): career builder questions, resume and LinkedIn steps and display; no configurable value. */}
-          <p className="text-[15px] text-foreground-700">A headline, an About section and skills from your SLIT course and your resume. You approve it, then copy each part into LinkedIn.</p>
+          <p className="text-[15px] text-foreground-700">{brandText("A headline, an About section and skills from your SLIT course and your resume. You approve it, then copy each part into LinkedIn.")}</p>
         </div>
       )}
       {!readOnly ? <button type="button" onClick={onWrite} data-testid="career-linkedin-open"
-        className={`min-h-[48px] w-full rounded-xl font-semibold ${li?.headline ? "border border-background-300 bg-white text-foreground-900" : "bg-primary-600 text-white"}`}>{li?.headline ? "Write it again" : "Let Skyline write it"}</button> : null}
+        className={`min-h-[48px] w-full rounded-xl font-semibold ${li?.headline ? "border border-background-300 bg-white text-foreground-900" : "bg-primary-600 text-white"}`}>{li?.headline ? "Write it again" : brandText("Let Skyline write it")}</button> : null}
     </section>
   );
 }

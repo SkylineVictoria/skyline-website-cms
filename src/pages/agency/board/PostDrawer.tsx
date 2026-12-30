@@ -1,5 +1,6 @@
 // STUDENT-BOARD (owner 2026-12-23): Post an ad, one question per screen. Every new or changed ad waits for a SLIT Admin.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { board, CATEGORIES, categoryOf, DETAIL_QUESTION, JOB_NOTICE, messageOf, newKey, SAFETY_TIPS, uploadPhoto, useBoardData, useDraft, type Ad, type Category } from "@/lib/board";
@@ -115,8 +116,8 @@ export default function PostDrawer({ id, onClose, onDone }: { id: string | null;
       case "send": return <div className="space-y-4"><p className="font-heading text-xl font-bold">Ready to send?</p>
         <label className="flex min-h-[56px] items-start gap-3 rounded-2xl border-2 border-background-200 bg-white p-3 text-[16px]">
           <input type="checkbox" checked={f.truth} onChange={(e) => setF((p) => ({ ...p, truth: e.target.checked }))} className="mt-0.5 h-6 w-6 accent-[#F58220]" data-testid="board-post-truth" />
-          <span>This is true, and it follows SLIT rules.</span></label>
-        <p className="text-sm text-foreground-600">A SLIT Admin checks every ad before it goes on the board.</p></div>;
+          <span>{brandText("This is true, and it follows SLIT rules.")}</span></label>
+        <p className="text-sm text-foreground-600">{brandText("A SLIT Admin checks every ad before it goes on the board.")}</p></div>;
     }
   })();
 
@@ -126,12 +127,12 @@ export default function PostDrawer({ id, onClose, onDone }: { id: string | null;
         {done.unsafe ? <SafetyBox /> : null}
         <i className="ri-time-line text-5xl text-[#F58220]" aria-hidden />
         <p className="font-heading text-xl font-bold">Sent</p>
-        <p className="text-[16px]">A SLIT Admin must approve it first.</p>
+        <p className="text-[16px]">{brandText("A SLIT Admin must approve it first.")}</p>
         {done.photoError ? <p role="alert" className="text-sm text-red-700">The ad was sent, but the photo was not added: {done.photoError} Add it again from My ads.</p> : null}
         <Big onClick={onDone} testId="board-post-to-mine">See My ads</Big></div>
       : <States loading={existing.loading && editing} error={editing ? existing.error : null} empty={editing && !existing.data} emptyText="This ad cannot be changed." onAgain={existing.again}>
-        {existing.data?.sendBackNote ? <div className="mb-3 rounded-2xl bg-orange-50 p-3 text-sm text-orange-900" data-testid="board-post-sendback"><b>SLIT asked you to fix it:</b> {existing.data.sendBackNote}</div> : null}
-        {editing && existing.data?.status === "live" ? <p className="mb-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">Your ad leaves the board while a SLIT Admin checks the change.</p> : null}
+        {existing.data?.sendBackNote ? <div className="mb-3 rounded-2xl bg-orange-50 p-3 text-sm text-orange-900" data-testid="board-post-sendback"><b>{brandText("SLIT asked you to fix it:")}</b> {existing.data.sendBackNote}</div> : null}
+        {editing && existing.data?.status === "live" ? <p className="mb-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">{brandText("Your ad leaves the board while a SLIT Admin checks the change.")}</p> : null}
         <div className="mb-4 flex gap-1" aria-hidden>{STEPS.map((s, i) => <span key={s} className={`h-1.5 flex-1 rounded-full ${i <= at ? "bg-[#F58220]" : "bg-background-200"} ${fixThis(s) ? "ring-2 ring-orange-400" : ""}`} />)}</div>
         <p className="mb-1 text-xs font-semibold text-foreground-500">Step {at + 1} of {STEPS.length}</p>
         {body}

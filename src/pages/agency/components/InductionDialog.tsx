@@ -12,6 +12,7 @@
 // INDUCTION-INTERACTIVE (owner 2026-12-22): the contact details are changed here (InductionContactCard), the ID photo is taken with the camera and
 // saved to the profile when confirmed (PhotoCapture), and each checklist topic opens and is acknowledged on its own (InductionChecklist).
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the induction dialog's steps and checks; the database checks again; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import InductionChecklist from "@/components/shared/induction/InductionChecklist";
 import InductionContactCard from "@/components/shared/induction/InductionContactCard";
@@ -258,7 +259,7 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
   return (
     <WizardShell
       title={done ? (waitingForStaff ? "Induction signed" : "Induction complete") : device ? "Induction on this device" : "Complete your induction"}
-      subtitle={form && !done ? `Step ${index + 1} of ${steps.length}: ${STEP_META[step as Step].title}` : "Your online induction with Skyline Institute of Technology."}
+      subtitle={form && !done ? `Step ${index + 1} of ${steps.length}: ${STEP_META[step as Step].title}` : brandText("Your online induction with Skyline Institute of Technology.")}
       icon="ri-graduation-cap-line"
       onClose={busy ? undefined : onClose}
       stepper={form && !done ? <WizardStepper items={steps.map((s) => ({ id: s, short: STEP_META[s].short, icon: STEP_META[s].icon, busy: s === "oshc" && reading }))} current={index}
@@ -282,7 +283,7 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
             : error ? null : <p className="text-foreground-600"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading your contact details…</p>}
           <div>
             <h3 className="font-heading font-semibold text-foreground-950"><i className="ri-lock-line mr-1" aria-hidden="true" />Locked details</h3>
-            <p className="text-xs text-foreground-600">These come from your passport, USI and student record. Only SLIT staff can correct them.</p>
+            <p className="text-xs text-foreground-600">{brandText("These come from your passport, USI and student record. Only SLIT staff can correct them.")}</p>
           </div>
           <dl className="divide-y divide-background-200 rounded-md border border-background-200" data-testid="induction-details">
             {detailRows.map(([label, value]) => <div key={label} className="grid grid-cols-3 gap-2 px-3 py-1.5"><dt className="text-xs text-foreground-500">{label}</dt><dd className="col-span-2 break-words">{value || "—"}</dd></div>)}

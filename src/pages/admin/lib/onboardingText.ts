@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import type { OnboardingAccount, OnboardingTimelineEntry } from "@/lib/staffApi";
 import { EMAIL_KIND_LABEL, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, type StaffDocCategory, type StaffStatus } from "@/lib/staffStatus";
 
@@ -61,7 +62,7 @@ export function timelineText(e: OnboardingTimelineEntry): { text: string; note?:
     case "details_completed": return { text: `Details added for Xero: ${fields(d)}` };
     case "bank_saved": return { text: d.to ? `Bank details changed: ${String(d.from ?? "blank")} to ${String(d.to)}` : "Bank details saved" };
     case "tax_details_saved": return { text: `Tax details changed: ${fields(d)}` };
-    case "xero_tfn_given": return { text: "Tax file number given to Xero (Skyline does not keep it)" };
+    case "xero_tfn_given": return { text: brandText("Tax file number given to Xero (Skyline does not keep it)") };
     case "payroll_saved": return { text: `Payroll details saved: ${fields(d)}` };
     case "xero_payroll_on": return { text: "Paid through Xero payroll: switched on" };
     case "xero_payroll_off": return { text: "Paid through Xero payroll: switched off" };
@@ -94,7 +95,7 @@ export const EXTRACTED_LABEL: Record<string, string> = {
   ov_zip: "Postcode (overseas)", ov_country: "Country (overseas)", academic_institution: "Institution", academic_qualification: "Qualification",
   academic_program: "Program", academic_year: "Year", academic_result: "Result",
   // TRAINER-MATRIX / TRAINER-QUALIFICATIONS-READ: what a trainer's documents gave.
-  trainer_matrix: "Trainer matrix", matrix_units: "Units in the matrix", training_codes: "Codes on the document", tae: "TAE", courses_matched: "Skyline courses added",
+  trainer_matrix: "Trainer matrix", matrix_units: "Units in the matrix", training_codes: "Codes on the document", tae: "TAE", courses_matched: brandText("Skyline courses added"),
 };
 
 /** The "Login" line on the employee page. Never shows a link or a password: only what state the login is in. */

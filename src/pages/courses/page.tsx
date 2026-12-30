@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -40,8 +41,8 @@ export default function CoursesPage() {
   return (
     <>
       <Seo
-        title="Our Courses | Skyline Institute Of Technology"
-        description="Explore nationally recognised certificate and diploma courses at Skyline Institute Of Technology in Melbourne — automotive, building and construction, civil construction design, furnishing, glazing and agency."
+        title={brandText("Our Courses | Skyline Institute Of Technology")}
+        description={brandText("Explore nationally recognised certificate and diploma courses at Skyline Institute Of Technology in Melbourne — automotive, building and construction, civil construction design, furnishing, glazing and agency.")}
         path="/our-courses"
         jsonLd={[
           courseListSchema(courses),

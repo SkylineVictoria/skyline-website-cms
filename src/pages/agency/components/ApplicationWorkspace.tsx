@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { titleFromGender } from "@/pages/agency/lib/wizardFinish";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { inSwitchView } from "@/lib/viewAs";
@@ -84,7 +85,7 @@ const AUSTRALIAN_ADDRESS: Record<string, string> = { address_type: "Australian A
 // Answers the portal fixes (greyed out, not editable): an Australian address, and a USI while Business Rules
 // admissions.usi_required says Required (today); when SLIT makes the USI optional the "Do you already have a USI?" answer is asked.
 const fixedValues = (): Record<string, string> => (usiRequired() ? { ...AUSTRALIAN_ADDRESS, has_usi: "Yes" } : { ...AUSTRALIAN_ADDRESS });
-const USI_CONSENT_TEXT = "I consent to SLIT using/providing my USI for enrolment, reporting and verification purposes where required.";
+const USI_CONSENT_TEXT = brandText("I consent to SLIT using/providing my USI for enrolment, reporting and verification purposes where required.");
 const AU_ADDRESS_FIELDS = ["au_street", "au_line2", "au_suburb", "au_state", "au_zip"] as const;
 const LICENCE_CATEGORY = "Driving Licence";
 const ADDRESS_SOURCES = ["search", "licence", "manual"];
@@ -194,7 +195,7 @@ const SUBTITLE_MAX = 90;
 /** "PLEASE NOTIFY SKYLINE OF ANY CHANGES." as a sentence ("Please notify Skyline of any changes."); other text unchanged. */
 function sentenceCase(text: string): string {
   if (text !== text.toUpperCase()) return text;
-  const lower = text.toLowerCase().replace(/\b(slit|usi|oshc|rpl|skyline institute of technology)\b/g, (word) => (word.startsWith("skyline") ? "Skyline Institute of Technology" : word.toUpperCase()));
+  const lower = text.toLowerCase().replace(/\b(slit|usi|oshc|rpl|skyline institute of technology)\b/g, (word) => (word.startsWith("skyline") ? brandText("Skyline Institute of Technology") : word.toUpperCase()));
   return lower.replace(/(^|[.!?]\s+)([a-z])/g, (_, start: string, letter: string) => start + letter.toUpperCase());
 }
 const DEBOUNCE_MS = 1200;
@@ -1660,8 +1661,7 @@ export default function ApplicationWorkspace({
         </span>
         <h3 className="mt-4 font-heading text-lg font-semibold text-foreground-950">Application submitted</h3>
         <p className="mx-auto mt-2 max-w-lg text-sm text-foreground-600">
-          We received the application for {String(values.first_name ?? "")} {String(values.last_name ?? "")}. SLIT admissions
-          will review it and any status change will appear in your notifications.
+          We received the application for {String(values.first_name ?? "")} {String(values.last_name ?? "")}{brandText(". SLIT admissions will review it and any status change will appear in your notifications.")}
         </p>
         <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-background-100 px-4 py-1.5 font-mono text-sm font-semibold text-foreground-900">
           <i className="ri-file-list-3-line text-base leading-none text-foreground-500" aria-hidden="true" />
@@ -2200,7 +2200,7 @@ export default function ApplicationWorkspace({
       : crossFieldProblems.flat()[0] ? crossFieldProblems.flat()[0].text
       : !consent.complete ? "Tick each declaration to agree to it."
       : !consent.signature ? "Draw your signature."
-      : !consent.password.valid ? "Create your Skyline password (below your signature) to sign."
+      : !consent.password.valid ? brandText("Create your Skyline password (below your signature) to sign.")
       : ""
     : "";
   // One-page edit of a step: name what it still needs (e.g. "Still needed: Mobile"), so an optional empty field is never taken for the reason.
@@ -2286,7 +2286,7 @@ export default function ApplicationWorkspace({
             <i className="ri-lock-line text-base leading-none" aria-hidden="true" />
             {auditAccess
               ? "Submitted, so the answers are locked. To change them, use Take action at the top and send it back for correction."
-              : "Submitted and read-only. Contact SLIT admissions if a correction is required."}
+              : brandText("Submitted and read-only. Contact SLIT admissions if a correction is required.")}
           </p>
         ) : null}
         {documentMessage ? <p className="mb-3 text-xs text-foreground-500" role="status">{documentMessage}</p> : null}

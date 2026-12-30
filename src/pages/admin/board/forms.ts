@@ -1,4 +1,5 @@
 // BOARD-STAFF-POSTS (owner 2026-12-24): what staff can post on the Student board, and the empty form of each.
+import { brandText } from "@/lib/brandText";
 import { newKey, type Ad, type Category } from "@/lib/board";
 
 export type PostKind = "news" | "event" | "job" | "topic" | "ad";
@@ -7,7 +8,7 @@ export const POST_KINDS: { id: PostKind; label: string; hint: string; icon: stri
   // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value.
   { id: "event", label: "Event", hint: "Students tap “I am coming”", icon: "ri-calendar-event-line", soft: "#E2F5F3", ink: "#1E6B63" },
   // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value.
-  { id: "job", label: "SLIT job", hint: "Short student jobs with pay and hours", icon: "ri-briefcase-4-line", soft: "#FFF5D6", ink: "#7A5A00" },
+  { id: "job", label: brandText("SLIT job"), hint: "Short student jobs with pay and hours", icon: "ri-briefcase-4-line", soft: "#FFF5D6", ink: "#7A5A00" },
   { id: "topic", label: "Discussion", hint: "Ask a question or share advice", icon: "ri-discuss-line", soft: "#F1E9FB", ink: "#5B3A8E" },
   // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value.
   { id: "ad", label: "Ad", hint: "Books, rooms, rides, lost and found", icon: "ri-price-tag-3-line", soft: "#FDECDC", ink: "#9A4A06" },

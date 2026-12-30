@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { careerAiChoice } from "@/lib/careerProfile";
 
@@ -18,7 +19,7 @@ export default function PermissionPanel({ onChosen }: { onChosen: (allowed: bool
         <p className="mt-2 text-foreground-700">You choose. Your resume works without it too.</p>
       </div>
       <dl className="space-y-3 rounded-2xl bg-background-50 p-4">
-        <div><dt className="font-semibold text-foreground-900">What we send</dt><dd>Your answers, your SLIT course and finished units, and the jobs and skills you saved here.</dd></div>
+        <div><dt className="font-semibold text-foreground-900">What we send</dt><dd>{brandText("Your answers, your SLIT course and finished units, and the jobs and skills you saved here.")}</dd></div>
         <div><dt className="font-semibold text-foreground-900">What we never send</dt><dd>Your name, phone, email, address or referees. If you type them in an answer, we take them out first.</dd></div>
         <div><dt className="font-semibold text-foreground-900">What AI can do</dt><dd>Fix the wording. It must not add anything you did not say.</dd></div>
       </dl>

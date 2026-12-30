@@ -1,9 +1,9 @@
 // aXcelerate import from the browser (AXCELERATE-IMPORT, owner 2026-11-28). The browser never talks to aXcelerate and never sees
 // the tokens: runs go through the Edge Function axcelerate-import; everything else is a database function that checks the
 // "aXcelerate import" permission itself. The import controls are shown only to holders of that permission.
+import { brandText } from "./brandText";
 import { useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
-import { currentTenantSite } from '@/lib/tenantSite';
 
 export type ImportEntity = 'locations' | 'courses' | 'trainers' | 'classes' | 'breaks' | 'agents' | 'students';
 /** Every entity, in dependency order (what a record needs comes first): the dashboard's "Import everything". */
@@ -32,7 +32,7 @@ export type PrecheckResult = { status: 'ready' | 'blocked' | 'skipped'; side?: s
 export const STUDENT_OUTCOME: Record<string, string> = {
   created: 'Student imported', updated: 'Student updated', unchanged: 'Already up to date',
   duplicate: 'Needs review: possible duplicate', conflict: 'Needs review: changed in both systems',
-  skipped: 'Not imported: this student was deleted in Skyline (undo in the Import centre)', error: 'Not imported',
+  skipped: brandText('Not imported: this student was deleted in Skyline (undo in the Import centre)'), error: 'Not imported',
   ready: 'Checked: ready to import', blocked: 'Checked: fix the problems first', held: 'Not imported: fix the problems first (or import anyway)',
 };
 export type ImportRun = {
@@ -69,7 +69,7 @@ async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise
 }
 
 async function invoke<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('axcelerate-import', { body: { ...body, tenantId: currentTenantSite()?.tenantId ?? null } });
+  const { data, error } = await supabase.functions.invoke('axcelerate-import', { body: body });
   if (error) {
     let message = error.message;
     if (error.context instanceof Response) { try { message = (await error.context.clone().json()).error || message; } catch { /* keep */ } }
@@ -139,7 +139,7 @@ export const recordBadge = (table: string, id: string) => rpc<{ importedAt: stri
 export function countsText(c: Record<string, number> | undefined): string {
   if (!c) return 'nothing';
   const order = ['created', 'updated', 'linked', 'unchanged', 'moved', 'duplicate', 'conflict', 'kept', 'open', 'pending', 'skipped', 'error'];
-  const label: Record<string, string> = { created: 'created', updated: 'updated', linked: 'matched', unchanged: 'unchanged', kept: 'kept from Skyline', open: 'no result yet', pending: 'waiting for you to import (Resources › Rooms or Trainers)', duplicate: 'possible duplicate (needs review)', conflict: 'kept (edited in Skyline)', skipped: 'skipped', error: 'error' };
+  const label: Record<string, string> = { created: 'created', updated: 'updated', linked: 'matched', unchanged: 'unchanged', kept: brandText('kept from Skyline'), open: 'no result yet', pending: 'waiting for you to import (Resources › Rooms or Trainers)', duplicate: 'possible duplicate (needs review)', conflict: brandText('kept (edited in Skyline)'), skipped: 'skipped', error: 'error' };
   const parts = order.filter((k) => c[k]).map((k) => `${c[k]} ${label[k]}${k === 'error' && c[k] > 1 ? 's' : ''}`);
   return parts.length ? parts.join(', ') : 'nothing';
 }

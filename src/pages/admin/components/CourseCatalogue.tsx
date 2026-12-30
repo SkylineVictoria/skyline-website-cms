@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Card, EmptyState, Field, InlineLoader, Modal, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
 import {
@@ -113,7 +114,7 @@ export function CourseCatalogueAutocomplete({ onSelect, autoFocus = false }: { o
                 {COURSE_TYPE_LABEL[c.course_type]}
                 {c.aqf_level ? ` · ${c.aqf_level}` : ""}
                 {c.training_package_name ? ` · ${c.training_package_name}` : ""}
-                {c.is_active ? " · Active at Skyline" : ""}
+                {c.is_active ? brandText(" · Active at Skyline") : ""}
               </span>
             </li>
           ))}
@@ -221,7 +222,7 @@ export function ActivateCourseModal({
   return (
     <Modal
       open
-      title={course.is_active ? "Skyline course settings" : "Activate course at Skyline"}
+      title={course.is_active ? brandText("Skyline course settings") : brandText("Activate course at Skyline")}
       onClose={busy ? () => undefined : onClose}
       width="max-w-2xl"
       footer={
@@ -238,13 +239,13 @@ export function ActivateCourseModal({
         {notCurrent ? (
           <p className="text-sm text-foreground-700">This course is not current on the national register and cannot be activated.</p>
         ) : null}
-        <Field label="Skyline settings">
+        <Field label={brandText("Skyline settings")}>
           <ActivationOptions value={value} onChange={setValue} />
         </Field>
         <p className="text-xs text-foreground-500">
           {course.cms_course_id
-            ? "This course is already managed in Skyline. Its existing content will not be changed."
-            : "A Draft Skyline course will be created with the national code, name and training package. CRICOS, duration, delivery, fees, descriptions and media stay editable."}
+            ? brandText("This course is already managed in Skyline. Its existing content will not be changed.")
+            : brandText("A Draft Skyline course will be created with the national code, name and training package. CRICOS, duration, delivery, fees, descriptions and media stay editable.")}
         </p>
         {error ? <p className="text-sm text-foreground-900">{error}</p> : null}
       </div>
@@ -307,10 +308,10 @@ export function CatalogueBrowser({
               <option value="">Any national status</option>
               {NATIONAL_STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
             </Select>
-            <Select value={skyline} onChange={(e) => setSkyline(e.target.value as "" | "active" | "inactive")} className="lg:w-40" aria-label="Skyline status">
-              <option value="">Skyline: all</option>
-              <option value="active">Skyline active</option>
-              <option value="inactive">Skyline inactive</option>
+            <Select value={skyline} onChange={(e) => setSkyline(e.target.value as "" | "active" | "inactive")} className="lg:w-40" aria-label={brandText("Skyline status")}>
+              <option value="">{brandText("Skyline: all")}</option>
+              <option value="active">{brandText("Skyline active")}</option>
+              <option value="inactive">{brandText("Skyline inactive")}</option>
             </Select>
           </div>
         </div>
@@ -332,7 +333,7 @@ export function CatalogueBrowser({
                   <th className="px-4 py-3 font-medium">AQF</th>
                   <th className="px-4 py-3 font-medium">Training Package</th>
                   <th className="px-4 py-3 font-medium">National Status</th>
-                  <th className="px-4 py-3 font-medium">Skyline Status</th>
+                  <th className="px-4 py-3 font-medium">{brandText("Skyline Status")}</th>
                   <th className="px-4 py-3 text-right font-medium">Action</th>
                 </tr>
               </thead>
@@ -382,7 +383,7 @@ export function CatalogueBrowser({
             <>
               <Button variant="outline" onClick={() => setViewing(null)}>Close</Button>
               {viewing.is_active && viewing.cms_course_id ? (
-                <Button variant="outline" onClick={() => { setActivating(viewing); setViewing(null); }}>Skyline settings</Button>
+                <Button variant="outline" onClick={() => { setActivating(viewing); setViewing(null); }}>{brandText("Skyline settings")}</Button>
               ) : null}
             </>
           ) : null
@@ -391,7 +392,7 @@ export function CatalogueBrowser({
         {viewing ? (
           <div className="space-y-4">
             <NationalCourseFields course={viewing} />
-            <div className="flex items-center gap-2 text-sm text-foreground-700">Skyline status: <SkylineStatusBadge course={viewing} /></div>
+            <div className="flex items-center gap-2 text-sm text-foreground-700">{brandText("Skyline status:")} <SkylineStatusBadge course={viewing} /></div>
           </div>
         ) : null}
       </Modal>

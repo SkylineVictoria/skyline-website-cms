@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { answerText } from "../../../../supabase/functions/_shared/document-form";
 import type { AppField, AppSection } from "@/data/applicationForms";
 import { isConditionMet, sectionHeading } from "@/components/feature/applicationFieldHelpers";
@@ -251,12 +252,12 @@ export default function ApplicationReview({
         </p>
       ) : resubmit ? (
         <p className="mt-4 text-xs text-foreground-600" data-testid="resubmit-hint">
-          Fix what was asked, then send it to the student: they review, sign and resubmit it from their own portal, and SLIT admissions reviews it again.
+          {brandText("Fix what was asked, then send it to the student: they review, sign and resubmit it from their own portal, and SLIT admissions reviews it again.")}
         </p>
       ) : (
         <p className="mt-4 text-xs text-foreground-600">
           {onePage ? "Your changes are saved on this application as you type; each change after submission is recorded with your name."
-            : "Your corrections are saved on this application. SLIT administration reviews them and moves the application on."}
+            : brandText("Your corrections are saved on this application. SLIT administration reviews them and moves the application on.")}
         </p>
       )}
 

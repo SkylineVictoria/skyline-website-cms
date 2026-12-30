@@ -1,3 +1,4 @@
+import { brandText } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 /**
@@ -13,7 +14,7 @@ export const STUDENT_LOCKED_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /** The database's refusal, word for word. */
-export const STUDENT_LOCKED_MESSAGE = "This detail can only be corrected by SLIT staff. Please contact student support.";
+export const STUDENT_LOCKED_MESSAGE = brandText("This detail can only be corrected by SLIT staff. Please contact student support.");
 
 /** May this person change this detail on the student profile? Students never change the locked ones; agents not once the student is locked. */
 // rule-policy: technical application-identity-lock 2026-12-22 owner (APPLICATION-IDENTITY-LOCK): agents and agency admins are locked once the student has a signed application or a Qualification; no configurable value.

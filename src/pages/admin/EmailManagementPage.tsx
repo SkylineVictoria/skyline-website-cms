@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useSearchParams } from "react-router-dom";
@@ -15,8 +16,8 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
  */
 
 const sections = [
-  { id: "accounts", label: "Email Accounts", description: "View and manage SLIT Microsoft 365 identities." },
-  { id: "create", label: "Create Email", description: "Prepare a mailbox for an existing SLIT person." },
+  { id: "accounts", label: "Email Accounts", description: brandText("View and manage SLIT Microsoft 365 identities.") },
+  { id: "create", label: "Create Email", description: brandText("Prepare a mailbox for an existing SLIT person.") },
   { id: "automation", label: "Automation Rules", description: "Configure lifecycle events for email accounts." },
   { id: "settings", label: "Microsoft 365 Settings", description: "Connection, permissions and licence configuration." },
   { id: "audit", label: "Audit Logs", description: "Review provisioning and administrative activity." },

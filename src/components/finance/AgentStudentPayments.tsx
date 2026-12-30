@@ -1,6 +1,7 @@
 // PAYMENT-CHARTS (2026-12-09): agents see their students' payment plan status, view only (public.portal_student_payments /
 // portal_students_payment_summary: the My students rule). No payment records, receipts, invoices or pay buttons: agents never pay.
 // Agent commission and fee collection are out of scope.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { PLAN_STATUS, agentStudentPlans, ddmmyyyy, money, type AgentPaymentSummary, type PortalPlan } from "@/lib/portalPayments";
@@ -43,7 +44,7 @@ export function AgentStudentPaymentsDrawer({ studentId, name, onClose }: { stude
     return () => { live = false; };
   }, [studentId]);
   return <Drawer title={`Payment plan · ${name}`} onClose={onClose} testId="agent-payments-drawer">
-    <p className="mb-3 text-sm text-foreground-600">View only. The student pays from their own portal; Skyline staff manage the plan.</p>
+    <p className="mb-3 text-sm text-foreground-600">{brandText("View only. The student pays from their own portal; Skyline staff manage the plan.")}</p>
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : !plans ? <p className="text-sm text-foreground-500">Loading…</p>
       : plans.length === 0 ? <p className="text-sm text-foreground-600">No payment plan yet.</p>
       : <div className="space-y-4">{plans.map((p) => <AgentPlan key={p.id} plan={p} />)}</div>}

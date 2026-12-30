@@ -6,6 +6,7 @@
  * here from Complaints and notices, not rebuilt). Only an Admin or RTO Manager changes a register, the CEO reads; wellbeing is only for
  * Student Support and Admins; Switch view is read-only.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -45,7 +46,7 @@ const secondary = `${btn} border border-background-300 bg-white text-foreground-
 // rule-policy: technical compliance-registers 2026-12-23 owner (COMPLIANCE-MODULE): the choices the existing register rules accept; no configurable value.
 const SOURCES: [string, string][] = [["students", "Students"], ["staff", "Staff"], ["industry", "Industry"], ["employers", "Employers"], ["regulator", "A regulator"],
   ["validation", "Assessment validation"], ["complaint", "A complaint or appeal"], ["audit", "An audit"], ["monitoring", "Our own monitoring"], ["other", "Other"]];
-const AFFECTS: [string, string][] = [["students", "Students"], ["staff", "Staff"], ["organisation", "SLIT itself"]];
+const AFFECTS: [string, string][] = [["students", "Students"], ["staff", "Staff"], ["organisation", brandText("SLIT itself")]];
 const OUTCOMES: Record<string, [string, string][]> = {
   complaint: [["upheld", "Upheld"], ["not_upheld", "Not upheld"], ["resolved", "Resolved"], ["withdrawn", "Withdrawn"]],
   appeal: [["upheld", "Upheld"], ["not_upheld", "Not upheld"], ["withdrawn", "Withdrawn"]],
@@ -199,7 +200,7 @@ export function History({ id }: { id: string }) {
   useDataChanged(load);
   return <section className="space-y-2" data-testid="register-history"><h3 className="font-semibold text-foreground-950">History</h3>
     {!ev ? <p className="text-sm text-foreground-500">Loading…</p> : !ev.length ? <p className="text-sm text-foreground-500">Recorded before the history began.</p>
-      : <ol className="space-y-1 text-sm">{ev.map((e) => <li key={e.id} className="rounded-lg bg-white px-3 py-2"><b>{ACTION_WORDS[e.action] ?? e.action}</b>{e.fields?.length && e.action === "Changed" ? `: ${e.fields.map((f) => FIELD_WORDS[f] ?? f.replace(/_/g, " ")).join(", ")}` : ""}<span className="block text-xs text-foreground-500">{e.by_name ?? "Skyline"} · {fmtTime(e.at)}</span></li>)}</ol>}
+      : <ol className="space-y-1 text-sm">{ev.map((e) => <li key={e.id} className="rounded-lg bg-white px-3 py-2"><b>{ACTION_WORDS[e.action] ?? e.action}</b>{e.fields?.length && e.action === "Changed" ? `: ${e.fields.map((f) => FIELD_WORDS[f] ?? f.replace(/_/g, " ")).join(", ")}` : ""}<span className="block text-xs text-foreground-500">{e.by_name ?? brandText("Skyline")} · {fmtTime(e.at)}</span></li>)}</ol>}
   </section>;
 }
 
@@ -280,7 +281,7 @@ function GovForm({ p, data, access, today, onSaved, onClose }: DrawerProps) {
   const why = editReason(access, p.reg) || (f.title.trim().length < 3 && kind !== "conflict_of_interest" ? "Write a short title." : "")
     || (kind === "risk" && (!f.likelihood || !f.consequence || !f.affects || !f.ownerName.trim() || f.controls.trim().length < 3 || !f.reviewDueOn) ? "A risk needs who it affects, a likelihood and consequence, its controls, an owner and a review date." : "")
     || (kind === "improvement" && (!f.source || f.action.trim().length < 3 || !f.dueOn) ? "An improvement needs where it came from, the action and a due date." : "")
-    || (kind === "conflict_of_interest" && (!f.personName.trim() || (!f.nothingToDeclare && f.action.trim().length < 10)) ? "A declaration needs the person, and a declared conflict needs how SLIT manages it (at least 10 characters)." : "");
+    || (kind === "conflict_of_interest" && (!f.personName.trim() || (!f.nothingToDeclare && f.action.trim().length < 10)) ? brandText("A declaration needs the person, and a declared conflict needs how SLIT manages it (at least 10 characters).") : "");
   const save = async () => {
     form.setBusy(true); form.setError("");
     const r = await rpcErr<string>("compliance_gov_save", { p: { kind, ...f, title: kind === "conflict_of_interest" ? (f.nothingToDeclare ? "Nothing to declare" : f.title.trim() || "Declared conflict") : f.title, fromKind: origin?.kind ?? null, fromRef: origin?.ref ?? null, courseId: origin?.kind === "audit" ? f.courseId || null : null } });
@@ -293,7 +294,7 @@ function GovForm({ p, data, access, today, onSaved, onClose }: DrawerProps) {
       <Field label="Person in control"><input className={input} value={f.personName} onChange={(e) => setF({ ...f, personName: e.target.value })} maxLength={120} /></Field>
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.nothingToDeclare} onChange={(e) => setF({ ...f, nothingToDeclare: e.target.checked })} />Nothing to declare this year</label>
       {!f.nothingToDeclare ? <><Field label="The conflict"><input className={input} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={200} /></Field>
-        <Field label="How SLIT manages it"><textarea className={area} rows={3} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })} maxLength={4000} /></Field></> : null}
+        <Field label={brandText("How SLIT manages it")}><textarea className={area} rows={3} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })} maxLength={4000} /></Field></> : null}
     </> : <Field label="Title"><input className={input} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={200} data-testid="register-title" /></Field>}
     {kind === "risk" ? <>
       <Field label="Who it affects"><select className={input} value={f.affects} onChange={(e) => setF({ ...f, affects: e.target.value })}><option value="">Choose</option>{AFFECTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
@@ -343,7 +344,7 @@ function GovRecord({ g, data, access, today, onOpen, onClose, p }: DrawerProps &
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700" data-testid="register-form-error">{error}</p> : null}
       <Facts rows={g.kind === "risk" ? [["State", g.status === "open" ? "Open" : `Closed ${fmt(g.closed_on)}`], ["Rating", <span key="r" className={`rounded-full px-2 py-0.5 text-xs font-semibold ${lv.chip}`}>{lv.label} ({lv.score})</span>], ["Affects", labelOf(AFFECTS, g.affects)], ["Controls", g.controls], ["Owner", g.owner_name], ["Raised", fmt(g.raised_on)], ["Last reviewed", fmt(g.last_reviewed_on)], ["Review by", fmt(g.review_due_on)], ["Details", g.details]]
         : g.kind === "improvement" ? [["State", g.status === "open" ? "Open" : `Closed ${fmt(g.closed_on)}`], ["Came from", labelOf(SOURCES, g.source)], ["Action", g.action], ["Owner", g.owner_name], ["Raised", fmt(g.raised_on)], ["Due", fmt(g.due_on)], ["Result", g.result], ["Did it work?", g.check_answer ? `${g.check_answer === "yes" ? "Yes" : "No"}, answered ${fmt(g.check_answered_on)}${g.check_note ? `: ${g.check_note}` : ""}` : g.check_due_on ? `Check on ${fmt(g.check_due_on)}` : "Asked 30 days after it is closed"], ["Details", g.details]]
-        : [["Person", g.person_name], ["Declared", fmt(g.raised_on)], ["Conflict", g.nothing_to_declare ? "Nothing to declare" : g.title], ["How SLIT manages it", g.nothing_to_declare ? "—" : g.action], ["State", g.status === "open" ? "Open" : `Closed ${fmt(g.closed_on)}`]]} />
+        : [["Person", g.person_name], ["Declared", fmt(g.raised_on)], ["Conflict", g.nothing_to_declare ? "Nothing to declare" : g.title], [brandText("How SLIT manages it"), g.nothing_to_declare ? "—" : g.action], ["State", g.status === "open" ? "Open" : `Closed ${fmt(g.closed_on)}`]]} />
       {parent ? <button type="button" className="text-sm font-semibold text-primary-700 underline" onClick={() => onOpen(`improvement:${parent.id}`)} data-testid="improvement-parent">Follow-up of: {parent.title.replace(/^Follow-up: /, "")}</button> : null}
       {followUps.map((x) => <button key={x.id} type="button" className="block text-sm font-semibold text-primary-700 underline" onClick={() => onOpen(`improvement:${x.id}`)} data-testid="improvement-followup">Follow-up improvement: {x.title.replace(/^Follow-up: /, "")}</button>)}
 
@@ -366,7 +367,7 @@ function GovRecord({ g, data, access, today, onOpen, onClose, p }: DrawerProps &
       </section> : null}
       {panel === "close" ? <section className="space-y-3 rounded-lg border border-background-200 bg-white p-3" data-testid="register-close-panel"><h3 className="font-semibold">Close</h3>
         <Field label="Closed on"><DatePicker className={input} min={g.raised_on} max={today} value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} required /></Field>
-        <Field label={g.kind === "improvement" ? "What changed (the result)" : "Note (optional)"} hint={g.kind === "improvement" ? "In 30 days Skyline asks whether it worked (calendar and an email to you)." : undefined}><textarea className={area} rows={3} value={f.result} onChange={(e) => setF({ ...f, result: e.target.value })} data-testid="register-close-result" /></Field>
+        <Field label={g.kind === "improvement" ? "What changed (the result)" : "Note (optional)"} hint={g.kind === "improvement" ? brandText("In 30 days Skyline asks whether it worked (calendar and an email to you).") : undefined}><textarea className={area} rows={3} value={f.result} onChange={(e) => setF({ ...f, result: e.target.value })} data-testid="register-close-result" /></Field>
         <button type="button" className={primary} disabled={busy || (g.kind === "improvement" && f.result.trim().length < 10)} title={g.kind === "improvement" && f.result.trim().length < 10 ? "Write what changed (at least 10 characters)." : undefined} onClick={() => void run(() => rpcErr("compliance_gov_close", { p_id: g.id, p_on: f.on, p_result: f.result }))} data-testid="register-close-save">Close it</button>
       </section> : null}
       {panel === "check" ? <section className="space-y-3 rounded-lg border border-background-200 bg-white p-3" data-testid="improvement-check-panel"><h3 className="font-semibold">Did it work?</h3>
@@ -396,7 +397,7 @@ function CaseForm({ access, today, onSaved, onClose, p }: DrawerProps) {
     <Field label="Kind"><select className={input} value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="complaint">Complaint</option><option value="appeal">Appeal</option></select></Field>
     <StudentPick label="Student" value={f.student} onChange={(v) => setF({ ...f, student: v })} />
     <Field label="What it is about"><textarea className={area} rows={4} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} maxLength={2000} data-testid="case-summary" /></Field>
-    <Field label="Received on" hint="Skyline sets the date it must be decided by."><DatePicker className={input} max={today} value={f.openedOn} onChange={(e) => setF({ ...f, openedOn: e.target.value })} required /></Field>
+    <Field label="Received on" hint={brandText("Skyline sets the date it must be decided by.")}><DatePicker className={input} max={today} value={f.openedOn} onChange={(e) => setF({ ...f, openedOn: e.target.value })} required /></Field>
   </FormDrawer>;
 }
 
@@ -529,7 +530,7 @@ function WellbeingRecord({ w, access, today, onClose, p }: DrawerProps & { w: Wb
 
 // ------------------------------------------------------------------------------------------------ third parties
 type PartyForm_ = { kind: string; agencyId: string; name: string; abn: string; agreementFrom: string; agreementTo: string; services: string; monitorName: string; lastReviewOn: string; nextReviewOn: string };
-const partyWhy = (f: PartyForm_) => f.kind === "agent" && !f.agencyId ? "Choose the agent from the agency records." : f.kind !== "agent" && f.name.trim().length < 2 ? "Write the name." : !abnOk(f.abn) ? "An ABN is 11 digits." : f.services.trim().length < 3 ? "Write what they do for SLIT." : f.monitorName.trim().length < 2 ? "Write who monitors them." : !f.nextReviewOn ? "Choose the next review date." : f.lastReviewOn && f.nextReviewOn < f.lastReviewOn ? "The next review is on or after the last review." : "";
+const partyWhy = (f: PartyForm_) => f.kind === "agent" && !f.agencyId ? "Choose the agent from the agency records." : f.kind !== "agent" && f.name.trim().length < 2 ? "Write the name." : !abnOk(f.abn) ? "An ABN is 11 digits." : f.services.trim().length < 3 ? brandText("Write what they do for SLIT.") : f.monitorName.trim().length < 2 ? "Write who monitors them." : !f.nextReviewOn ? "Choose the next review date." : f.lastReviewOn && f.nextReviewOn < f.lastReviewOn ? "The next review is on or after the last review." : "";
 function PartyFields({ f, setF, agencies, today, fixedKind }: { f: PartyForm_; setF: (f: PartyForm_) => void; agencies: { id: string; name: string }[]; today: string; fixedKind?: boolean }) {
   return <>
     <Field label="Kind"><select className={input} value={f.kind} disabled={fixedKind} onChange={(e) => setF({ ...f, kind: e.target.value, agencyId: "" })} data-testid="party-kind">{PARTY_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
@@ -538,7 +539,7 @@ function PartyFields({ f, setF, agencies, today, fixedKind }: { f: PartyForm_; s
         <div className="grid grid-cols-2 gap-2"><Field label="Agreement from"><DatePicker className={input} value={f.agreementFrom} onChange={(e) => setF({ ...f, agreementFrom: e.target.value })} /></Field>
           <Field label="Agreement to"><DatePicker className={input} min={f.agreementFrom || undefined} value={f.agreementTo} onChange={(e) => setF({ ...f, agreementTo: e.target.value })} /></Field></div></>}
     <Field label="ABN (optional)"><input className={input} inputMode="numeric" value={f.abn} onChange={(e) => setF({ ...f, abn: e.target.value })} maxLength={14} /></Field>
-    <Field label="What they do for SLIT"><textarea className={area} rows={3} value={f.services} onChange={(e) => setF({ ...f, services: e.target.value })} maxLength={4000} data-testid="party-services" /></Field>
+    <Field label={brandText("What they do for SLIT")}><textarea className={area} rows={3} value={f.services} onChange={(e) => setF({ ...f, services: e.target.value })} maxLength={4000} data-testid="party-services" /></Field>
     <Field label="Who monitors them"><input className={input} value={f.monitorName} onChange={(e) => setF({ ...f, monitorName: e.target.value })} maxLength={120} data-testid="party-monitor" /></Field>
     <div className="grid grid-cols-2 gap-2"><Field label="Last review"><DatePicker className={input} max={today} value={f.lastReviewOn} onChange={(e) => setF({ ...f, lastReviewOn: e.target.value })} /></Field>
       <Field label="Next review"><DatePicker className={input} min={f.lastReviewOn || undefined} value={f.nextReviewOn} onChange={(e) => setF({ ...f, nextReviewOn: e.target.value })} required /></Field></div>
@@ -601,7 +602,7 @@ function PartyRecord({ t, data, access, today, onClose, p }: DrawerProps & { t: 
         <button type="button" className={primary} disabled={Boolean(partyWhy(form.f)) || form.busy} title={partyWhy(form.f) || undefined} onClick={() => void save()} data-testid="register-save">Save changes</button></> : <>
         <Facts rows={[["Kind", labelOf(PARTY_KINDS, t.kind)], ["Name", agent && t.agencyId ? <button key="a" type="button" className="font-semibold text-primary-700 underline" onClick={() => navigate(`/admin/agencies/${t.agencyId}`)} data-testid="open-agency">{t.name}</button> : t.name],
           ["ABN", t.abn], ["Agreement", `${fmt(t.agreementFrom)} to ${fmt(t.agreementTo)}${agent && t.agreementStatus ? ` (${t.agreementStatus.replace(/_/g, " ")}, from the agency record)` : ""}`],
-          ["What they do for SLIT", t.services], ["Who monitors", t.monitorName], ["Last review", fmt(t.lastReviewOn)], ["Next review", fmt(t.nextReviewOn)],
+          [brandText("What they do for SLIT"), t.services], ["Who monitors", t.monitorName], ["Last review", fmt(t.lastReviewOn)], ["Next review", fmt(t.nextReviewOn)],
           ["State", t.status === "active" ? "Active" : `Ended ${fmt(t.endedOn)}: ${t.endedReason ?? ""}`]]} />
         <section className="space-y-2 rounded-lg border border-background-200 bg-white p-3" data-testid="party-file"><h3 className="font-semibold">Agreement file</h3>
           {agent ? <p className="text-foreground-600">An agent&apos;s agreement is on its agency record.</p>

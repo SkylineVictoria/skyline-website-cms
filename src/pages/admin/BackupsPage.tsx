@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
@@ -74,10 +75,10 @@ export default function BackupsPage() {
       } else if (pending.kind === "retention") {
         const out = await callFunction({ action: "retention_check", reason: reason.trim() }) as { recoverable: boolean; where: string | null; copiedOk: boolean };
         // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
-        setMessage(out.where === "hold" ? "Recovery check passed: the sample file Skyline deleted is kept by a retention policy (Preservation Hold Library)."
-          : out.where === "recycle-bin" ? "Recovery check passed: the sample file Skyline deleted is in the site's recycle bin and can be recovered for up to 93 days."
+        setMessage(out.where === "hold" ? brandText("Recovery check passed: the sample file Skyline deleted is kept by a retention policy (Preservation Hold Library).")
+          : out.where === "recycle-bin" ? brandText("Recovery check passed: the sample file Skyline deleted is in the site's recycle bin and can be recovered for up to 93 days.")
           // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): real-site sample test and the backup app; rules in fixedRules (SHAREPOINT-BACKUP-APP, SHAREPOINT-BACKUP-SPACE)
-          : "Recovery check: the sample file Skyline deleted was NOT found in the site's recycle bin. Ask SLIT's Microsoft 365 admin to check the site's recycle bin is switched on.");
+          : brandText("Recovery check: the sample file Skyline deleted was NOT found in the site's recycle bin. Ask SLIT's Microsoft 365 admin to check the site's recycle bin is switched on."));
       } else if (pending.kind === "sampleDelete") {
         await callFunction({ action: "sample_remove", itemId: pending.row.id, reason: reason.trim() });
         setMessage("The sample original was deleted. Back up now (or wait for the next run) so it shows as gone, then restore it.");
@@ -157,7 +158,7 @@ export default function BackupsPage() {
   const canSwitchOn = !!s.siteUrl;
   const canAll = s.locationConfirmed;
   return <div className="space-y-5" data-testid="backups-page">
-    <PageHeader title="Backups" breadcrumb="Settings" description="A daily copy of every uploaded document and every document stored in the database, to SLIT's private SharePoint site."
+    <PageHeader title="Backups" breadcrumb="Settings" description={brandText("A daily copy of every uploaded document and every document stored in the database, to SLIT's private SharePoint site.")}
       actions={<button type="button" disabled={busy || !s.enabled} title={s.enabled ? undefined : "Switch the backup on first"} onClick={() => void backUpNow()} data-testid="backup-now"
         /* // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP) */
         className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Back up now</button>} />
@@ -180,7 +181,7 @@ export default function BackupsPage() {
         <p>{gb(data.space.used ?? 0)} of {gb(data.space.total)} used ({data.space.percent}%), checked {when(data.space.checkedAt)}. Admins are emailed at 70% and 90%.</p>
         <div className="h-2 w-full rounded bg-background-100"><div className={`h-2 rounded ${(data.space.percent ?? 0) >= 90 ? "bg-red-600" : (data.space.percent ?? 0) >= 70 ? "bg-amber-500" : "bg-primary-600"}`} style={{ width: `${Math.min(100, data.space.percent ?? 0)}%` }} /></div>
         {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE) */}
-        {data.space.fullSince ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900" role="alert">The site has been full since {when(data.space.fullSince)}: no more files are copied and nothing was deleted. Ask SLIT's Microsoft 365 admin to raise the site's storage limit; the backup carries on by itself.</p> : null}
+        {data.space.fullSince ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900" role="alert">The site has been full since {when(data.space.fullSince)}{brandText(": no more files are copied and nothing was deleted. Ask SLIT's Microsoft 365 admin to raise the site's storage limit; the backup carries on by itself.")}</p> : null}
       </> : <p className="text-foreground-600">Not known yet: the first run reads the site's storage limit (set it to 100 GB in the SharePoint admin center).</p>}
       <p>Video: {data.video?.files ?? 0} file(s), {mb(data.video?.bytes ?? 0)} backed up{data.videoWaiting?.files ? `; ${data.videoWaiting.files} waiting (${mb(data.videoWaiting.bytes)})` : ""}.</p>
       {data.growth?.length ? <table className="min-w-full"><thead className="text-left text-xs uppercase text-foreground-600"><tr><th className="py-1">Month</th><th>Files copied</th><th>Added</th><th>Of which video</th></tr></thead>
@@ -190,7 +191,7 @@ export default function BackupsPage() {
     <section className="rounded-lg border border-background-200 bg-white p-4 text-sm space-y-2" data-testid="backup-retention">
       <h2 className="font-semibold">Protection against deletion</h2>
       {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE) */}
-      <p>A file deleted on the backup site, even with Skyline's own access, stays in the site's recycle bin and can be recovered for up to 93 days; after that it is gone for good. SLIT uses no retention policy for now. The check writes a sample file (no personal data), deletes it with Skyline's access and looks for it in the recycle bin.</p>
+      <p>{brandText("A file deleted on the backup site, even with Skyline's own access, stays in the site's recycle bin and can be recovered for up to 93 days; after that it is gone for good. SLIT uses no retention policy for now. The check writes a sample file (no personal data), deletes it with Skyline's access and looks for it in the recycle bin.")}</p>
       <p>{data.retentionCheck ? <>Last check {when(data.retentionCheck.at)}: {data.retentionCheck.where === "hold" ? <span className="font-semibold text-green-800">the deleted sample is kept by a retention policy</span> : data.retentionCheck.where === "recycle-bin" ? <span className="font-semibold text-green-800">the deleted sample is in the recycle bin, recoverable for up to 93 days</span> : <span className="font-semibold text-red-800">the deleted sample is NOT recoverable</span>}{data.retentionCheck.lab ? " (lab)" : ""}.</> : "Not checked yet."}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => open({ kind: "retention" })} data-testid="backup-retention-check">Run the recovery check</button>
@@ -203,7 +204,7 @@ export default function BackupsPage() {
       <h2 className="font-semibold">Set-up</h2>
       <div className="flex flex-wrap items-end gap-2">
         <label className="min-w-[18rem] flex-1"><span className="text-xs font-medium">SharePoint site address</span>
-          <input className="mt-1 w-full rounded border border-background-300 p-2" value={siteUrl} placeholder="https://<tenant>.sharepoint.com/sites/SLIT-Backup" onChange={(e) => setSiteUrl(e.target.value)} data-testid="backup-site-url" /></label>
+          <input className="mt-1 w-full rounded border border-background-300 p-2" value={siteUrl} placeholder={brandText("https://<tenant>.sharepoint.com/sites/SLIT-Backup")} onChange={(e) => setSiteUrl(e.target.value)} data-testid="backup-site-url" /></label>
         <button type="button" disabled={busy || siteUrl.trim() === (s.siteUrl ?? "")} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50"
           onClick={() => open({ kind: "settings", changes: { siteUrl: siteUrl.trim() }, title: "Change the SharePoint site", text: "Backups go to this site from the next run. Copies already made stay where they are." })}>Save address</button>
         <button type="button" disabled={busy || !s.siteUrl} title={s.siteUrl ? undefined : "Save the site address first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => void check()} data-testid="backup-check">Check connection</button>
@@ -223,7 +224,7 @@ export default function BackupsPage() {
         </label>
         <button type="button" disabled={busy || !secretDate || secretDate === (data.secret?.expiresOn ?? "")} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50"
           /* // rule-policy: security sharepoint-backup-secret 2026-12-22 owner (SHAREPOINT-BACKUP-SECRET): the backup app secret expiry date and its 30 and 7 day reminders; rules in fixedRules (SHAREPOINT-BACKUP-SECRET) */
-          onClick={() => open({ kind: "settings", changes: { secretExpiresOn: secretDate }, title: "Backup app secret expiry date", text: `Admins are emailed 30 and 7 days before ${secretDate}. Enter a new date each time SLIT adds a new secret.` })}
+          onClick={() => open({ kind: "settings", changes: { secretExpiresOn: secretDate }, title: "Backup app secret expiry date", text: brandText(`Admins are emailed 30 and 7 days before ${secretDate}. Enter a new date each time SLIT adds a new secret.`) })}
           data-testid="backup-secret-save">Save date</button>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -290,7 +291,7 @@ export default function BackupsPage() {
         <p>{pending.kind === "settings" ? pending.text : pending.kind === "sampleDelete"
           ? `Deletes the original of the sample file ${pending.row.targetPath} (sample data only) so the restore can be tested. Its backup copy is kept.`
           : pending.kind === "retention"
-          ? "Writes a sample file (no personal data) to the backup site, deletes it with Skyline's own access, and checks it can still be recovered. No backup copy is touched."
+          ? brandText("Writes a sample file (no personal data) to the backup site, deletes it with Skyline's own access, and checks it can still be recovered. No backup copy is touched.")
           : pending.kind === "full"
           ? "Puts back the latest backup copy of every stored file whose original is missing, starting with identity, visa and application documents. Each copy is checked by SHA-256. Nothing that exists is replaced. Documents stored in the database are not written back: download their copies from Find a file."
           : pending.action === "restore" ? `Puts ${pending.row.targetPath} back at its original place, checked by SHA-256. Refused if the original is there.` : `Downloads ${pending.row.targetPath}, checked by SHA-256.`}</p>

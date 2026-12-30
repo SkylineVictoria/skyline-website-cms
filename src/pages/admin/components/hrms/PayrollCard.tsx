@@ -1,6 +1,7 @@
 // PAYROLL-ONE-PLACE (owner 2026-12-29): a person's pay in one place: what is filled, whether they are ready to be paid, what differs in Xero, and the one Payroll form.
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screens only; what is missing and what differs is decided on the server (fixedRules.ts); no configurable value.
 // HR-PEOPLE-CLEAR (owner 2026-12-30): one sentence (ready, or how many things are left, each with Add), then one list: Pay, Bank, Tax, Super, each a short summary with its own Edit in place; the rest under Show more.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal } from "@/components/hr/HrDrawer";
 import { ALERT, Badge, DetailsLeft, Fold, Message, Saved } from "@/components/hr/HrUi";
@@ -50,7 +51,7 @@ function RemoveDetails({ d, first, onClose, onDone }: { d: Payroll; first: Payro
       <fieldset className="space-y-2"><legend className="mb-1.5 text-label font-medium text-foreground-800">What to remove</legend>{parts.map((p) => <label key={p.id} className="flex cursor-pointer items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-500" checked={picked.includes(p.id)} onChange={(e) => setPicked((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))} data-testid={`payroll-clear-${p.id}`} />
         <span className="min-w-0"><b className="font-semibold text-foreground-950">{p.label}</b><span className="block break-words text-foreground-600">{p.text}</span></span></label>)}</fieldset>
       <ReasonBox value={reason} onChange={setReason} hint="Kept in their history" testId="payroll-clear-reason" />
-      <p className="text-sm text-foreground-700">They are deleted in Skyline and cannot be brought back. Nothing is sent to Xero{d.xero.person?.xeroEmployeeId ? ", which keeps what it has" : ""}.</p>
+      <p className="text-sm text-foreground-700">{brandText("They are deleted in Skyline and cannot be brought back. Nothing is sent to Xero")}{d.xero.person?.xeroEmployeeId ? ", which keeps what it has" : ""}.</p>
       {error ? <p role="alert" className={ALERT}>{error}</p> : null}
     </div></Modal>;
 }
@@ -107,7 +108,7 @@ export default function PayrollCard({ profileId, person, onChanged }: { profileI
           <button type="button" onClick={() => go(t)} aria-label={`${t.part && !t.here ? "Add" : "Open"} ${t.label.toLowerCase()}`} className="shrink-0 cursor-pointer rounded px-1 py-0.5 text-label font-semibold text-primary-700 hover:underline" data-testid={`payroll-add-${t.key}`}>{t.part && !t.here ? "Add" : "Open"}</button></li>)}</ul> : null}</div>}</div>
       {failed ? <Button size="sm" onClick={() => setOpen(true)} data-testid="payroll-open">Open and retry</Button> : paid && (!p.ready.ready || !p.xeroEmployeeId) ? <Button size="sm" onClick={() => setOpen(true)} data-testid="payroll-open">Complete payroll</Button> : null}</div></Card>
     {p?.pending || differs.length ? <Message title={p?.pending ? (p.pending.sending ? "Being updated in Xero." : "Not in Xero yet.") : "Different in Xero."} testId="payroll-card-pending">{p?.pending?.reason}
-      {differs.length ? <span className="block" data-testid="payroll-differs">{differs.map((c) => <span key={c.field} className="mt-1 block break-words">{c.label}: Skyline {c.here}, Xero {c.there}{c.note ? `. ${c.note}` : ""}.</span>)}<span className="mt-1 block text-xs text-foreground-600">Xero read {fmtDateTime(p?.detailsAt)}</span></span> : null}</Message> : null}
+      {differs.length ? <span className="block" data-testid="payroll-differs">{differs.map((c) => <span key={c.field} className="mt-1 block break-words">{c.label}{brandText(": Skyline")} {c.here}, Xero {c.there}{c.note ? `. ${c.note}` : ""}.</span>)}<span className="mt-1 block text-xs text-foreground-600">Xero read {fmtDateTime(p?.detailsAt)}</span></span> : null}</Message> : null}
     <Card className="p-4"><div ref={list} className="divide-y divide-background-200">
       {row("pay", amount ? `${amount}, ${week} hours a week` : either("", "pay"))}
       {row("bank", h.bank.last3 ? bank ? <span data-testid="payroll-bank-full">{bank.accountName}, BSB {bank.bsb}, account {bank.accountNumber}</span> : `${h.bank.accountName}, account ending ${h.bank.last3}` : either("", "bank"),

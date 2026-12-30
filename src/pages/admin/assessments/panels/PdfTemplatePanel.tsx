@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, ConfirmDialog } from "@/pages/admin/components/ui";
@@ -257,7 +258,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
       <p className="font-medium">{unitCheck.message}</p>
       {unitCheck.status === "mismatch"
         ? switchTo ? <Button size="sm" onClick={() => void switchUnit()} data-testid="unit-switch">Switch to {switchTo.code}</Button>
-          : <p>{unitCheck.found.code} is not a unit of this course in Skyline.</p>
+          : <p>{unitCheck.found.code} {brandText("is not a unit of this course in Skyline.")}</p>
         : <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2">Page <input type="number" min={1} max={template?.pdf.pages} className="w-24 rounded-md border border-amber-300 bg-white px-2 py-1.5" value={unitPage} onChange={(e) => setUnitPage(e.target.value)} data-testid="unit-page" /></label>
           <Button size="sm" disabled={!!busy || !unitPage} onClick={() => void readUnitPage()} data-testid="unit-page-read">Read this page</Button>

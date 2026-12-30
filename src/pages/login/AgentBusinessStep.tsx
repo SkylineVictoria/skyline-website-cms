@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { abnProblem, formatAbn } from "@/lib/enrolForm";
@@ -118,7 +119,7 @@ export default function AgentBusinessStep({ initial, onChosen }: { initial: Chos
 
         {manual ? (
           <>
-            <Field label="Agency / company name" required hint="As registered against this ABN. SLIT checks it when reviewing your application.">
+            <Field label="Agency / company name" required hint={brandText("As registered against this ABN. SLIT checks it when reviewing your application.")}>
               <TextInput value={manualName} onChange={(e) => { setManualName(e.target.value); setError(""); }} autoComplete="organization" />
             </Field>
             {error && !taken ? <p className="text-xs text-primary-700" role="alert">{error}</p> : null}
@@ -146,7 +147,7 @@ export default function AgentBusinessStep({ initial, onChosen }: { initial: Chos
                     <Button type="button" className="w-full" onClick={useDetails}>Use these details</Button>
                   </>
                 ) : (
-                  <p className="text-xs text-amber-800" role="alert">A cancelled ABN cannot be used to register. Check the number, or contact SLIT Administration.</p>
+                  <p className="text-xs text-amber-800" role="alert">{brandText("A cancelled ABN cannot be used to register. Check the number, or contact SLIT Administration.")}</p>
                 )}
               </>
             ) : null}

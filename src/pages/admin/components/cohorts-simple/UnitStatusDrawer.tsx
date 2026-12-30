@@ -13,6 +13,7 @@
 // before. No: Credit transfer or RPL granted only (a unit finished elsewhere is not reported as Competent), the proof file, no date boxes;
 // the activity start and end dates are the day it is recorded (as PRIOR-UNITS-PROOF-ONLY). The database checks every rule as before.
 // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): inside the RTO keeps the dates; outside needs proof and uses the recording day; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
 import { ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
@@ -100,9 +101,9 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
         <i className="ri-time-line" aria-hidden="true" />{unitStageText(stage, target.plannedStart, target.plannedEnd)}</p>
       {/* // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): the question asked before the status; display only, no configurable value. */}
       <fieldset className="space-y-1.5" data-testid="unit-status-where">
-        <legend className="text-sm font-medium">Was this unit completed at Skyline?</legend>
+        <legend className="text-sm font-medium">{brandText("Was this unit completed at Skyline?")}</legend>
         <div className="flex flex-wrap gap-2">
-          {([["here", "Yes, completed at Skyline"], ["outside", "No, completed elsewhere"]] as const).map(([v, label]) =>
+          {([["here", brandText("Yes, completed at Skyline")], ["outside", "No, completed elsewhere"]] as const).map(([v, label]) =>
             <label key={v} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${where === v ? "border-primary-500 bg-primary-50 font-semibold text-primary-900" : "border-background-300 bg-white"}`}>
               <input type="radio" name="unit-where" className="h-4 w-4" checked={where === v} disabled={busy}
                 /* // rule-policy: technical where-completed 2026-12-18 owner (WHERE-COMPLETED): display only, no configurable value. */
@@ -155,7 +156,7 @@ export default function UnitStatusDrawer({ target, initialCode, datesAsked = fal
         <div className="flex gap-2">
           <button type="button" className={btnGhost} disabled={busy} onClick={onClose}>Cancel</button>
           <button type="submit" className={btnPrimary} disabled={busy || uploading || whereMissing || datesMissing || locationMissing || proofMissing || (code === (target.current ?? "") && !needDates && !proof && note.trim() === (target.proofNote ?? ""))} /* // rule-policy: technical unit-status-no-class 2026-12-18 owner (UNIT-STATUS-NO-CLASS): why Save waits; display only, no configurable value. */
-            title={whereMissing ? "Answer whether the unit was completed at Skyline first" : datesMissing ? "Fill in the activity dates first" : locationMissing ? "Pick the delivery location first" : proofMissing ? "Upload the proof file first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
+            title={whereMissing ? brandText("Answer whether the unit was completed at Skyline first") : datesMissing ? "Fill in the activity dates first" : locationMissing ? "Pick the delivery location first" : proofMissing ? "Upload the proof file first" : undefined} data-testid="unit-status-save">{busy ? "Saving…" : "Save"}</button>
         </div>
       </div>
     </form>

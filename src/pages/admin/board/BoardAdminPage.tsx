@@ -1,6 +1,7 @@
 // STUDENT-BOARD (owner 2026-12-23): the Student board for SLIT staff. Admins approve, check reports, manage ads, students and settings;
 // other staff write SLIT jobs, announcements and discussion replies, which wait for an Admin. One screen with tabs; items open in drawers.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -34,7 +35,7 @@ export default function BoardAdminPage() {
   if (!state) return <AdminLoading />;
   if (!state.role || (!state.on && !admin)) return <Card className="p-6"><EmptyState icon="ri-lock-line" title="Student board" description="The Student board is switched off." /></Card>;
   return <div data-testid="board-admin">
-    <PageHeader title={tab === "overview" ? "Student board" : `Student board · ${label}`} description={state.on && tab === "overview" ? "What current SLIT students see now." : undefined}
+    <PageHeader title={tab === "overview" ? "Student board" : `Student board · ${label}`} description={state.on && tab === "overview" ? brandText("What current SLIT students see now.") : undefined}
       actions={state.on && tab !== "settings" ? <Button icon="ri-add-line" onClick={() => setPosting("menu")} data-testid="board-post-open">Post to the board</Button> : undefined} />
     {!state.on ? <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" data-testid="board-admin-off">
       <p className="font-semibold">The Student board is off: students see nothing.</p>
@@ -132,7 +133,7 @@ function AdsTab() {
       <thead className="bg-background-50 text-left text-xs text-foreground-500"><tr><th className="p-2">Ad</th><th className="p-2">By</th><th className="p-2">Status</th><th className="p-2">Ends</th><th className="p-2" /></tr></thead>
       <tbody>{ads.map((a) => <tr key={a.id} className="border-t border-background-100">
         <td className="p-2"><div className="flex items-center gap-3">{a.photo ? <Photo path={a.photo} alt="" className="h-11 w-11 shrink-0 rounded-xl" /> : <CategoryIcon id={a.category} />}<div><button type="button" className="text-left font-medium text-primary-700 hover:underline" onClick={() => setOpen(a)}>{a.title}</button><div className="text-xs text-foreground-500">{categoryOf(a.category).label}{a.pinned ? " · Pinned" : ""}</div></div></div></td>
-        <td className="p-2">{a.studentName ?? (a.staffName ? `SLIT · ${a.staffName}` : "SLIT")}</td>
+        <td className="p-2">{a.studentName ?? (a.staffName ? brandText(`SLIT · ${a.staffName}`) : brandText("SLIT"))}</td>
         <td className="p-2"><Badge tone={a.status === "live" && !a.hidden ? "success" : "muted"}>{a.hidden ? "hidden" : a.status}</Badge>{a.reports ? <span className="ml-1 text-xs text-red-700">{a.reports} report(s)</span> : null}</td>
         <td className="p-2">{day(a.endsOn)}</td>
         <td className="p-2 text-right"><div className="flex justify-end gap-1">
@@ -154,13 +155,13 @@ function StudentsTab() {
   const go = async () => { setErr(""); try { await board("board_student_action", { p_student: act!.s.id, p_action: act!.action, p_note: note }, true); setAct(null); setNote(""); data.again(); } catch (e) { setErr(messageOf(e)); } };
   return <div className="space-y-3">
     <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q); }}><TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a student by name or number" data-testid="board-students-search" /><Button type="submit" variant="outline">Search</Button></form>
-    <p className="text-xs text-foreground-500">Students who used the board show here. Stopping a student stops the board only, never their Skyline login.</p>
+    <p className="text-xs text-foreground-500">{brandText("Students who used the board show here. Stopping a student stops the board only, never their Skyline login.")}</p>
     <Loadable q={data} empty={(d) => !d.length} none={<Nothing icon="ri-user-line" title={search ? "No student matches" : "No student has used the board yet"} text={search ? undefined : "A student shows here after their first ad, message or question."} />}>{(rows) => <div className="overflow-x-auto rounded-md border border-background-200 bg-white"><table className="w-full text-sm">
       <thead className="bg-background-50 text-left text-xs text-foreground-500"><tr><th className="p-2">Student</th><th className="p-2">Board</th><th className="p-2">Live ads</th><th className="p-2">Reports</th><th className="p-2" /></tr></thead>
       <tbody>{rows.map((s) => <tr key={s.id} className="border-t border-background-100">
         <td className="p-2 font-medium">{s.name}<div className="text-xs text-foreground-500">{s.number}</div></td>
         <td className="p-2"><Badge tone={s.state === "stopped" ? "accent" : s.state === "warned" ? "warn" : "success"}>{s.state === "ok" ? "Allowed" : s.state === "warned" ? `Warned (${s.warnings})` : "Stopped"}</Badge>
-          {s.standing === "left" ? <span className="ml-1 text-xs text-foreground-500">left SLIT</span> : s.standing === "under18" ? <span className="ml-1 text-xs text-foreground-500">under 18</span> : null}</td>
+          {s.standing === "left" ? <span className="ml-1 text-xs text-foreground-500">{brandText("left SLIT")}</span> : s.standing === "under18" ? <span className="ml-1 text-xs text-foreground-500">under 18</span> : null}</td>
         <td className="p-2">{s.liveAds}</td><td className="p-2">{s.reports}</td>
         <td className="p-2 text-right"><div className="flex justify-end gap-1">
           <Button size="sm" variant="ghost" onClick={() => setAct({ s, action: "warn" })}>Warn</Button>
@@ -169,7 +170,7 @@ function StudentsTab() {
     {act ? <Drawer title={`${act.action === "warn" ? "Warn" : act.action === "stop" ? "Stop" : "Allow again"}: ${act.s.name}`} width="narrow" onClose={() => setAct(null)} testId="board-student-action"
       actions={<Button onClick={() => void go()} disabled={act.action !== "allow" && !note.trim()} data-testid="board-student-go">{act.action === "warn" ? "Send warning" : act.action === "stop" ? "Stop board use" : "Allow again"}</Button>}>
       <div className="space-y-3 py-4 text-sm">
-        <p>{act.action === "warn" ? "The student gets an alert on the board with your words." : act.action === "stop" ? "The student can no longer open the board. Their Skyline login keeps working. Their live ads leave the board." : "The student can use the board again."}</p>
+        <p>{act.action === "warn" ? "The student gets an alert on the board with your words." : act.action === "stop" ? brandText("The student can no longer open the board. Their Skyline login keeps working. Their live ads leave the board.") : "The student can use the board again."}</p>
         <TextArea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder={act.action === "allow" ? "Note (optional)" : "Why? (the student sees this for a warning)"} data-testid="board-student-note" />
         {err ? <p role="alert" className="text-red-700">{err}</p> : null}</div></Drawer> : null}
   </div>;

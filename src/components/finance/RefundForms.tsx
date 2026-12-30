@@ -5,6 +5,7 @@
 // portal_refund_options / portal_refund_request open the same form), also for an application with no Qualification; once the induction
 // is completed there is no request, only "Student has started: no refund".
 // rule-policy: technical refund-rules 2026-12-16 owner (REFUND-RULES): the form and its checks live in portal_refund_form_submit; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
@@ -64,7 +65,7 @@ function RequestOption({ option: o, onOpened }: { option: RefundOption; onOpened
 function Breakdown({ calc }: { calc: Calc }) {
   return <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="refund-calc">
     <dt className="text-foreground-600">You paid</dt><dd className="font-medium">{money(calc.paidCents)}</dd>
-    <dt className="text-foreground-600">Kept by SLIT</dt><dd className="font-medium">{money(calc.keptCents)}</dd>
+    <dt className="text-foreground-600">{brandText("Kept by SLIT")}</dt><dd className="font-medium">{money(calc.keptCents)}</dd>
     <dt className="text-foreground-600">Refund</dt><dd className="font-semibold text-foreground-900" data-testid="refund-calc-amount">{calc.stage === "after_induction" ? "No refund" : money(calc.suggestedCents)}</dd>
     <dd className="col-span-2 text-xs text-foreground-600">{calc.rule}</dd>
   </dl>;
@@ -129,7 +130,7 @@ function OpenForm({ form, onSent }: { form: RefundForm; onSent: () => void }) {
         </div>}
       </div> : null}
       <label className="block text-sm font-semibold">Reason for your refund<textarea className={input} rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="refund-reason" /></label>
-      <p className="text-xs text-foreground-600">I have read SLIT's refund policy and understand that the refund can only be made to me or to a person I authorise in writing.</p>
+      <p className="text-xs text-foreground-600">{brandText("I have read SLIT's refund policy and understand that the refund can only be made to me or to a person I authorise in writing.")}</p>
       <label className="block text-sm font-semibold">Your full name<input className={input} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-testid="refund-signed-name" /></label>
       <div><p className="text-sm font-semibold">Signature</p><SignatureInput name={name} testId="refund-signature" onChange={(v) => setSignature(v?.png ?? null)} /></div>
     </fieldset>

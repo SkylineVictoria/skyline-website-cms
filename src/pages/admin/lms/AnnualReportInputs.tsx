@@ -4,6 +4,7 @@
  * (one row per report and year): the CEO's ADC confirmations, the Quality Indicator survey results, the ARC / CARC invoice and payment,
  * agents' non-monetary benefits, and for every report when and with what reference it was lodged.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
@@ -144,7 +145,7 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
         <ol className="mt-1 list-decimal space-y-1 pl-5 text-foreground-700">{spec.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       </section>
       {report === "qi" ? <section className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="qi-surveys">
-        <h3 className="font-semibold text-foreground-950">Surveys in Skyline</h3>
+        <h3 className="font-semibold text-foreground-950">{brandText("Surveys in Skyline")}</h3>
         <p className="text-xs text-foreground-500">Each learner and employer gets their own link; the counts and findings below fill themselves from the replies.</p>
         {(["learner", "employer"] as const).map((k) => { const sm = summarise(k, invites); return <div key={k} className="flex flex-wrap items-center gap-2 border-b border-background-100 py-1 text-xs">
           <span className="min-w-0 flex-1"><b>{k === "learner" ? "Learners" : "Employers"}</b>: {sm.sent} sent, {sm.returned} returned</span>
@@ -161,7 +162,7 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
       {spec.fields.length ? <section className="space-y-3">
         <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-foreground-950">Your answers</h3>
           {empty.length ? <button type="button" data-testid="annual-use-all" className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-100" onClick={() => setData((d) => ({ ...d, ...Object.fromEntries(empty.map(([k, g]) => [k, g.value])) }))}><i className="ri-magic-line mr-1" />Use {empty.length} suggestion{empty.length === 1 ? "" : "s"}</button> : null}</div>
-        {report === "adc" ? <p className="text-xs text-foreground-500">The CEO ticks each declaration only when it is true; Skyline shows what backs it.</p> : null}
+        {report === "adc" ? <p className="text-xs text-foreground-500">{brandText("The CEO ticks each declaration only when it is true; Skyline shows what backs it.")}</p> : null}
         {(report === "arc" || report === "carc") && !manual ? <div className="space-y-2" data-testid="annual-invoice">
           <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-300 bg-primary-50 px-3 py-4 text-sm font-semibold text-primary-800 hover:bg-primary-100">
             <i className="ri-file-upload-line text-lg" />{data.invoice_no ? "Upload a different invoice" : `Upload the ${report === "arc" ? "ASQA" : "Department's"} invoice (PDF)`}
@@ -198,7 +199,7 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
       </section> : null}
       {report === "adc" ? <section className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="persons-in-control">
         <h3 className="font-semibold text-foreground-950">People in control (Fit and Proper)</h3>
-        <p className="text-xs text-foreground-500">Everyone who controls or manages SLIT. Each signs a Fit and Proper Person declaration every year; record the date here.</p>
+        <p className="text-xs text-foreground-500">{brandText("Everyone who controls or manages SLIT. Each signs a Fit and Proper Person declaration every year; record the date here.")}</p>
         {(people ?? []).map((p) => <div key={p.id} className={`flex flex-wrap items-center gap-2 border-b border-background-100 py-1 text-xs ${p.active ? "" : "opacity-50"}`}>
           <span className="min-w-0 flex-1"><b>{p.full_name}</b> · {p.role}</span>
           <DatePicker className="rounded border border-background-300 px-2 py-1 text-xs" max={today} value={p.declared_on ?? ""} aria-label={`Declaration date for ${p.full_name}`} onChange={(e) => void savePerson({ id: p.id, declared_on: e.target.value || null })} />

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { forgetInvite, rememberedInvite } from "@/lib/friends";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -253,8 +254,8 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
         <StepHeader step={2} kind="Student" title="Confirm it's you" onBack={() => { setClaim(null); setCode(""); setErrors({}); }} />
         <p className="mt-4 text-sm leading-relaxed text-foreground-700">
           {claim.sent
-            ? <>Your email <b className="font-semibold text-foreground-900">{claim.email}</b> is already on a student record at SLIT, so we emailed you a 6-digit code. Enter it to confirm this is you; your password is then set and you can start your application.</>
-            : <>Your email <b className="font-semibold text-foreground-900">{claim.email}</b> is already on a student record at SLIT, but the code could not be emailed just now. Use "Send the code again" in a moment.</>}
+            ? <>Your email <b className="font-semibold text-foreground-900">{claim.email}</b> {brandText("is already on a student record at SLIT, so we emailed you a 6-digit code. Enter it to confirm this is you; your password is then set and you can start your application.")}</>
+            : <>Your email <b className="font-semibold text-foreground-900">{claim.email}</b> {brandText("is already on a student record at SLIT, but the code could not be emailed just now. Use \"Send the code again\" in a moment.")}</>}
         </p>
         <div className="mt-5 space-y-4">
           <Field label="Code from the email" required>
@@ -393,7 +394,7 @@ function AgentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDone:
             <Problem text={errors.phone} />
           </div>
         </div>
-        <p className="text-xs text-foreground-500">We email you a link to choose your password. You become the administrator of your agency's workspace once SLIT approves it.</p>
+        <p className="text-xs text-foreground-500">{brandText("We email you a link to choose your password. You become the administrator of your agency's workspace once SLIT approves it.")}</p>
         <div className="hidden" aria-hidden="true"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>
         <Agree checked={form.agreed} onChange={(agreed) => patch({ agreed })} error={errors.agreed} />
         {errors.abn || errors.businessName ? <FormError text={errors.abn || errors.businessName} /> : null}
@@ -416,7 +417,7 @@ function DoneStep({ result, onSignIn }: { result: EnrolResult; onSignIn: () => v
       ? result.warning
       : agent
         ? "Your application has been received and our team is looking into it. We will get back to you."
-        : "We've sent you a link to choose your password. Open it and set your password; then you can start your application at SLIT.";
+        : brandText("We've sent you a link to choose your password. Open it and set your password; then you can start your application at SLIT.");
   return (
     <div className="text-center">
       <Progress step={3} />

@@ -4,6 +4,7 @@
  * banner says whose access it is and when it ends; tabs show only what was shared (?tab=), and every record opens in a right-side drawer
  * (?open=). Each page and file opened is recorded for SLIT. An ended or stopped link shows "This access has ended" with SLIT's contact.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -44,7 +45,7 @@ export default function AuditPage() {
   const contact = gate.state === "ok" ? gate.contact : undefined;
   const ended = useCallback(() => setGate({ state: "ended", contact }), [contact]);
   const lost = useCallback(() => { window.localStorage.removeItem(sessionKey(token)); setSession(null); }, [token]);
-  useEffect(() => { document.title = "SLIT compliance records (read-only)"; const m = document.createElement("meta"); m.name = "robots"; m.content = "noindex, nofollow"; document.head.appendChild(m); return () => { m.remove(); }; }, []);
+  useEffect(() => { document.title = brandText("SLIT compliance records (read-only)"); const m = document.createElement("meta"); m.name = "robots"; m.content = "noindex, nofollow"; document.head.appendChild(m); return () => { m.remove(); }; }, []);
 
   if (gate.state === "loading") return <Shell><LoadingState variant="panel" label="Opening" /></Shell>;
   if (gate.state === "error") return <Shell><div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{gate.message}
@@ -59,7 +60,7 @@ function Shell({ children, contact }: { children: ReactNode; contact?: Contact }
   return <div className="min-h-screen bg-background-50" data-testid="audit-page">
     <header className="border-b border-background-200 bg-white"><div className="mx-auto flex max-w-[1100px] items-center gap-3 px-4 py-3">
       {logo ? <img src={logo} alt="" className="h-9 w-auto" /> : <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-600 font-bold text-white">S</span>}
-      <span className="font-heading text-lg font-bold text-foreground-950">{contact?.name ?? "SLIT"}</span>
+      <span className="font-heading text-lg font-bold text-foreground-950">{contact?.name ?? brandText("SLIT")}</span>
       <span className="ml-auto text-xs text-foreground-500">Compliance records · read-only</span>
     </div></header>
     <main className="mx-auto max-w-[1100px] space-y-4 px-4 py-6">{children}</main>
@@ -69,7 +70,7 @@ function Shell({ children, contact }: { children: ReactNode; contact?: Contact }
 function Ended({ contact }: { contact?: Contact }) {
   return <section className="mx-auto max-w-lg space-y-2 rounded-xl border border-background-200 bg-white p-6 text-center" data-testid="audit-ended">
     <h1 className="font-heading text-xl font-bold text-foreground-950">This access has ended</h1>
-    <p className="text-sm text-foreground-700">The link has expired or was stopped. To see SLIT's records again, contact {contact?.name ?? "SLIT"}.</p>
+    <p className="text-sm text-foreground-700">{brandText("The link has expired or was stopped. To see SLIT's records again, contact")} {contact?.name ?? brandText("SLIT")}.</p>
     <p className="text-sm text-foreground-700">{contact?.phone ? <>Phone {contact.phone}<br /></> : null}{contact?.email ? <a className="font-semibold text-primary-700" href={`mailto:${contact.email}`}>{contact.email}</a> : null}</p>
   </section>;
 }
@@ -146,7 +147,7 @@ function Viewer({ token, session, meta, onEnded, onLost }: { token: string; sess
   };
 
   return <>
-    <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="audit-banner">Read-only access for <b>{meta.name}</b> ({meta.organisation}), ends <b>{fmt(meta.endsOn)}</b>. Every page and file you open is recorded for SLIT.</div>
+    <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="audit-banner">Read-only access for <b>{meta.name}</b> ({meta.organisation}), ends <b>{fmt(meta.endsOn)}</b>{brandText(". Every page and file you open is recorded for SLIT.")}</div>
     <div role="tablist" className="flex flex-wrap gap-x-5 border-b border-background-200" data-testid="audit-tabs">
       {tabs.map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} data-testid={`audit-tab-${t}`}
         className={`border-b-2 py-3 text-sm ${tab === t ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-700"}`}>{t === "overview" ? "Overview" : partLabel(t)}</button>)}
@@ -185,10 +186,10 @@ function Part({ tab, data, meta, open, onOpen, onClose, openFile, token, session
   openFile: (b: Row) => void; token: string; session: string; onEnded: () => void }) {
   const o = parseAuditOpen(open);
   if (tab === "overview") return <section className="space-y-3 rounded-xl border border-background-200 bg-white p-4 text-sm" data-testid="audit-overview">
-    <h1 className="font-heading text-xl font-bold text-foreground-950">What SLIT has shared with you</h1>
+    <h1 className="font-heading text-xl font-bold text-foreground-950">{brandText("What SLIT has shared with you")}</h1>
     <ul className="list-disc space-y-1 pl-5">{AUDIT_PARTS.filter(([k]) => meta.parts.includes(k)).map(([k, l, hint]) => <li key={k}><b>{l}</b>: {hint}</li>)}</ul>
     <p className="rounded-lg bg-sky-50 p-3 text-sky-900">{PRIVACY_NOTE}</p>
-    <p className="text-foreground-700">Nothing can be changed here.{meta.parts.includes("students") ? (meta.studentDownloads ? " Student files can be downloaded." : " Student files can be viewed in the browser, not downloaded.") : ""} Questions: {meta.contact?.name ?? "SLIT"}{meta.contact?.email ? `, ${meta.contact.email}` : ""}{meta.contact?.phone ? `, ${meta.contact.phone}` : ""}.</p>
+    <p className="text-foreground-700">Nothing can be changed here.{meta.parts.includes("students") ? (meta.studentDownloads ? " Student files can be downloaded." : " Student files can be viewed in the browser, not downloaded.") : ""} Questions: {meta.contact?.name ?? brandText("SLIT")}{meta.contact?.email ? `, ${meta.contact.email}` : ""}{meta.contact?.phone ? `, ${meta.contact.phone}` : ""}.</p>
   </section>;
   if (tab === "pack") {
     const k = (data ?? {}) as Row;
@@ -214,9 +215,9 @@ function Part({ tab, data, meta, open, onOpen, onClose, openFile, token, session
     const lists: [string, string, (r: Row) => string, (r: Row) => string, (r: Row) => [string, ReactNode][]][] = [
       ["risks", "Risks", (r) => str(r.title), (r) => `Rating ${Number(r.likelihood ?? 0) * Number(r.consequence ?? 0)} · review by ${fmt(r.reviewDue)}`, (r) => [["Who it affects", str(r.affects)], ["Likelihood × consequence", `${str(r.likelihood)} × ${str(r.consequence)}`], ["Controls", str(r.controls)], ["Owner", str(r.owner)], ["Raised", fmt(r.raisedOn)], ["Last reviewed", fmt(r.lastReviewed)], ["Next review", fmt(r.reviewDue)], ["State", `${str(r.status)}${r.closedOn ? ` ${fmt(r.closedOn)}` : ""}`]]],
       ["improvements", "Improvements", (r) => str(r.title), (r) => `${str(r.status)} · due ${fmt(r.due)}`, (r) => [["Came from", str(r.source)], ["Action", str(r.action)], ["Owner", str(r.owner)], ["Raised", fmt(r.raisedOn)], ["Due", fmt(r.due)], ["State", `${str(r.status)}${r.closedOn ? ` ${fmt(r.closedOn)}` : ""}`], ["Result", str(r.result)], ["Did it work?", r.checkAnswer ? `${r.checkAnswer === "yes" ? "Yes" : "No"}, ${fmt(r.checkOn)}` : "—"]]],
-      ["conflicts", "Conflicts of interest", (r) => str(r.person), (r) => (r.nothingToDeclare ? "Nothing to declare" : str(r.title)), (r) => [["Person", str(r.person)], ["Declared", r.nothingToDeclare ? "Nothing to declare" : str(r.title)], ["How SLIT manages it", str(r.action)], ["Date", fmt(r.raisedOn)], ["State", str(r.status)]]],
-      ["cases", "Complaints and appeals", (r) => (r.kind === "appeal" ? "Appeal" : "Complaint") + ` of ${fmt(r.openedOn)}`, (r) => `${str(r.status)}${r.outcome ? ` · ${String(r.outcome).replace(/_/g, " ")}` : ""}`, (r) => [["Kind", r.kind === "appeal" ? "Appeal" : "Complaint"], ["Opened", fmt(r.openedOn)], ["Decide by", fmt(r.dueOn)], ["State", str(r.status)], ["Decided", fmt(r.decidedOn)], ["Outcome", r.outcome ? String(r.outcome).replace(/_/g, " ") : "—"], ["Referred outside SLIT", r.externalReferral ? "Yes" : "No"], ["Details", "The summary and the student are not shared."]]],
-      ["thirdParties", "Third parties", (r) => str(r.name), (r) => `${str(r.kind)} · next review ${fmt(r.nextReview)}`, (r) => [["Kind", str(r.kind)], ["What they do for SLIT", str(r.services)], ["Who monitors them", str(r.monitor)], ["Agreement", `${fmt(r.agreementFrom)} to ${fmt(r.agreementTo)}`], ["Last review", fmt(r.lastReview)], ["Next review", fmt(r.nextReview)], ["State", str(r.status)]]],
+      ["conflicts", "Conflicts of interest", (r) => str(r.person), (r) => (r.nothingToDeclare ? "Nothing to declare" : str(r.title)), (r) => [["Person", str(r.person)], ["Declared", r.nothingToDeclare ? "Nothing to declare" : str(r.title)], [brandText("How SLIT manages it"), str(r.action)], ["Date", fmt(r.raisedOn)], ["State", str(r.status)]]],
+      ["cases", "Complaints and appeals", (r) => (r.kind === "appeal" ? "Appeal" : "Complaint") + ` of ${fmt(r.openedOn)}`, (r) => `${str(r.status)}${r.outcome ? ` · ${String(r.outcome).replace(/_/g, " ")}` : ""}`, (r) => [["Kind", r.kind === "appeal" ? "Appeal" : "Complaint"], ["Opened", fmt(r.openedOn)], ["Decide by", fmt(r.dueOn)], ["State", str(r.status)], ["Decided", fmt(r.decidedOn)], ["Outcome", r.outcome ? String(r.outcome).replace(/_/g, " ") : "—"], [brandText("Referred outside SLIT"), r.externalReferral ? "Yes" : "No"], ["Details", "The summary and the student are not shared."]]],
+      ["thirdParties", "Third parties", (r) => str(r.name), (r) => `${str(r.kind)} · next review ${fmt(r.nextReview)}`, (r) => [["Kind", str(r.kind)], [brandText("What they do for SLIT"), str(r.services)], ["Who monitors them", str(r.monitor)], ["Agreement", `${fmt(r.agreementFrom)} to ${fmt(r.agreementTo)}`], ["Last review", fmt(r.lastReview)], ["Next review", fmt(r.nextReview)], ["State", str(r.status)]]],
     ];
     const sel = o?.kind === "reg" ? lists.find((x) => x[0] === o.list) : null; const rec = sel ? (d[sel[0]] ?? []).find((r) => r.id === o?.id) : null;
     return <div className="space-y-6">

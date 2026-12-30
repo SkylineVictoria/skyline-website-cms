@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -34,7 +35,7 @@ import { SIGNATURE_FONT_CLASS } from "@/components/signing/signatureImage";
  * from the address or the page.
  */
 
-const DEFAULT_INSTITUTION = "Skyline Institute of Technology";
+const DEFAULT_INSTITUTION = brandText("Skyline Institute of Technology");
 function readToken() {
   const token = new URLSearchParams(window.location.hash.slice(1)).get("t");
   // The query string stays: Stripe sends the payer back with ?payment=success or ?payment=cancelled.
@@ -396,7 +397,7 @@ export default function SigningPage() {
     // OFFER-SIGN-PAY (client 2026-12-16): the initial fees are paid on this page, right after signing.
     ...(initial ? [[initialOwing ? "ri-bank-card-line" : "ri-checkbox-circle-line", initialOwing ? "Pay your initial fees on this page" : "Initial payment done"] as NextStep] : []),
     ["ri-file-shield-2-line", `We issue your ${coeLabel} and email it to you`]];
-  const refereeSteps: NextStep[] = [["ri-mail-check-line", "SLIT has your reference"], ["ri-search-eye-line", "SLIT reviews the agent's application"], ["ri-checkbox-circle-line", "Nothing more is needed from you"]];
+  const refereeSteps: NextStep[] = [["ri-mail-check-line", brandText("SLIT has your reference")], ["ri-search-eye-line", brandText("SLIT reviews the agent's application")], ["ri-checkbox-circle-line", "Nothing more is needed from you"]];
   return <main className={`min-h-screen bg-background-100 font-body text-foreground-900 ${hasBottomBar ? "pb-28" : "pb-10"} sm:pb-12`}>
     <header className="border-b border-background-200 bg-white">
       <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-3">

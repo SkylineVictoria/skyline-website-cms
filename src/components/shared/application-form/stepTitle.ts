@@ -1,7 +1,8 @@
+import { brandText } from "../../../lib/brandText";
 import { sectionHeading } from "../../feature/applicationFieldHelpers";
 
 const SMALL_WORDS = new Set(["a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "via"]);
-const ACRONYMS = new Set(["USI", "AVETMISS", "OSHC", "SLIT", "VEVO", "RPL", "CRICOS", "COE", "AU"]);
+const ACRONYMS = new Set(["USI", "AVETMISS", "OSHC", brandText("SLIT"), "VEVO", "RPL", "CRICOS", "COE", "AU"]);
 
 /**
  * The name a step is shown under ("Australian Visa", "Student Identifier (AVETMISS)"), from the step config's title. Display only:

@@ -1,6 +1,7 @@
 // BUSINESS-CARD (owner 2026-12-23: "yes build business card"; spec DIGITAL-CARDS section 4): a staff member's shareable business card.
 // The database decides who has a card and what the public page may show (business_card_*); the public page reads it through the
 // digital-id-check function ({ card }), which sends only the fields the person turned on.
+import { brandText } from "./brandText";
 import { PDFDocument, StandardFonts, rgb, type PDFImage } from "pdf-lib";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { MM, bytesOf, drawQr, fit, type Institution, type PhotoSource } from "@/lib/digitalId";
@@ -116,7 +117,7 @@ const ORANGE = rgb(0.96, 0.51, 0.13), INK = rgb(0.14, 0.16, 0.18), GREY = rgb(0.
 export async function buildBusinessCardPdf(c: MyCard, inst: Institution | null, origin = window.location.origin): Promise<Blob> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Business card ${c.name}`);
-  pdf.setProducer("Skyline");
+  pdf.setProducer(brandText("Skyline"));
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold), regular = await pdf.embedFont(StandardFonts.Helvetica);
   let logo: PDFImage | null = null;
   if (inst?.logo) {

@@ -4,6 +4,7 @@
  * outcome decided only by people who designed or delivered the training, and a first-cohort validation without an independent validator.
  * Records are kept (no delete); shown on Complaints and notices.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import Drawer from "@/components/ui/Drawer";
@@ -39,7 +40,7 @@ export default function AssessmentValidationsCard() {
   return <section className="space-y-3 rounded-xl border border-background-200 bg-white p-4" data-testid="assessment-validations">
     <div>
       <h2 className="font-heading text-lg font-bold text-foreground-950">Assessment validations</h2>
-      <p className="text-sm text-foreground-500">Every course on SLIT's scope is validated at least once every 5 years, and sooner after a risk, a change to the training product or feedback (Outcome Standards 2025, Standard 1.5).</p>
+      <p className="text-sm text-foreground-500">{brandText("Every course on SLIT's scope is validated at least once every 5 years, and sooner after a risk, a change to the training product or feedback (Outcome Standards 2025, Standard 1.5).")}</p>
     </div>
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
     <ul className="divide-y divide-background-100 rounded-lg border border-background-200">
@@ -52,7 +53,7 @@ export default function AssessmentValidationsCard() {
             <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}>
               <span className="font-semibold text-foreground-950">{c.code}</span> <span className="text-foreground-700">{c.title}</span>
               <span className={`ml-2 text-xs ${late ? "font-semibold text-red-700" : "text-foreground-500"}`}>
-                {mine[0] ? `Last validated ${fmt(mine[0].validated_on)} · next due ${fmt(due!)}` : "Never validated in Skyline"}</span>
+                {mine[0] ? `Last validated ${fmt(mine[0].validated_on)} · next due ${fmt(due!)}` : brandText("Never validated in Skyline")}</span>
             </button>
             <button type="button" data-testid="validation-add" onClick={() => setAdding(c.id)} className="rounded-lg border border-primary-300 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50">Record a validation</button>
           </div>
@@ -103,7 +104,7 @@ export function AddValidation({ course, today, onClose, onSaved, prefill, reason
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={f.independent_of_delivery} onChange={(e) => setF({ ...f, independent_of_delivery: e.target.checked })} />
         <span>At least one validator neither designed nor delivered this training, so the outcome does not rest only on those who did.</span></label>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={f.independent_validator} onChange={(e) => setF({ ...f, independent_validator: e.target.checked })} />
-        <span>An independent validator took part (not employed or contracted by SLIT, with no interest in it). Needed for a first-cohort validation.</span></label>
+        <span>{brandText("An independent validator took part (not employed or contracted by SLIT, with no interest in it). Needed for a first-cohort validation.")}</span></label>
       <label className="block font-semibold">Outcome<textarea className={`${box} mt-1 font-normal`} rows={3} maxLength={4000} placeholder="Were the judgements consistent with the training product? What was found?" value={f.outcome} onChange={(e) => setF({ ...f, outcome: e.target.value })} /></label>
       <label className="block font-semibold">Changes made because of it<textarea className={`${box} mt-1 font-normal`} rows={2} maxLength={4000} value={f.changes} onChange={(e) => setF({ ...f, changes: e.target.value })} /></label>
       {error ? <p role="alert" className="text-red-700">{error}</p> : null}

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -121,7 +122,7 @@ export default function CareerApplyPage() {
   };
 
   const title = job?.title ?? "a job";
-  const seo = <Seo title={`Apply for ${title} | Skyline Institute Of Technology`} description="Apply online with your resume and an optional cover letter." path={jobApplyPath(id)} />;
+  const seo = <Seo title={brandText(`Apply for ${title} | Skyline Institute Of Technology`)} description="Apply online with your resume and an optional cover letter." path={jobApplyPath(id)} />;
   const hero = <PageHero title={job ? `Apply: ${job.title}` : "Apply"} breadcrumb="Careers" lead={job ? `${EMPLOYMENT_TYPE_LABEL[job.employmentType]} · ${job.location}` : undefined} />;
 
   let body: ReactNode;

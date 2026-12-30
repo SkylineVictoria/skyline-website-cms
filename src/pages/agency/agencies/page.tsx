@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Link, Navigate } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
 import {
   deleteAgency,
@@ -481,6 +480,6 @@ function PortalAgenciesPage() {
 /** Administrators of the main site manage agencies inside the CMS, not in the agent portal layout. */
 export default function AdminAgenciesPage() {
   const { role } = usePortalAuth();
-  if (role === "slit_admin" && !requestWebsiteDomain()) return <Navigate to="/admin/agencies" replace />;
+  if (role === "slit_admin") return <Navigate to="/admin/agencies" replace />;
   return <PortalAgenciesPage />;
 }

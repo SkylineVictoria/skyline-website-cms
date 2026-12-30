@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Card, Field, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -54,7 +55,7 @@ export default function StudentContactOfficerSettings() {
   return <Card className="space-y-3 p-4" data-testid="student-contact-officer">
     <div>
       <h3 className="font-heading text-base font-semibold text-foreground-950">Student contact officer</h3>
-      <p className="text-sm text-foreground-500">The staff member overseas students contact first (National Code Standard 6.5). They need up-to-date details of SLIT's support services.</p>
+      <p className="text-sm text-foreground-500">{brandText("The staff member overseas students contact first (National Code Standard 6.5). They need up-to-date details of SLIT's support services.")}</p>
     </div>
     <div className="grid gap-3 sm:grid-cols-3">
       <Field label="Name"><TextInput value={values.student_contact_officer_name} maxLength={120} onChange={(e) => setValues({ ...values, student_contact_officer_name: e.target.value })} /></Field>

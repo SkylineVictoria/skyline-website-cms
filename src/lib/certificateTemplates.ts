@@ -2,6 +2,7 @@
  * CERT-TEMPLATES (owner 2026-12-22): the stored certificate designs (public.cms_certificate_templates), and building a certificate PDF
  * from a template with the institution's details from Website Settings.
  */
+import { brandText } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
 import { rasteriseLogo } from "@/pages/agency/lib/applicationPdf";
@@ -104,7 +105,7 @@ export const certificateBrand = () => (brandCache ??= (async () => {
   const logo = str(s.logo) ? await loadLogo(s.logo, window.location.origin, fetch, window.location.protocol === "http:", rasteriseLogo).catch(() => null) : null;
   return {
     logo: logo ? { bytes: logo.bytes, type: logo.type } : null,
-    institution: { name: str(s.name) ?? "Skyline Institute of Technology", legalName: str(s.legal_name), address: str(s.address), phone: str(s.phone), email: str(s.email),
+    institution: { name: str(s.name) ?? brandText("Skyline Institute of Technology"), legalName: str(s.legal_name), address: str(s.address), phone: str(s.phone), email: str(s.email),
       website: str(s.website), rto: str(s.rto), cricos: str(s.cricos), abn: str(s.abn) },
   };
 })());

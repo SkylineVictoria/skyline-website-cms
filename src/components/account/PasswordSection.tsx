@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import MfaStepUp from "@/components/MfaStepUp";
 import PasswordInput from "@/components/account/PasswordInput";
@@ -69,7 +70,7 @@ export default function PasswordSection({ className = "" }: { className?: string
     {status ? <p className="mt-1 break-words text-sm text-foreground-600">You sign in with <strong className="break-all text-foreground-900">{status.email}</strong>.</p> : null}
     {failed && !status ? <p role="alert" className="mt-3 text-sm text-foreground-800">This could not be loaded. <button type="button" className={LINK} onClick={() => void load()}>Try again</button></p> : null}
     {locked ? <p className="mt-4 flex items-start gap-2 rounded-md border border-background-300 bg-background-100 px-3 py-2.5 text-sm text-foreground-800" role="status" data-testid="password-locked">
-      <i className="ri-lock-line mt-0.5" aria-hidden="true" />{switched ? "Only the person can change their own password." : "This login is inactive, so its password cannot be changed. Contact Skyline."}</p> : null}
+      <i className="ri-lock-line mt-0.5" aria-hidden="true" />{switched ? "Only the person can change their own password." : brandText("This login is inactive, so its password cannot be changed. Contact Skyline.")}</p> : null}
 
     {askCode ? <div className="mt-4" data-testid="password-code-first"><MfaStepUp title="Enter your authenticator code to change your password" doneText="Code confirmed." onDone={() => { setError(null); void load(); }} /></div>
       : status && !status.hasPassword && !locked ? <div className="mt-4 space-y-2 text-sm text-foreground-800"><p>You have no password yet. Choose one from a link sent to your email.</p>
@@ -94,7 +95,7 @@ export default function PasswordSection({ className = "" }: { className?: string
 
     {status ? <div className="mt-5 border-t border-background-200 pt-4" data-testid="two-step">
       <h3 className="text-sm font-semibold text-foreground-950">Two-step sign-in: {twoStepOn ? "On" : "Off"}</h3>
-      <p className="mt-1 text-sm text-foreground-700">{twoStepOn ? "You have an authenticator app set up. Lost your phone? A Skyline Admin can reset it."
+      <p className="mt-1 text-sm text-foreground-700">{twoStepOn ? brandText("You have an authenticator app set up. Lost your phone? A Skyline Admin can reset it.")
         : mayset ? "An authenticator app (for example Microsoft or Google Authenticator) gives you a code that protects your account." : locked ? "" : "It is not offered for your account at the moment."}</p>
       {mayset ? setup ? <div className="mt-3"><MfaStepUp compact title="Set up your authenticator app" doneText="Two-step sign-in is on." onDone={() => void load()} /></div>
         : <button type="button" className={`${BUTTON} mt-3 border border-background-300 text-foreground-900 hover:bg-background-100`} onClick={() => setSetup(true)} data-testid="two-step-setup"><i className="ri-shield-keyhole-line" aria-hidden="true" />Set up two-step sign-in</button> : null}

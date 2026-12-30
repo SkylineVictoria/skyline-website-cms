@@ -1,7 +1,9 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AppMenuItems, InstallAppHint } from "@/components/portal/InstallAppPrompt";
 import { activeNav } from "@/lib/menuMatch";
+import OrganisationSwitcher from "@/components/account/OrganisationSwitcher";
 
 export interface NavEntry {
   to: string;
@@ -78,7 +80,7 @@ export default function WorkspaceShell({ portalLabel, workspaceName, roleLabel, 
           <i className="ri-graduation-cap-line text-lg" aria-hidden="true" />
         </span>
         <div className="leading-tight">
-          <p className="font-heading text-sm font-bold text-foreground-950">Skyline</p>
+          <p className="font-heading text-sm font-bold text-foreground-950">{brandText("Skyline")}</p>
           <p className="font-label text-2xs uppercase tracking-wide text-foreground-500">{portalLabel}</p>
         </div>
       </div>
@@ -185,6 +187,7 @@ export default function WorkspaceShell({ portalLabel, workspaceName, roleLabel, 
                           My profile
                         </Link>
                       ) : null}
+                      <OrganisationSwitcher />
                       <button
                         type="button"
                         onClick={onSignOut}

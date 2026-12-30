@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
@@ -382,7 +383,7 @@ function AgentsSection({ business, onChanged }: { business: { id: string; name: 
                     <p className="mt-0.5 text-xs text-foreground-500">{[r.role === "agency_admin" ? "Global Admin" : branchAdmins.has(r.agentId) ? "Branch Admin" : "Consultant", r.email].filter(Boolean).join(", ")}</p>
                     {branchOf[r.agentId] ? <p className="text-xs text-foreground-600" data-testid={`agent-branch-${r.agentId}`}><i className="ri-building-line mr-1" aria-hidden="true" />{branches?.find((b) => b.id === branchOf[r.agentId])?.name ?? ""}</p> : null}
                     {r.registered === false ? <p className="text-xs font-medium text-amber-700">No longer registered with OMARA</p> : null}
-                    {r.externalOnDirect ? <p className="text-xs font-medium text-amber-700" data-testid="external-on-direct">External account on SLIT-DIRECT (not @slit.edu.au); kept as is, for a decision</p> : null}
+                    {r.externalOnDirect ? <p className="text-xs font-medium text-amber-700" data-testid="external-on-direct">{brandText("External account on SLIT-DIRECT (not @slit.edu.au); kept as is, for a decision")}</p> : null}
                   </td>
                   <td className="tabular-nums">{r.marn || <span className="text-xs text-foreground-500">None</span>}</td>
                   <td><Link to={`/admin/consultants/${r.agentId}`} className="font-bold text-foreground-900 hover:text-primary-700">{r.students}</Link></td>

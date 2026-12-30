@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from 'react';
 import { Button } from '@/pages/admin/components/ui';
 import { pendingCredentialRequest } from './api';
@@ -25,7 +26,7 @@ export default function PendingCredentialsForm({ connectionId, ensureConnection,
         setApiKey('');
         setAccountId(''); setOrganisationCode('');
         onDraftChange(false);
-        onNotice(`${name} details saved. They will be used once the ${name} connector is added to Skyline.`);
+        onNotice(brandText(`${name} details saved. They will be used once the ${name} connector is added to Skyline.`));
       });
     }}>
       <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">

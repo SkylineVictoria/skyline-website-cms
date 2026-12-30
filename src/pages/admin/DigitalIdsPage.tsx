@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -74,7 +75,7 @@ export default function DigitalIdsPage() {
     <div className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6 sm:pb-24">
       <div className="flex flex-wrap items-end justify-between gap-3">
         {/* // rule-policy: technical ids-calm 2026-12-23 owner (IDS-CALM): business card editor fields and display; no configurable value. */}
-        <div><h1 className="text-2xl font-bold text-foreground-900">ID cards</h1><p className="text-sm text-foreground-600">IDs switch on and off with each person's status in Skyline. Open a row to see or fix it.</p></div>
+        <div><h1 className="text-2xl font-bold text-foreground-900">ID cards</h1><p className="text-sm text-foreground-600">{brandText("IDs switch on and off with each person's status in Skyline. Open a row to see or fix it.")}</p></div>
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" placeholder="Search name, student ID or staff number" className="min-h-[40px] w-full rounded-lg border border-background-300 px-3 text-sm sm:w-80" data-testid="ids-search" />
       </div>
       <div className="flex flex-wrap items-center gap-1 border-b border-background-200" role="tablist" data-testid="ids-tabs">

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { passwordProblem as sharedPasswordProblem } from "@/lib/passwords";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardNotice } from "@/components/shared/wizard/WizardShell";
@@ -239,7 +240,7 @@ export function SlitSignatoryBlock({ s, testId, note }: { s: SlitSignatoryView; 
     <p className="text-xs text-foreground-500">Signed for and on behalf of</p>
     <p className="break-words font-semibold text-foreground-900" data-testid={`${testId}-organisation`}>{s.organisation}</p>
     <div className="mt-2 min-h-12" data-testid={`${testId}-signature`}>
-      {s.image ? <img src={s.image} alt={`SLIT signature: ${s.name}`} className="max-h-16 max-w-full rounded border border-background-300 bg-white p-1" />
+      {s.image ? <img src={s.image} alt={brandText(`SLIT signature: ${s.name}`)} className="max-h-16 max-w-full rounded border border-background-300 bg-white p-1" />
         : s.typed ? <p className={`text-2xl leading-tight text-[#0d1a4d] ${SCRIPT_FONT}`}>{s.typed}</p>
         : <p className="text-foreground-500">Signature not added yet</p>}
     </div>
@@ -269,7 +270,7 @@ export interface F04PrefillControls {
   /** Registered migration agents linked to the business, highest match first (2026-11-24): the MARN starts with the first; any can be picked. */
   linkedAgents?: { fullName: string; marn: string; confidence: number }[];
 }
-const PREFILL_WITNESS_HINT = "Optional. The SLIT witness's name and signature (drawn, or their typed name once you confirm they agreed) are printed on the agreement's SLIT witness line when you send. Leave it empty and the approver can add the SLIT witness when approving. The agency admin gives their own witness on the form.";
+const PREFILL_WITNESS_HINT = brandText("Optional. The SLIT witness's name and signature (drawn, or their typed name once you confirm they agreed) are printed on the agreement's SLIT witness line when you send. Leave it empty and the approver can add the SLIT witness when approving. The agency admin gives their own witness on the form.");
 
 export default function F04Wizard({ token, view, codeCheck, onSigned, mode: modeProp = "agent", review, prefill }: {
   token: string; view: SigningView;
@@ -482,7 +483,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
       </div>);
     if (on) return (
       <div className="rounded-md bg-amber-50 p-2 ring-2 ring-amber-300" key={`frame-${key}`} data-testid={`f04-flagged-${key}`}>
-        {flags[key] ? <p className="mb-1.5 flex items-start gap-1 text-xs font-medium text-amber-900"><i className="ri-flag-2-fill mt-px" aria-hidden="true" />SLIT: {flags[key]}</p>
+        {flags[key] ? <p className="mb-1.5 flex items-start gap-1 text-xs font-medium text-amber-900"><i className="ri-flag-2-fill mt-px" aria-hidden="true" />{brandText("SLIT:")} {flags[key]}</p>
           : <p className="mb-1.5 text-xs font-medium text-amber-900"><i className="ri-flag-2-fill mr-1" aria-hidden="true" />Please check and correct this answer.</p>}
         {node}
       </div>);
@@ -601,7 +602,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {signatureCell("Agency admin's signature", ag.agencySignature, "f04-review-agreement-signature")}
           {signatureCell("Agency's witness", ag.agencyWitness, "f04-review-agreement-agency-witness")}
-          {signatureCell("SLIT witness", ag.slitWitness, "f04-review-agreement-slit-witness")}
+          {signatureCell(brandText("SLIT witness"), ag.slitWitness, "f04-review-agreement-slit-witness")}
         </div>
         {ag.slitSignatory ? <div className="mt-3"><SlitSignatoryBlock testId="f04-review-agreement-slit-signatory" s={ag.slitSignatory} /></div> : null}
       </section>) : null;
@@ -622,7 +623,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   /** The added questions of a step, after Skyline's own. */
   const addedInputs = () => {
     const mine = addedOn(step).filter((f) => conditionHolds(f.showIf, conditionValues(a)));
-    const note = (f: AddedField) => (prefilling ? (f.by === "staff" ? "SLIT answers this before sending." : f.type === "file" ? "The agency admin uploads the file when filling in the form." : "The agency can change this.") : undefined);
+    const note = (f: AddedField) => (prefilling ? (f.by === "staff" ? brandText("SLIT answers this before sending.") : f.type === "file" ? "The agency admin uploads the file when filling in the form." : "The agency can change this.") : undefined);
     return mine.length ? <div className="mt-5 space-y-5" data-testid="added-fields">{mine.map((f) => <div key={f.key}>{frame([f.key], <AddedFieldInput field={f} value={a[f.key] ?? ""} error={shown[f.key]} idPrefix="f04-" note={note(f)} disabled={staff && f.type === "file"}
       onUpload={staff ? undefined : async (file) => { const r = await signingAction<{ name: string }>({ action: "attachment_upload", token, kind: f.key }, file); return { id: f.key, filename: r.name }; }}
       onChange={(v, doc) => { if (doc === "") void signingAction({ action: "attachment_remove", token, kind: f.key }).catch(() => undefined); set(f.key, v); }} />, f.label.toLowerCase())}</div>)}</div> : null;
@@ -770,7 +771,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {has("popular_courses") ? frame(["popular_courses"], <TextArea id="popular_courses" label={L("popular_courses", "Popular courses among your students")} value={a.popular_courses ?? ""} error={shown.popular_courses} required={isRequired("popular_courses")} onChange={(v) => set("popular_courses", v)} />, "the popular courses") : null}
-          {has("slit_promotion_plan") ? frame(["slit_promotion_plan"], <TextArea id="slit_promotion_plan" label={L("slit_promotion_plan", "How you will promote SLIT")} value={a.slit_promotion_plan ?? ""} error={shown.slit_promotion_plan} required={isRequired("slit_promotion_plan")} onChange={(v) => set("slit_promotion_plan", v)} />, "the promotion plan") : null}
+          {has("slit_promotion_plan") ? frame(["slit_promotion_plan"], <TextArea id="slit_promotion_plan" label={L("slit_promotion_plan", brandText("How you will promote SLIT"))} value={a.slit_promotion_plan ?? ""} error={shown.slit_promotion_plan} required={isRequired("slit_promotion_plan")} onChange={(v) => set("slit_promotion_plan", v)} />, "the promotion plan") : null}
         </div>
         <details className="rounded-lg border border-background-200 px-3 py-2" data-testid="f04-more" open={Boolean((a.associations ?? "").trim() || (a.australian_institutions_represented ?? "").trim() || flagged(["associations", "australian_institutions_represented"])) || undefined}>
           <summary className="cursor-pointer text-sm font-semibold text-foreground-800">More about your agency (optional)</summary>
@@ -821,7 +822,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           {reviewSummary()}
           <section className="space-y-3 border-t border-background-200 pt-5" data-testid="f04-prefill-agreement">
             <h3 className="text-sm font-semibold text-foreground-900">Education Agent Agreement (P06): the terms</h3>
-            <p className="text-sm text-foreground-600">Printed on the agreement the agency admin signs together with this form (one signature on both). You sign it for SLIT below; your signature is printed when you send.</p>
+            <p className="text-sm text-foreground-600">{brandText("Printed on the agreement the agency admin signs together with this form (one signature on both). You sign it for SLIT below; your signature is printed when you send.")}</p>
             {/* AGREEMENT-PERIOD-RENEWAL (2026-12-11): the agreement period, printed on the P06 (Schedule 1, Item 1) with the version */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <WizardTextField id="f04-prefill-commencement" name="commencementDate" type="date" label="Agreement period: from (Item 1)" required value={t.commencementDate}
@@ -859,15 +860,15 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
             const set = (patch: Partial<F04PrefillControls["signatory"]>) => prefill.onSignatory({ ...s, ...patch });
             const image = s.method === "saved" ? s.savedSignature : s.method === "drawn" ? s.png : null;
             return <section className="space-y-3 border-t border-background-200 pt-5" data-testid="f04-prefill-signatory">
-              <h3 className="text-sm font-semibold text-foreground-900">SLIT signatory on the agreement</h3>
+              <h3 className="text-sm font-semibold text-foreground-900">{brandText("SLIT signatory on the agreement")}</h3>
               <p className="text-sm text-foreground-600">Signed for {s.organisation}. Printed on the agreement when you send, dated the day you send; the agency admin sees it and cannot change it.</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <WizardTextField id="f04-prefill-signatory-name" name="adminName" label="SLIT signatory name" required value={s.name} maxLength={150} onChange={(v) => set({ name: v })} testId="f04-prefill-signatory-name" />
+                <WizardTextField id="f04-prefill-signatory-name" name="adminName" label={brandText("SLIT signatory name")} required value={s.name} maxLength={150} onChange={(v) => set({ name: v })} testId="f04-prefill-signatory-name" />
                 {/* 2026-11-21: the same position chips as the agency contact (CEO / Director / Manager / Owner / Other + text); the value is the printed text. */}
-                <ChoiceChips id="prefill-signatory-position" label="SLIT signatory position" required value={s.position} error={choiceUnnamed(s.position) ? "Type the position." : undefined} onChange={(v) => set({ position: v })} />
+                <ChoiceChips id="prefill-signatory-position" label={brandText("SLIT signatory position")} required value={s.position} error={choiceUnnamed(s.position) ? "Type the position." : undefined} onChange={(v) => set({ position: v })} />
               </div>
               <div>
-                <p className="mb-2 text-label font-medium text-foreground-800">SLIT signature<span className="text-primary-600"> *</span></p>
+                <p className="mb-2 text-label font-medium text-foreground-800">{brandText("SLIT signature")}<span className="text-primary-600"> *</span></p>
                 <div role="tablist" className="mb-3 flex flex-wrap gap-2">{([["saved", "My saved signature"], ["drawn", "Draw"], ["typed", "Type my name"]] as const).filter(([id]) => id !== "saved" || s.savedSignature).map(([id, label]) =>
                   <button key={id} type="button" role="tab" aria-selected={s.method === id} onClick={() => set({ method: id, png: null })} data-testid={`f04-prefill-signature-${id}`}
                     className={`cursor-pointer rounded-full border px-4 py-1.5 text-sm font-medium ${s.method === id ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-white"}`}>{label}</button>)}</div>
@@ -875,33 +876,33 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.save} onChange={(e) => set({ save: e.target.checked })} className="h-4 w-4" />Save as my signature for next time</label></div> : null}
                 {s.method === "drawn" && s.png ? <button type="button" className="mb-2 cursor-pointer text-xs font-semibold text-primary-700 underline-offset-2 hover:underline" onClick={() => set({ png: null })} data-testid="f04-prefill-signature-redraw">Draw again</button> : null}
               </div>
-              <SlitSignatoryBlock testId="f04-prefill-signatory-preview" note="Preview: this is how SLIT's block prints on the agreement."
+              <SlitSignatoryBlock testId="f04-prefill-signatory-preview" note={brandText("Preview: this is how SLIT's block prints on the agreement.")}
                 s={{ organisation: s.organisation, name: s.name.trim(), position: choiceUnnamed(s.position) ? "" : s.position.trim(), image, typed: s.method === "typed" ? s.name.trim() || null : null, signedOn: s.signedOn }} />
             </section>;
           })()}
           <section className="space-y-3 border-t border-background-200 pt-5" data-testid="f04-prefill-witness">
-            <h3 className="text-sm font-semibold text-foreground-900">SLIT witness on the agreement (optional)</h3>
+            <h3 className="text-sm font-semibold text-foreground-900">{brandText("SLIT witness on the agreement (optional)")}</h3>
             <p className="text-sm text-foreground-600">{PREFILL_WITNESS_HINT}</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <WizardTextField id="f04-prefill-witness-name" name="witnessName" label="SLIT witness full name" required={false} value={prefill.witness.name} maxLength={150} onChange={(v) => prefill.onWitness({ ...prefill.witness, name: v })} testId="f04-prefill-witness-name" />
+              <WizardTextField id="f04-prefill-witness-name" name="witnessName" label={brandText("SLIT witness full name")} required={false} value={prefill.witness.name} maxLength={150} onChange={(v) => prefill.onWitness({ ...prefill.witness, name: v })} testId="f04-prefill-witness-name" />
             </div>
             <div>
-              <p className="mb-2 text-label font-medium text-foreground-800">SLIT witness signature</p>
+              <p className="mb-2 text-label font-medium text-foreground-800">{brandText("SLIT witness signature")}</p>
               {!prefill.witness.png && prefill.witness.name.trim().length >= 2 ? <div className="mb-3 rounded-md border border-background-200 bg-background-100 p-3" data-testid="f04-prefill-witness-typed">
                 <p className={`text-3xl text-[#0d1a4d] ${SCRIPT_FONT}`}>{prefill.witness.name.trim()}</p>
                 <label className="mt-2 flex items-start gap-2 text-xs text-foreground-700">
                   <input type="checkbox" className="mt-0.5" checked={witnessAgreed} onChange={(e) => setWitnessAgreed(e.target.checked)} data-testid="f04-prefill-witness-agreed" />
-                  <span>{prefill.witness.name.trim()} has agreed to be the SLIT witness on this agreement and to their typed name being used as their signature.</span>
+                  <span>{prefill.witness.name.trim()} {brandText("has agreed to be the SLIT witness on this agreement and to their typed name being used as their signature.")}</span>
                 </label>
                 <button type="button" disabled={!witnessAgreed} className="mt-2 cursor-pointer rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => void typedSignaturePng(prefill.witness.name.trim()).then((png) => prefill.onWitness({ ...prefill.witness, png }))} data-testid="f04-prefill-witness-use-typed">Use the typed name as the signature</button>
                 <p className="mt-2 text-2xs text-foreground-500">Or draw the signature below.</p>
               </div> : null}
               {prefill.witness.png ? <div className="flex flex-wrap items-center gap-3">
-                <img src={prefill.witness.png} alt="The SLIT witness's drawn signature" className="max-h-20 rounded border border-background-300 bg-white p-1" data-testid="f04-prefill-witness-image" />
+                <img src={prefill.witness.png} alt={brandText("The SLIT witness's drawn signature")} className="max-h-20 rounded border border-background-300 bg-white p-1" data-testid="f04-prefill-witness-image" />
                 <button type="button" className="cursor-pointer text-xs font-semibold text-primary-700 underline-offset-2 hover:underline" onClick={() => prefill.onWitness({ ...prefill.witness, png: null })} data-testid="f04-prefill-witness-redraw">Draw again</button>
               </div> : <SignaturePad onChange={(png) => prefill.onWitness({ ...prefill.witness, png })} />}
-              {(prefill.witness.name.trim() || prefill.witness.png) ? <button type="button" className="mt-2 cursor-pointer text-xs font-semibold text-foreground-600 underline-offset-2 hover:underline" onClick={() => prefill.onWitness({ name: "", png: null })} data-testid="f04-prefill-witness-clear">Clear the SLIT witness</button> : null}
+              {(prefill.witness.name.trim() || prefill.witness.png) ? <button type="button" className="mt-2 cursor-pointer text-xs font-semibold text-foreground-600 underline-offset-2 hover:underline" onClick={() => prefill.onWitness({ name: "", png: null })} data-testid="f04-prefill-witness-clear">{brandText("Clear the SLIT witness")}</button> : null}
             </div>
           </section>
           <section className="space-y-2 border-t border-background-200 pt-5">
@@ -916,15 +917,15 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
       <section className="space-y-4 border-t border-background-200 pt-5" data-testid="f04-agreement">
         <h3 className="text-sm font-semibold text-foreground-900">Education Agent Agreement (P06)</h3>
         <p className="text-sm text-foreground-800">Your application and the agent agreement are signed together: <strong>your one signature below signs both documents.</strong> {terms?.slitSignatory
-          ? "SLIT has already signed the agreement (below). When your application is approved you receive the completed copy."
-          : "SLIT countersigns the agreement when your application is approved and emails you the completed copy."}</p>
+          ? brandText("SLIT has already signed the agreement (below). When your application is approved you receive the completed copy.")
+          : brandText("SLIT countersigns the agreement when your application is approved and emails you the completed copy.")}</p>
         {terms ? <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-lg border border-background-200 p-4 text-sm sm:grid-cols-4" data-testid="f04-agreement-terms">
           <div><dt className="text-xs text-foreground-500">Commencement (Item 5)</dt><dd className="font-medium text-foreground-900">{auDate(terms.commencementDate)}</dd></div>
           <div><dt className="text-xs text-foreground-500">Ends</dt><dd className="font-medium text-foreground-900">{auDate(terms.expiryDate)}</dd></div>
           <div><dt className="text-xs text-foreground-500">Territory (Item 3)</dt><dd className="font-medium text-foreground-900">{terms.territory || "—"}</dd></div>
           <div><dt className="text-xs text-foreground-500">Commission (Item 4)</dt><dd className="font-medium text-foreground-900" data-testid="f04-agreement-commission">{commissionText(terms.commissionPercent, terms.commissionGst, terms.commissionOn) || "—"}</dd></div>
         </dl> : null}
-        {terms?.slitSignatory ? <SlitSignatoryBlock testId="f04-agreement-slit-signatory" s={terms.slitSignatory} note="Signed by SLIT before sending; it cannot be changed here." /> : null}
+        {terms?.slitSignatory ? <SlitSignatoryBlock testId="f04-agreement-slit-signatory" s={terms.slitSignatory} note={brandText("Signed by SLIT before sending; it cannot be changed here.")} /> : null}
         {view.url ? <a href={view.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-700 underline underline-offset-2" data-testid="f04-agreement-read">
           <i className="ri-file-text-line" aria-hidden="true" />Read the full agreement (PDF: the application form, then the agreement)</a> : null}
         <div className="space-y-3 rounded-lg border border-background-200 p-4" data-testid="f04-witness">
@@ -962,7 +963,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           </div>
           {review.warning ? <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="f04-review-referees-warning"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{review.warning}</p> : null}
           {review.blocked ? <p className="text-sm text-foreground-600" data-testid="f04-review-blocked"><i className="ri-time-line mr-1" aria-hidden="true" />{review.blocked}</p> : null}
-          {dirty ? <p className="text-sm text-amber-800">You have unsaved changes: save them first (they are kept as a new PDF revision, edited by SLIT staff).</p> : null}
+          {dirty ? <p className="text-sm text-amber-800">{brandText("You have unsaved changes: save them first (they are kept as a new PDF revision, edited by SLIT staff).")}</p> : null}
         </section>
       </div>);
     return (
@@ -1001,7 +1002,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           </div>
           {needPassword ? <div className="rounded-lg border border-primary-200 bg-primary-50/40 p-4" data-testid="f04-portal-password">
             <p className="text-label font-medium text-foreground-900">Create your consultant portal password <span className="text-primary-600">*</span></p>
-            <p className="mt-0.5 text-xs text-foreground-600">Once SLIT approves your agency, sign in to the consultant portal with your email{view.recipient?.email ? ` (${view.recipient.email})` : ""} and this password. If you already have a Skyline portal account, your current password stays.</p>
+            <p className="mt-0.5 text-xs text-foreground-600">{brandText("Once SLIT approves your agency, sign in to the consultant portal with your email")}{view.recipient?.email ? ` (${view.recipient.email})` : ""} {brandText("and this password. If you already have a Skyline portal account, your current password stays.")}</p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm"><span className="mb-1 block text-xs font-semibold text-foreground-700">Password</span>
                 <input type={showPw ? "text" : "password"} autoComplete="new-password" value={portalPw} maxLength={72} onChange={(e) => setPortalPw(e.target.value)}
@@ -1080,7 +1081,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           {notice ? <WizardNotice tone={notice.tone}>{notice.text}</WizardNotice> : null}
         </>}>
         {correcting && correction ? <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="f04-correction-banner">
-          <p className="font-semibold"><i className="ri-flag-2-fill mr-1" aria-hidden="true" />SLIT has asked you to correct {Object.keys(flags).length} answer{Object.keys(flags).length === 1 ? "" : "s"} (highlighted). Everything else stays as you signed it.</p>
+          <p className="font-semibold"><i className="ri-flag-2-fill mr-1" aria-hidden="true" />{brandText("SLIT has asked you to correct")} {Object.keys(flags).length} answer{Object.keys(flags).length === 1 ? "" : "s"} (highlighted). Everything else stays as you signed it.</p>
           {correction.message ? <p className="mt-1 whitespace-pre-line" data-testid="f04-correction-message">{correction.message}</p> : null}
         </div> : null}
         {admin && step !== REVIEW_STEP ? <button type="button" onClick={() => { setReturnTo(null); show(REVIEW_STEP); }} className="mb-3 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-primary-700 underline-offset-2 hover:underline" data-testid="f04-review-back-summary">
@@ -1100,7 +1101,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
 /** After submit: a tick, what happens next, and the signed application to download (SigningDone, shared by every signing link). */
 export function F04Done({ view, justSigned, fetchUrl }: { view: SigningView; justSigned: boolean; fetchUrl: () => Promise<string> }) {
   // 2026-11-20: the agreement was signed with the form; SLIT countersigns it on approval (no second signature).
-  const steps: NextStep[] = [["ri-mail-send-line", "We've emailed your 2 referees"], ["ri-search-eye-line", "SLIT reviews"],
+  const steps: NextStep[] = [["ri-mail-send-line", "We've emailed your 2 referees"], ["ri-search-eye-line", brandText("SLIT reviews")],
     ["ri-file-text-line", view.onboarding?.combined ? "You'll receive the countersigned agreement" : "You'll receive the agent agreement"]];
   return (
     <WizardShell variant="page" icon="ri-checkbox-circle-line" title="Application submitted" subtitle={view.onboarding?.agencyName ? `Agency application for ${view.onboarding.agencyName}` : "Agency application"}

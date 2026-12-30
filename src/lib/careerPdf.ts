@@ -1,6 +1,7 @@
 // CAREER-GUIDED step 3 (owner 2026-12-23): draws a resume or a matching cover letter from a design description (careerDesigns.ts). Everything
 // is cut into rows first; rows are then spread over one page (a short resume fills the page, a slightly long one is set a little smaller, never
 // under 10 pt) or run on to further pages. Built in the browser; nothing is sent anywhere.
+import { brandText } from "./brandText";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, StandardFonts, clip, closePath, endPath, moveTo, popGraphicsState, pushGraphicsState, rgb, setCharacterSpacing, appendBezierCurve, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import type { CareerContent, ContactItem, Entry, LetterContent } from "./careerContent";
@@ -73,7 +74,7 @@ async function faces(doc: PDFDocument, d: Design, load: FontLoader): Promise<Fac
 
 export async function buildCareerPdf(d: Design, colour: string | undefined, c: CareerContent, opts: { letter?: LetterContent; photo?: Uint8Array; fonts?: FontLoader } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create(), sp = d.spec, side = sp.side, pal = palette(d, accentOf(d, colour));
-  doc.setTitle(opts.letter ? "Cover letter" : "Resume"); doc.setCreator("Skyline Institute of Technology career builder");
+  doc.setTitle(opts.letter ? "Cover letter" : "Resume"); doc.setCreator(brandText("Skyline Institute of Technology career builder"));
   const f = await faces(doc, d, opts.fonts ?? siteFonts);
   // a name with a letter the heading font does not have is set in the text font instead, so it stays spelled right
   const misses = (x: Face) => !!x.has && [...c.name.normalize("NFC")].some((k) => !x.has!.has(k.codePointAt(0)!));

@@ -1,5 +1,6 @@
 // BRING-A-FRIEND (owner 2026-12-24): calls, words and the remembered invite. The database checks the switch, the person and every rule in
 // each call; the screens only show what the answers allow.
+import { brandText } from "./brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { announceDataChanged, useDataVersion } from "@/lib/liveData";
@@ -65,7 +66,7 @@ export function useFriendState(ready = true): FriendState | null {
 
 export const dollars = (cents: number) => centsToDollars(cents).replace(/\.00$/, "");
 export const friendLink = (code: string, origin = window.location.origin) => `${origin}/friend/${code}`;
-export const inviteWords = (code: string, origin?: string) => `Hi! I study at SLIT in Melbourne. Have a look and leave your number if you want to study here too: ${friendLink(code, origin)} (I may get money off my fees if you join.)`;
+export const inviteWords = (code: string, origin?: string) => brandText(`Hi! I study at SLIT in Melbourne. Have a look and leave your number if you want to study here too: ${friendLink(code, origin)} (I may get money off my fees if you join.)`);
 /** Opens WhatsApp on the student's own phone with the message ready; nothing is sent by SLIT. */
 export const whatsAppLink = (words: string) => `https://wa.me/?text=${encodeURIComponent(words)}`;
 
@@ -86,10 +87,10 @@ export const STATE_WORDS: Record<CreditState, { label: string; tone: "muted" | "
   used: { label: "Used", tone: "success" }, no_credit: { label: "No credit", tone: "secondary" }, cancelled: { label: "Cancelled", tone: "secondary" }, ended: { label: "Ended", tone: "secondary" },
 };
 const REASONS: Record<string, string> = {
-  self: "It is the student's own details", known: "SLIT already knew this friend", other_first: "Another student invited this friend first", agent: "The friend has an agent", overseas: "The friend is not a citizen or permanent resident",
+  self: "It is the student's own details", known: brandText("SLIT already knew this friend"), other_first: "Another student invited this friend first", agent: "The friend has an agent", overseas: "The friend is not a citizen or permanent resident",
   // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
   limit: "The student reached the most friends for this year", insider: "The student is also staff or an agent", left: "The friend left", refunded: "The friend's fee was refunded", unpaid: "The friend's first fee is not paid any more",
-  student_left: "The student left SLIT with unused credit", admin: "An Admin said no", finance: "The CEO said no",
+  student_left: brandText("The student left SLIT with unused credit"), admin: "An Admin said no", finance: "The CEO said no",
 };
 export const reasonWords = (r: string | null | undefined, extra?: string | null) => (r ? `${REASONS[r] ?? r}${extra ? `: ${extra}` : ""}` : "");
 

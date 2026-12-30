@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { versionLabel } from "./documentFlows";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
@@ -139,12 +140,12 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
           <dt className="text-foreground-600">Version</dt><dd>{versionLabel(template)} · saved {when(template.updated_at ?? template.created_at ?? new Date().toISOString())}</dd>
           {/* // rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value. */}
           <dt className="text-foreground-600">Signed by</dt><dd>{roles.length ? roles.map((r) => `${r.label || r.key}${r.required ? "" : " (optional)"}`).join(", ") : "Nobody signs it"}</dd>
-          {template.kind === "pdf" ? <><dt className="text-foreground-600">Boxes on the PDF</dt><dd>{(template.fields ?? []).length} ({fieldsOf("sender")} filled by SLIT{roles.map((r) => `, ${fieldsOf(r.key)} for ${r.label || r.key}`).join("")})</dd></> : null}
+          {template.kind === "pdf" ? <><dt className="text-foreground-600">Boxes on the PDF</dt><dd>{(template.fields ?? []).length} ({fieldsOf("sender")} {brandText("filled by SLIT")}{roles.map((r) => `, ${fieldsOf(r.key)} for ${r.label || r.key}`).join("")})</dd></> : null}
           <dt className="text-foreground-600">Payment</dt><dd>{template.payment_enabled ? "Takes a payment when signed" : "No payment"}</dd>
         </dl> : null}
         {tab === "variables" ? <div className="space-y-2 text-sm" data-testid="document-variables">
           <p className="text-foreground-600">The details this document fills in. A new version of a document in use keeps the ones something needs (names, course, fees, signatures); others may be left out.</p>
-          {template.kind === "pdf" ? <p className="text-foreground-700">A PDF fills its boxes: {(template.fields ?? []).filter((f) => f.role === "sender").map((f) => f.label || f.value || f.type).join(", ") || "none filled by SLIT"}.</p>
+          {template.kind === "pdf" ? <p className="text-foreground-700">A PDF fills its boxes: {(template.fields ?? []).filter((f) => f.role === "sender").map((f) => f.label || f.value || f.type).join(", ") || brandText("none filled by SLIT")}.</p>
             : current.length ? <ul className="flex flex-wrap gap-1.5">{current.map((v) => <li key={v}><code className="rounded bg-background-100 px-1.5 py-0.5 text-xs">{v}</code></li>)}</ul>
             : <p className="text-foreground-600">It fills no details.</p>}
         </div> : null}

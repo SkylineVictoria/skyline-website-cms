@@ -12,7 +12,6 @@ import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import { passwordRecoveryUrl } from "@/lib/siteUrl";
-import type { PortalScope } from "@/lib/portalScope";
 
 // ACM-004 (client 2026-12-10): agency_accountant is the financial-only agency user (Commissions, tickets, profile).
 export type PortalRole = "slit_admin" | "agency_admin" | "agent" | "agency_accountant" | "student";
@@ -53,10 +52,6 @@ export interface ActionResult {
 export interface PortalAdminBranch { id: string; name: string; isHeadOffice: boolean }
 
 export interface PortalAuthValue {
-  scopes: PortalScope[];
-  selectedScope: PortalScope | null;
-  scopeEpoch: number;
-  selectScope: (key: string) => Promise<void>;
   authUser: { id: string; email: string; name: string } | null;
   role: PortalRole | null;
   /** Role student: the student record this sign-in belongs to. */

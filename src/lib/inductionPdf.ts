@@ -1,5 +1,6 @@
 // INDUCTION-ONLINE (owner 2026-12-08): the induction form's types and its signed PDF (4 pages: instruction, checklist, enrolment form,
 // CCTV acknowledgement and media consent), built from the values public.induction_form returns. No Supabase client here (tests load it).
+import { brandText } from "./brandText";
 import type { LetterValue, LetterVariable } from "../../supabase/functions/_shared/letter-variables";
 
 export interface InductionTopic { key: string; label: string; details?: string[]; link?: string | null;
@@ -185,7 +186,7 @@ export async function buildInductionPdf(input: InductionPdfInput): Promise<Uint8
   }
   const out = await PDFDocument.create();
   out.setTitle(`Student induction ${input.form.details.fullName}`.slice(0, 200));
-  out.setProducer("Skyline ERP");
+  out.setProducer(brandText("Skyline ERP"));
   for (const bytes of parts) {
     const src = await PDFDocument.load(bytes);
     for (const page of await out.copyPages(src, src.getPageIndices())) out.addPage(page);

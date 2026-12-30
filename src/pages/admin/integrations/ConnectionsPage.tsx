@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState } from 'react';
 import LoadingState from '@/components/ui/LoadingState';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -6,7 +7,7 @@ import { Button, ConfirmDialog } from '@/pages/admin/components/ui';
 import { useToast } from '@/pages/admin/components/toastContext';
 import { STAFF_XERO_PATH } from '@/pages/admin/lib/staffRoutes';
 import { paymentsAction } from '@/lib/signingApi';
-import { currentTenantSite } from '@/lib/tenantSite';
+import { rto } from '@/lib/rto';
 import { Empty, Frame } from './shared';
 import { ApplicationHeader, Applications, type Application } from './Applications';
 import ServerManagedPanel from './ServerManagedPanel';
@@ -29,7 +30,7 @@ const M365 = 'microsoft365';
 const isVaultFormConnector = (id: string | null | undefined) => !!id && (VAULT_FORM_CONNECTORS as readonly string[]).includes(id);
 /** What each entry is for, where the name alone is not enough. */
 const PURPOSE: Record<string, string> = {
-  microsoft365: 'Email Management and student emails (Skyline\u2019s Entra app).',
+  microsoft365: brandText('Email Management and student emails (Skyline\u2019s Entra app).'),
   microsoft_teams: 'Posts Communication Hub messages to Teams channels (channel links). Separate from Microsoft 365 email.',
   google_maps: 'Fills an agency\u2019s office address, website and phone on Add agency (Places API (New)).',
   brave_search: 'Finds an agency\u2019s registered migration agents on the public OMARA register (Add agency).',
@@ -74,22 +75,22 @@ const australianEducationApps: Record<string, { name: string; purpose: string; n
   usi: {
     name: 'USI',
     purpose: 'Verify a student’s Unique Student Identifier.',
-    nextStep: 'Confirm SLIT’s access to the USI web services.',
+    nextStep: brandText('Confirm SLIT’s access to the USI web services.'),
   },
   vevo: {
     name: 'VEVO',
     purpose: 'Check a student’s visa details and conditions.',
-    nextStep: 'Confirm what automated access Home Affairs can provide to SLIT.',
+    nextStep: brandText('Confirm what automated access Home Affairs can provide to SLIT.'),
   },
   prisms: {
     name: 'PRISMS',
     purpose: 'Manage Confirmations of Enrolment (CoEs).',
-    nextStep: 'Confirm whether SLIT can use an approved API for its CoE workflows.',
+    nextStep: brandText('Confirm whether SLIT can use an approved API for its CoE workflows.'),
   },
   datazoo: {
     name: 'DataZoo',
     purpose: 'Verify student identity through a commercial provider.',
-    nextStep: 'Confirm the DataZoo products and API environment covered by SLIT’s account.',
+    nextStep: brandText('Confirm the DataZoo products and API environment covered by SLIT’s account.'),
   },
 };
 
@@ -451,7 +452,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     ) : (
       <div className="space-y-3" data-testid="integration-app-keys">
         <div className="rounded-md border border-background-200 bg-background-100 p-3 text-sm">
-          <p className="font-semibold">{setup.keySource === 'own' ? 'Using your organisation\u2019s keys' : 'Using Skyline\u2019s keys'}</p>
+          <p className="font-semibold">{setup.keySource === 'own' ? 'Using your organisation\u2019s keys' : brandText('Using Skyline\u2019s keys')}</p>
           {setup.clientIdHint && <p className="text-foreground-600">{app.label}: {setup.clientIdHint}{definition.id === 'docusign' ? ` (${setup.environment === 'production' ? 'Live' : 'Demo'})` : ''}</p>}
           {/* // rule-policy: technical integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): says what is left to do; no configurable value. */}
           {!setup.authorized && <p className="mt-1" role="status">{setup.keySource === 'own' ? 'Keys saved. Sign in to finish.' : 'Sign in to finish.'}</p>}
@@ -525,9 +526,9 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     <section className="space-y-2 rounded border border-background-300 p-3 text-sm" data-testid="stripe-payment-webhook">
       <p className="font-semibold">Payments on document signing</p>
       {/* // rule-policy: technical integration-payment-webhook-status Formats the current webhook state. */}
-      <p>Payment webhook: {connection.webhook_configured ? 'ready (Stripe tells Skyline when a payment is received, fails or is refunded).' : 'not set up. Stripe payments are only confirmed when a signer returns to the signing page or an administrator refreshes the request.'}</p>
+      <p>Payment webhook: {connection.webhook_configured ? brandText('ready (Stripe tells Skyline when a payment is received, fails or is refunded).') : 'not set up. Stripe payments are only confirmed when a signer returns to the signing page or an administrator refreshes the request.'}</p>
       <Button variant="outline" disabled={busy} data-testid="stripe-webhook-sync" onClick={() => void perform(async () => {
-        await paymentsAction<{ ok: boolean; created?: boolean; updated?: boolean }>({ action: 'webhook_sync', tenantId: currentTenantSite()?.tenantId ?? null });
+        await paymentsAction<{ ok: boolean; created?: boolean; updated?: boolean }>({ action: 'webhook_sync', tenantId: rto().id });
         announce('Payment webhook ready.');
       })}>{connection.webhook_configured ? 'Update payment webhook' : 'Set up payment webhook'}</Button>
     </section>

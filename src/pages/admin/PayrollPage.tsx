@@ -1,5 +1,6 @@
 // PAYROLL-ONE-PLACE (owner 2026-12-29): HR › Payroll. Pick a pay period, then four steps on one page: check the hours, approve and send them, check the pay, finish in Xero.
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screen only; what is ready, what waits and what is sent is decided on the server (fixedRules.ts); no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import HrTable from "@/components/hr/HrTable";
@@ -135,8 +136,8 @@ export default function PayrollPage() {
       {h && !finished && h.block.length && connected ? <Message strong title={h.block[0]} testId="payroll-blocked" action={<Button size="sm" onClick={() => setSetup(true)} data-testid="step-setup">Open Payroll setup</Button>}>{h.block.slice(1).join(" ")}</Message> : null}
       {h?.period.status === "open" ? <JobTypesNeeded onDone={setNotice} /> : null}
       {know ? <Fold label={`${know} ${know === 1 ? "thing" : "things"} to know`} testId="payroll-know"><div className="space-y-2">
-        {h!.remove.length ? <Message title="Delete this leave in Xero (Payroll › Leave)." testId="payroll-remove">It was cancelled in Skyline after it was sent.<ul className="mt-1 list-disc pl-5">{h!.remove.map((r) => <li key={r.requestId}>{showName(r.name)}: {r.type}, {fmtRange(r.from, r.to)}, {hoursLabel(r.hours)}</li>)}</ul></Message> : null}
-        {h!.leavers.length ? <Message title="Left Skyline, still active in Xero." testId="payroll-leavers">Payroll does the final pay and the leave payout in Xero, and ends the employment there.{who(h!.leavers)}</Message> : null}
+        {h!.remove.length ? <Message title="Delete this leave in Xero (Payroll › Leave)." testId="payroll-remove">{brandText("It was cancelled in Skyline after it was sent.")}<ul className="mt-1 list-disc pl-5">{h!.remove.map((r) => <li key={r.requestId}>{showName(r.name)}: {r.type}, {fmtRange(r.from, r.to)}, {hoursLabel(r.hours)}</li>)}</ul></Message> : null}
+        {h!.leavers.length ? <Message title={brandText("Left Skyline, still active in Xero.")} testId="payroll-leavers">Payroll does the final pay and the leave payout in Xero, and ends the employment there.{who(h!.leavers)}</Message> : null}
         {h!.noSchedule.length ? <Message title="In no pay period." testId="payroll-no-schedule">These people have no pay schedule yet. Choose it on their payroll form.{who(h!.noSchedule, true)}</Message> : null}</div></Fold> : null}
     </div>
 
@@ -160,7 +161,7 @@ export default function PayrollPage() {
       <Step title={STEP_NAMES[3]} testId="step-finish" mode={csv ? "next" : posted ? "now" : mode(3)} why={csv ? "This period was exported as a CSV." : made && pay === "reading" ? "Looking at the pay run in Xero." : pay === "empty" ? "Not ready to post: the pay run in Xero is empty." : made ? (pay === "ready" ? "Opens when the pay is checked." : "Look at what is listed in step 3 first.") : checking ? "Opens when the pay run is made." : "Opens when everybody is in Xero."} line={posted ? <Badge tone="success">Pay run posted</Badge> : at === 3 ? <Badge tone="success">Ready to post</Badge> : null}
         action={checking && !posted ? <a href="https://go.xero.com/" target="_blank" rel="noreferrer" className={at === 3 ? OPEN_XERO : `${LINK} text-sm`} data-testid="open-xero">Open Xero</a> : null}>
         {posted ? <p className="text-sm text-foreground-800" data-testid="payroll-posted"><b>Pay run posted</b>{postedOn ? ` on ${postedOn}` : ""}{posted.payDate ? `, pay date ${fmtDate(posted.payDate)}` : ""}. This period cannot be unlocked or sent again. If it is not done yet: report it to the ATO and pay everybody in Xero.</p>
-          : at === 3 && !csv ? <><ol className="list-decimal space-y-1 pl-5 text-sm text-foreground-800"><li>Check the pay run.</li><li>Post it.</li><li>Report it to the ATO (Single Touch Payroll).</li><li>Pay everybody.</li></ol><p className="text-sm text-foreground-600">Skyline never posts a pay run. When it is posted in Xero, it shows here.</p></> : null}
+          : at === 3 && !csv ? <><ol className="list-decimal space-y-1 pl-5 text-sm text-foreground-800"><li>Check the pay run.</li><li>Post it.</li><li>Report it to the ATO (Single Touch Payroll).</li><li>Pay everybody.</li></ol><p className="text-sm text-foreground-600">{brandText("Skyline never posts a pay run. When it is posted in Xero, it shows here.")}</p></> : null}
       </Step>
       {finished && !posted && h.block.length ? <p className="text-sm text-foreground-700" data-testid="payroll-finished">{h.block[0]}</p> : null}
     </>}

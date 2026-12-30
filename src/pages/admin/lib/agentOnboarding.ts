@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { documentError } from "@/lib/documentErrors";
 import { STAGE_LABEL, type OnboardingStage } from "../../../../supabase/functions/_shared/agent-onboarding";
@@ -99,14 +100,14 @@ export const EVENT_LABEL: Record<string, string> = {
   agent_notified_referees: "Consultant told their referees were contacted", staff_notified_references: "Staff emailed: references received", override: "Agreement sent before both references (override)",
   agreement_sent: "Agreement sent", agreement_signed: "Agreement signed", cancelled: "Cancelled", expired: "Expired",
   references_approved: "References approved", declined: "Declined", activated: "Agency activated, set-password email sent",
-  agent_added: "Consultant added", agent_activated: "Consultant activated", agreement_uploaded: "Signed agreement recorded (uploaded)", countersigner_changed: "SLIT signatory changed",
+  agent_added: "Consultant added", agent_activated: "Consultant activated", agreement_uploaded: "Signed agreement recorded (uploaded)", countersigner_changed: brandText("SLIT signatory changed"),
   application_prefilled: "Application form prefilled (ABN Lookup and Add agency)", prefill_reviewed: "Prefilled values checked against the signed form",
   application_declarations: "Declarations ticked, ACN / MARN recorded", application_prefilled_on_open: "Blank application fields filled when the form was opened (ABN Lookup and agency record)",
-  staff_edit: "Application edited by SLIT staff", revision_added: "New PDF revision", correction_requested: "Sent back for correction", correction_closed: "Correction request closed unsigned",
+  staff_edit: brandText("Application edited by SLIT staff"), revision_added: "New PDF revision", correction_requested: "Sent back for correction", correction_closed: "Correction request closed unsigned",
   resubmitted: "Corrected and signed again", referee_corrected: "Referee details corrected: new referee check", approved: "Approved: agency active",
-  draft_created: "Application prepared (draft, not sent)", draft_saved: "Draft saved by SLIT staff", signed_once: "Signed once: application form and agreement", witness_recorded: "Witness added by the agency admin",
+  draft_created: "Application prepared (draft, not sent)", draft_saved: brandText("Draft saved by SLIT staff"), signed_once: "Signed once: application form and agreement", witness_recorded: "Witness added by the agency admin",
   agreement_issued: "Agreement countersigned and issued",
-  document_uploaded: "Document uploaded by SLIT staff", application_resent: "Application form emailed again", signed_copy_sent: "Signed copies emailed to the agency admin",
+  document_uploaded: brandText("Document uploaded by SLIT staff"), application_resent: "Application form emailed again", signed_copy_sent: "Signed copies emailed to the agency admin",
   email_changed: "Agency admin's email changed",
 };
 /** Stages that are still in progress (one at a time per business). */
@@ -183,8 +184,8 @@ export const PROFILE_LABELS: Array<[string, string]> = [
   ["office_street_address", "Office street address"], ["office_suburb", "Suburb / city"], ["office_state", "State"], ["office_province", "Province / postcode"], ["office_country", "Country"],
   ["agent_year_founded", "Year founded"], ["agent_years_as_education_agent", "Years as an education agent"], ["org_chart_attached", "Organisation chart attached"],
   ["business_profile_attached", "Business profile attached"], ["litigation_involved", "Involved in litigation"], ["litigation_details", "Litigation details"],
-  ["students_recruited_per_year", "Students recruited per year"], ["popular_courses", "Most popular courses"], ["slit_promotion_plan", "How they will promote SLIT"],
-  ["slit_recruitment_target", "Recruitment target for SLIT"], ["staff_count", "Number of staff"], ["services_provided", "Services provided"], ["eatc_completed", "EATC completed"],
+  ["students_recruited_per_year", "Students recruited per year"], ["popular_courses", "Most popular courses"], ["slit_promotion_plan", brandText("How they will promote SLIT")],
+  ["slit_recruitment_target", brandText("Recruitment target for SLIT")], ["staff_count", "Number of staff"], ["services_provided", "Services provided"], ["eatc_completed", "EATC completed"],
   ["eatc_details", "EATC details"], ["associations", "Associations / memberships"], ["number_of_offices", "Number of offices"], ["other_countries_recruited", "Other countries recruited from"],
   ["australian_institutions_represented", "Australian institutions represented"], ["works_with_sub_agents", "Works with sub-agents"], ["sub_agent_names", "Sub-agent names"],
   ["ref1_contact_name", "Reference 1: contact"], ["ref1_organisation", "Reference 1: organisation"], ["ref1_position", "Reference 1: position"], ["ref1_email", "Reference 1: email"],

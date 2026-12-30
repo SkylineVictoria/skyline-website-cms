@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState, type FormEvent } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -70,7 +71,7 @@ export default function PortalProfilePage() {
       <PageHeading
         eyebrow="My Profile"
         title="My profile"
-        description={role === "student" ? "Your student record at SLIT and your portal account." : "Your portal account details. This is separate from any student application data you prepare on a student's behalf."}
+        description={role === "student" ? brandText("Your student record at SLIT and your portal account.") : "Your portal account details. This is separate from any student application data you prepare on a student's behalf."}
       />
 
       {/* STUDENT-PROFILE-PORTAL: a student sees their own record as staff see it (photo, section cards, AVETMISS warning), read-only. */}
@@ -156,7 +157,7 @@ export default function PortalProfilePage() {
                 className={`${fieldClass} cursor-not-allowed bg-background-100 text-foreground-500`}
               />
               <p className="mt-1.5 text-xs text-foreground-500">
-                Your agency and role are managed by SLIT Administration and can&rsquo;t be changed here.
+                {brandText("Your agency and role are managed by SLIT Administration and can’t be changed here.")}
               </p>
             </div>
           ) : null}

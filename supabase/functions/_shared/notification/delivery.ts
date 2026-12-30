@@ -368,7 +368,8 @@ The report is too large to attach: download it in Finance › Payments › Repor
     const documents: PdfDocumentLink[] = [];
     for (const d of info.documents ?? []) {
       let url: string | null = null;
-      try { url = port.signDocument && info.recipientKind !== "student" && d.bucket && d.path ? await port.signDocument(d.bucket, d.path, linkSecondsKept.value) : null; } catch { url = null; }
+      const linkSeconds = linkSecondsKept.value;
+      try { url = port.signDocument && info.recipientKind !== "student" && d.bucket && d.path ? await port.signDocument(d.bucket, d.path, linkSeconds) : null; } catch { url = null; }
       documents.push({ category: d.category, fileName: d.filename, url });
     }
     const pdf = await build(documents, info.link || undefined);

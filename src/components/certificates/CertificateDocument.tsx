@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -120,7 +121,7 @@ function LetterDrawer({ doc, onClose, onDone }: { doc: StaffDocument; onClose: (
       {previous ? <label className="block text-xs font-semibold text-foreground-600">Why another letter? ({previous} made before; they are kept)
         {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
         <input data-testid="letter-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm" /></label> : null}
-      <p className="text-xs text-foreground-500">{blocked || "This is how the letter will look. It is signed by Skyline when you press Create letter."}</p>
+      <p className="text-xs text-foreground-500">{blocked || brandText("This is how the letter will look. It is signed by Skyline when you press Create letter.")}</p>
       {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
       {url ? <div className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={url} maxWidth={820} /></div> : missing.length ? null : <LoadingState variant="panel" label="Making the preview" />}
     </div>

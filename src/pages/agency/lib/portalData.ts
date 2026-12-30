@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { normalizeAbn, validateAbn } from "../../../../supabase/functions/_shared/validation/abn";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { PortalAgency } from "@/pages/agency/lib/portalAuthContext";
@@ -13,7 +14,7 @@ export function memberRole(role: unknown): "agency_admin" | "agent" | "agency_ac
 }
 
 export const ROLE_LABELS: Record<string, string> = {
-  slit_admin: "SLIT Admin",
+  slit_admin: brandText("SLIT Admin"),
   agency_admin: "Global Admin",
   agency_accountant: "Agency accountant",
   agent: "Consultant",

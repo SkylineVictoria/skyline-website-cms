@@ -4,6 +4,7 @@
 // Saved designs (owner 2026-12-28: options are used or saved; saved ones are edited or deleted) that work without calling the AI.
 // "Use" only fills the working copy being edited (or makes new drafts); publishing still goes through check-in, review and approval.
 // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the AI Design Assistant (questions, options, library, use); display and steps the server enforces.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import HowTo from "@/components/ui/HowTo";
@@ -96,7 +97,7 @@ const BRIEF: Record<DesignKind, string> = {
   footer: "e.g. Legal name, ABN, RTO and CRICOS codes on the left, website and phone on the right, page numbers centred, small grey text.",
   letterhead: "e.g. Corporate letterhead for offers and contracts: logo left, codes right, coloured band at the foot; later pages a compact header.",
   // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value.
-  wording: "e.g. A detailed refund policy statement for international students: when refunds apply, how to apply, timeframes, what SLIT keeps, and the student's right to appeal.",
+  wording: brandText("e.g. A detailed refund policy statement for international students: when refunds apply, how to apply, timeframes, what SLIT keeps, and the student's right to appeal."),
   // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value.
   template: "e.g. A detailed letter of offer for international students with course details, fees, payment plan, conditions of offer, refund terms, acceptance and signatures.",
 };
@@ -379,7 +380,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
               <div className="space-y-2">
                 {["Line 1", "Line 2", "Line 3"].filter((l, i) => i === 0 || moreWords).map((l, i) => <label key={l} className="block text-xs text-foreground-700">{l}{i ? " (optional)" : ""}
                   {/* // rule-policy: technical save-designs 2026-12-28 owner (SAVE-DESIGNS / LOGO-WORDING): use or save options, edit or delete saved ones, the admin's logo wording; display only, no configurable value. */}
-                  <input className={FIELD} maxLength={60} value={answers[l] ?? ""} placeholder={i === 0 ? "e.g. Skyline" : i === 1 ? "e.g. Institute of Technology" : ""} onChange={(e) => setAnswers({ ...answers, [l]: e.target.value })} data-testid={`logo-line-${i + 1}`} /></label>)}
+                  <input className={FIELD} maxLength={60} value={answers[l] ?? ""} placeholder={i === 0 ? brandText("e.g. Skyline") : i === 1 ? "e.g. Institute of Technology" : ""} onChange={(e) => setAnswers({ ...answers, [l]: e.target.value })} data-testid={`logo-line-${i + 1}`} /></label>)}
               </div>
               {moreWords ? <><label className="block text-xs text-foreground-700">Tagline (optional)
                 {/* // rule-policy: technical save-designs 2026-12-28 owner (SAVE-DESIGNS / LOGO-WORDING): use or save options, edit or delete saved ones, the admin's logo wording; display only, no configurable value. */}
@@ -392,7 +393,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
             {answers.Colours === "Custom (describe below)" ? <input className={FIELD} maxLength={200} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="e.g. deep green and gold, no orange" /> : null}
             {dk === "template" ? <label className="block text-xs font-medium text-foreground-700">Letterhead (published)
               <select className={FIELD} value={letterhead} onChange={(e) => setLetterhead(e.target.value)} data-testid="design-letterhead"><option value="">None</option>{letterheads.map((l) => <option key={l.item.id} value={l.item.id}>{l.item.name}</option>)}</select></label> : null}
-            {POLICY_KINDS.includes(kind) ? <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">The AI never invents SLIT policy wording or legal obligations: anything SLIT must confirm is marked [to be confirmed by SLIT], and an approved policy is only changed through a new version and approval.</p> : null}
+            {POLICY_KINDS.includes(kind) ? <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">{brandText("The AI never invents SLIT policy wording or legal obligations: anything SLIT must confirm is marked [to be confirmed by SLIT], and an approved policy is only changed through a new version and approval.")}</p> : null}
           </div>
           <details className="rounded-md border border-background-200 bg-white p-2 text-xs text-foreground-700" data-testid="design-known">
             <summary className="cursor-pointer font-medium text-foreground-800">What the designer already knows</summary>

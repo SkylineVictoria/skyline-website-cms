@@ -5,6 +5,7 @@
  * over this one (?from=compliance). Tabs of later sections are greyed with the step that brings them. The check runs from Skyline's records
  * when the page opens and again after any change (useDataChanged); the day's score is saved once a day (compliance_score_save).
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -113,7 +114,7 @@ export default function CompliancePage() {
       <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div>
           <h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance</h1>
-          <p className="text-sm text-foreground-600">Everything ASQA and CRICOS can ask for, checked against Skyline's own records.</p>
+          <p className="text-sm text-foreground-600">{brandText("Everything ASQA and CRICOS can ask for, checked against Skyline's own records.")}</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
@@ -307,7 +308,7 @@ function CheckDrawer({ item, access, days, reviews, onClose, onSaved, onFix, onI
         </section>
         <section>
           <h3 className="font-semibold text-foreground-950">What to do</h3>
-          <p className="text-foreground-700">{item.state === "ok" ? "Nothing now. Skyline checks this again every time Compliance opens." : `${item.owner} fixes it on ${item.goLabel}; the check updates here as soon as it is saved.`}</p>
+          <p className="text-foreground-700">{item.state === "ok" ? brandText("Nothing now. Skyline checks this again every time Compliance opens.") : `${item.owner} fixes it on ${item.goLabel}; the check updates here as soon as it is saved.`}</p>
           <button type="button" onClick={() => onFix(item.go)} data-testid="check-fix" className="mt-2 min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white hover:bg-primary-700">Open {item.goLabel}</button>
           <p className="mt-1 text-xs text-foreground-500">Opens over this screen; close it to come back here.</p>
           {item.state === "fix" ? <>

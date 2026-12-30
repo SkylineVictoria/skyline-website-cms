@@ -1,6 +1,7 @@
 // SHARE-CARDS (owner 2026-12-23: "check whole app if links is shared anywhere change it"): one picture card for everything people send to
 // each other (certificate, booking page, pay page, class group): SLIT's logo, a heading, the words, and a QR code that opens the page. The
 // address is only inside the code, never in the words. Drawn in the browser on a canvas; a logo that cannot be drawn is left out.
+import { brandText } from "./brandText";
 import { cardLines } from "./certificateShareCore";
 import { qrSvg, type Institution } from "./digitalId";
 
@@ -46,5 +47,5 @@ export async function drawShareCard(c: ShareCard, inst: Institution): Promise<Fi
   }
   const blob = await new Promise<Blob | null>((resolve) => cv.toBlob(resolve, "image/png"));
   if (!blob) throw new Error(failed);
-  return new File([blob], `${c.fileName.replace(/[^A-Za-z0-9 -]/g, "").trim() || "Skyline"}-card.png`, { type: "image/png" });
+  return new File([blob], `${c.fileName.replace(/[^A-Za-z0-9 -]/g, "").trim() || brandText("Skyline")}-card.png`, { type: "image/png" });
 }

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { RecordDrawer } from "@/router/recordDrawer";
 import StaffMfaGate from "@/components/StaffMfaGate";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -121,7 +122,7 @@ function buildCrumbs(pathname: string): { label: string; to?: string }[] {
 const FOOTER_LINK = "flex items-center gap-2.5 rounded-md px-3 py-2 text-label font-medium text-foreground-700 transition-colors hover:bg-background-100";
 
 export default function PortalLayout() {
-  const { authUser, role, profile, agency, signOut, scopeEpoch, selectedScope, adminBranch } = usePortalAuth();
+  const { authUser, role, profile, agency, signOut, adminBranch } = usePortalAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -147,7 +148,7 @@ export default function PortalLayout() {
       if (live) setEnrolled(error ? true : Array.isArray(data) && data.length > 0);
     });
     return () => { live = false; };
-  }, [isStudent, scopeEpoch]);
+  }, [isStudent]);
   // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
   const applicantOnly = isStudent && enrolled !== true;
   const applicantPath = (path: string) => path.startsWith("/agency/applications") || path.startsWith("/agency/notifications")
@@ -173,13 +174,13 @@ export default function PortalLayout() {
   const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : studentNav)
     : isAccountant ? [commissions, { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" }]
     // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
-    : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution users" : "Users", icon: "ri-group-line" }]
+    : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: "Users", icon: "ri-group-line" }]
     // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin also manages their branch (its consultants and details)
     // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): the Branch Admin's page; no configurable value.
     : role === "agent" && adminBranch ? [...agencyNav, commissions, { to: "/agency/users", label: "My branch", icon: "ri-store-2-line" }] : [...agencyNav, commissions];
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
   // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
-  const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";
+  const workspaceName = isSlit ? brandText("SLIT Administration") : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";
 
   // assessment answers still waiting to be saved (kept in this browser): the student is asked before signing out (owner 2026-11-26)
   const [unsavedAsk, setUnsavedAsk] = useState(false);
@@ -225,7 +226,7 @@ export default function PortalLayout() {
       {isStudent ? <PrivacyNoticeGate /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): forms published from Document Studio to this workspace (fixed rules UNIVERSAL-FORMS); display only, the server decides who sees a form. */}
       {isSlit ? null : <MyFormsGate />}
-      <Outlet key={scopeEpoch} />
+      <Outlet />
       <RecordDrawer area="agency" />
       {/* AGENCY-ASSISTANT (owner 2026-12-11): the agents' chat assistant, a drawer over any agency screen. */}
       {role === "agency_admin" || role === "agent" ? <AgencyAssistant role={role} /> : null}

@@ -1,5 +1,6 @@
 // STUDENT-BOARD (owner 2026-12-23): shared pieces of the student screens: big buttons, the five screen states, photos, the report drawer.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { board, categoryOf, isOffline, messageOf, noAccess, photoUrl, REPORT_REASONS, SAFETY_NOTICE, ORANGE, useDraft } from "@/lib/board";
@@ -55,7 +56,7 @@ export function SafetyBox({ testId = "board-safety" }: { testId?: string }) {
       <a href="tel:000" className="flex min-h-[48px] items-center justify-center rounded-xl bg-red-700 font-semibold text-white">Call 000</a>
       <a href="tel:131114" className="flex min-h-[48px] items-center justify-center rounded-xl border border-red-300 bg-white font-semibold text-red-800">Lifeline 13 11 14</a>
     </div>
-    <p className="mt-2 text-xs">SLIT staff have been told. You can also talk to Student Support.</p>
+    <p className="mt-2 text-xs">{brandText("SLIT staff have been told. You can also talk to Student Support.")}</p>
   </div>;
 }
 
@@ -75,7 +76,7 @@ export function ReportDrawer({ kind, id, onClose, onDone }: { kind: "ad" | "chat
   };
   return <Drawer title="Report" width="narrow" testId="board-report" onClose={onClose}>
     {sent ? <div className="space-y-4 py-4">{unsafe ? <SafetyBox /> : null}
-      <p className="text-[15px]" data-testid="board-report-done">Thank you. A SLIT Admin will check it.</p><Big kind="line" onClick={onClose}>Close</Big></div>
+      <p className="text-[15px]" data-testid="board-report-done">{brandText("Thank you. A SLIT Admin will check it.")}</p><Big kind="line" onClick={onClose}>Close</Big></div>
       : <div className="space-y-3 py-4">
         <p className="text-[15px] font-semibold">Why are you reporting it?</p>
         {REPORT_REASONS.map((r) => <label key={r.id} className={`flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl border px-3 ${f.reason === r.id ? "border-[#F58220] bg-[#FDECDC]" : "border-background-200 bg-white"}`}>

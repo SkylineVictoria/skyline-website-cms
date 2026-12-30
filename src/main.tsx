@@ -1,41 +1,41 @@
-import { StrictMode } from 'react'
-import './i18n'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
-import { loadBusinessRules } from './lib/businessRules'
-import { expireDrafts } from './lib/assessment/autosave'
-import { signOutForLink } from './lib/linkSignOut'
-import { startAutoUpdate } from './lib/autoUpdate'
-import { appRouter } from './router'
-import { startPhoneApp } from './lib/phoneApp'
+import { openRto, type RtoState } from './lib/rto'
 
-void loadBusinessRules()
-// assessment answers left in this browser (sign-in expired, tab closed) are kept 7 days at most
-expireDrafts()
+/**
+ * MULTI-TENANT: which organisation this web address belongs to is settled before anything else of the app is loaded, so no screen, text or setting of
+ * another organisation is ever shown. An address the server does not know opens nothing.
+ */
+const SAY: Record<Exclude<RtoState, 'ready'>, [string, string]> = {
+  unknown: ['This web address is not set up', 'Check the address you typed. If it is right, ask your organisation for its web address.'],
+  inactive: ['This organisation is paused', 'Nobody can sign in at the moment. Nothing has been deleted. Please contact your organisation.'],
+  offline: ['We could not connect', 'Check your internet connection. We keep trying.'],
+}
+let stopped = false
+function stop(state: RtoState) {
+  if (state === 'ready') return
+  stopped = true
+  const root = document.getElementById('root')
+  if (root && state !== 'offline') root.remove()
+  let boot = document.getElementById('boot')
+  if (!boot) { boot = document.createElement('div'); boot.id = 'boot'; document.body.appendChild(boot) }
+  boot.classList.remove('boot-hide')
+  const [title, text] = SAY[state]
+  document.title = title
+  const h = document.createElement('p'), p = document.createElement('p')
+  h.className = 'boot-name'; h.textContent = title; h.setAttribute('role', 'alert')
+  p.style.cssText = 'margin:0;max-width:30rem;padding:0 1.5rem;text-align:center;font-size:14px;line-height:1.5'; p.textContent = text
+  boot.replaceChildren(h, p)
+}
 
-// After a release the old page files are gone: a tab opened before it cannot load the next page and stayed stuck on Loading.
-// Reload once to pick up the new release (guarded so a real failure does not loop).
-window.addEventListener('vite:preloadError', (event) => {
-  const key = 'skyline-reloaded-for-release'
-  if (sessionStorage.getItem(key)) return
-  sessionStorage.setItem(key, String(Date.now()))
-  event.preventDefault()
-  window.location.reload()
-})
-window.addEventListener('load', () => { window.setTimeout(() => sessionStorage.removeItem('skyline-reloaded-for-release'), 10000) })
-
-// AUTO-SWITCH (owner 2026-12-13): an open tab switches to a new release on the next move to another screen (src/lib/autoUpdate.ts).
-startAutoUpdate((fn) => { appRouter.subscribe((state) => fn(state.location.pathname)) })
-
-// PHONE-APP (owner 2026-12-19): installable on a phone's home screen (src/lib/phoneApp.ts, public/sw.js).
-startPhoneApp()
-
-// LINK-SIGNS-OUT (owner 2026-12-09): a page opened from an emailed link starts signed out (src/lib/linkSignOut.ts).
-void signOutForLink().catch(() => undefined).finally(() => {
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
-  )
-})
+async function begin() {
+  const boot = document.getElementById('boot')?.cloneNode(true)
+  for (;;) {
+    const state = await openRto(stop)
+    if (state === 'ready') break
+    stop(state)
+    if (state !== 'offline') return
+    await new Promise((resolve) => { window.setTimeout(resolve, 5000) })
+  }
+  if (stopped) { const shown = document.getElementById('boot'); if (shown && boot) shown.replaceWith(boot); stopped = false }
+  await import('./start')
+}
+void begin()

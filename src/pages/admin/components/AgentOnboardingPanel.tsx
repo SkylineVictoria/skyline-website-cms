@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -153,7 +154,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
       {rows === null ? !error && <LoadingState variant="list" rows={3} label="Loading onboarding" className="mt-3" /> : null}
       {draft ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="onboarding-draft">
         <p className="font-medium">Not sent yet: nothing has been emailed to {draft.agent.name} ({draft.agent.email}).</p>
-        <p className="mt-1">Prepare the application: check and fill in the agency details, set the agreement's terms and, if you like, add the SLIT witness (the agency admin adds their own witness when signing). Then send it to the point of contact to sign once (application form and agreement together).
+        <p className="mt-1">{brandText("Prepare the application: check and fill in the agency details, set the agreement's terms and, if you like, add the SLIT witness (the agency admin adds their own witness when signing). Then send it to the point of contact to sign once (application form and agreement together).")}
           {draft.presendSavedAt ? ` Draft saved ${new Date(draft.presendSavedAt).toLocaleString()}.` : ""}</p>
       </div> : null}
       {current?.stage === "application_sent" ? <OnboardingVersionMove key={current.id} onboardingId={current.id} onMoved={(m) => { push(m); void refresh(); }} /> : null}
@@ -327,9 +328,9 @@ function StagedOnboarding({ row, busy, compact = false, onOpen, onRemind, onDown
         <p>Commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}</p>
         {row.signatureEvent ? <p data-testid="signature-event">Signed once by {row.signatureEvent.signer ?? row.agent.name} on {new Date(row.signatureEvent.at).toLocaleString()} (application form and agreement).</p>
           : row.stage === "application_sent" ? <p>Waiting for {row.agent.name} to sign the application form and the agreement (one signature).</p> : null}
-        {row.slitWitness ? <p data-testid="slit-witness-note">SLIT witness: {row.slitWitness.name} (added before sending; drawn signature).</p> : null}
+        {row.slitWitness ? <p data-testid="slit-witness-note">{brandText("SLIT witness:")} {row.slitWitness.name} (added before sending; drawn signature).</p> : null}
         {row.witness ? <p data-testid="agent-witness-note">Agency's witness: {row.witness.name} (added by the agency admin when signing; drawn signature).</p> : null}
-        {row.agreementIssuedAt ? <p className="text-emerald-800">Countersigned by {row.adminName || "SLIT"} and issued on {new Date(row.agreementIssuedAt).toLocaleDateString()}; the completed copy was emailed to {row.agent.email}.</p> : null}
+        {row.agreementIssuedAt ? <p className="text-emerald-800">Countersigned by {row.adminName || brandText("SLIT")} and issued on {new Date(row.agreementIssuedAt).toLocaleDateString()}; the completed copy was emailed to {row.agent.email}.</p> : null}
       </div> : <RequestLine request={row.agreement} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} />}
       {!row.activation && row.stage === "agreement_signed" ? <p className="text-xs font-medium text-emerald-800" data-testid="ready-to-activate-note">Signed: the agency is ready to activate. Press Activate at the top of the page; the point of contact and every consultant added meanwhile then get their sign-in email.</p> : null}
       {row.activation ? <p className="text-xs text-emerald-800" data-testid="activation-note">Agency activated on {new Date(row.activation.at).toLocaleDateString()}{row.activation.invitationId ? `; set-password email sent (${row.activation.invitationStatus === "accepted" ? "password set, signed in" : row.activation.invitationStatus === "pending" ? "waiting for the password" : "invitation withdrawn"})` : "; the consultant already signs in"}.</p> : null}
@@ -352,7 +353,7 @@ function UploadButton({ disabled, onFile, position }: { disabled: boolean; onFil
 function LegacyRow({ row, busy, onOpen, onRemind, onDownload }: { row: OnboardingRow; busy: string; onOpen: (id: string) => void; onRemind: (r: RequestSummary, who: string) => void; onDownload: (row: OnboardingRow, kind: OnboardingFileKind, label: string) => void }) {
   return <div className="space-y-1.5" data-testid="onboarding-legacy">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-xs text-foreground-500">Sent as one document (application form + agreement) to {row.agent.name} ({row.agent.email}) · {new Date(row.createdAt).toLocaleDateString()} by {row.adminName || "SLIT"}</span>
+      <span className="text-xs text-foreground-500">Sent as one document (application form + agreement) to {row.agent.name} ({row.agent.email}) · {new Date(row.createdAt).toLocaleDateString()} by {row.adminName || brandText("SLIT")}</span>
       <RequestLine request={row.request} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} />
     </div>
     <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}
@@ -458,10 +459,10 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
       <Button disabled={!ready || !!busy} onClick={() => void send()} data-testid={approving ? "approve-agency-confirm" : "send-agreement-confirm"}>{busy || (approving ? (combined ? "Approve, countersign and issue" : "Approve and activate agency") : override ? "Send agreement anyway" : "Send agreement for signature")}</Button>
     </div>}>
     <div className="space-y-4" data-testid="send-agreement-dialog">
-      {combined ? <p className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950" data-testid="approve-note">The agency becomes <strong>active</strong> now (its consultants do not). {row.agent.name} ({row.agent.email}) already signed the Agent Agreement with the application, so nothing is sent for a second signature: {presigned ? "SLIT's signature is already on it (signed when the application was sent)" : "your signature below countersigns it"}, the completed agreement is emailed to them, and the agency admin and every consultant already added get their sign-in email.</p>
+      {combined ? <p className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950" data-testid="approve-note">The agency becomes <strong>active</strong> now (its consultants do not). {row.agent.name} ({row.agent.email}) already signed the Agent Agreement with the application, so nothing is sent for a second signature: {presigned ? brandText("SLIT's signature is already on it (signed when the application was sent)") : "your signature below countersigns it"}, the completed agreement is emailed to them, and the agency admin and every consultant already added get their sign-in email.</p>
         : approve ? <p className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950" data-testid="approve-note">The agency becomes <strong>active</strong> now (its consultants do not). The agency admin, {row.agent.name} ({row.agent.email}), receives the Agent Agreement (P06) to sign, with your signature filled in. When it is signed, the agency admin and every consultant already added get their sign-in email.</p> : null}
       {approving && received < total ? <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="approve-referees-warning">
-        <i className="ri-error-warning-line mr-1" aria-hidden="true" />Only {received} of {total} referees have replied. {waitReferees ? "SLIT's Business Rules say to wait for every referee: you can approve once all have replied." : "You can still approve; replies that arrive later are kept on the agency record."}</p> : null}
+        <i className="ri-error-warning-line mr-1" aria-hidden="true" />Only {received} of {total} referees have replied. {waitReferees ? brandText("SLIT's Business Rules say to wait for every referee: you can approve once all have replied.") : "You can still approve; replies that arrive later are kept on the agency record."}</p> : null}
       {combined ? null : <p className="text-sm text-foreground-600">The consultant receives the Agent Agreement (P06) with a personal signing link, prefilled with Items 1 to 4 and the signatory from the application form.</p>}
       {override ? <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
         <p className="font-medium">{row.stage === "references_received" ? "Both references are back but not approved yet." : `Only ${received} of ${total} references ${received === 1 ? "is" : "are"} back.`} Sending now is logged on the record with your reason.</p>
@@ -486,13 +487,13 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
           </fieldset>
           <p className="text-xs text-foreground-500" data-testid="onboarding-period-note">Default: {termYears === 1 ? "one year" : `${termYears} years`} from the start{renewal ? " (a renewal starts the day after the current agreement ends)" : ""}. The P06 prints “Term: {formatAuDate(commencement)} to {formatAuDate(end)}{version ? ` · Version ${version}` : ""}” on Schedule 1, Item 1, and Item 5 (Term of Agreement) states the same period; when it is signed{version ? ` agreement version ${version}` : " the agreement version"} starts and ends on these dates{renewal ? " and the current version is superseded on the start date" : ""}.</p>
         </>}
-        {presigned && row.slitSignatory ? <p className="rounded-md border border-background-200 p-3 text-sm text-foreground-700" data-testid="slit-signatory-presigned">SLIT signatory: <strong>{row.slitSignatory.name}</strong>, {row.slitSignatory.position}, signed {formatAuDate(row.slitSignatory.signedOn)} when the application was sent; already on the agreement.</p> : <>
+        {presigned && row.slitSignatory ? <p className="rounded-md border border-background-200 p-3 text-sm text-foreground-700" data-testid="slit-signatory-presigned">{brandText("SLIT signatory:")} <strong>{row.slitSignatory.name}</strong>, {row.slitSignatory.position}, signed {formatAuDate(row.slitSignatory.signedOn)} when the application was sent; already on the agreement.</p> : <>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="SLIT signatory name" required><TextInput value={adminName} onChange={(e) => setAdminName(e.target.value)} maxLength={150} /></Field>
-          <Field label="SLIT signatory position" required><TextInput value={adminPosition} onChange={(e) => setAdminPosition(e.target.value)} maxLength={150} placeholder="e.g. Chief Executive Officer" /></Field>
+          <Field label={brandText("SLIT signatory name")} required><TextInput value={adminName} onChange={(e) => setAdminName(e.target.value)} maxLength={150} /></Field>
+          <Field label={brandText("SLIT signatory position")} required><TextInput value={adminPosition} onChange={(e) => setAdminPosition(e.target.value)} maxLength={150} placeholder="e.g. Chief Executive Officer" /></Field>
         </div>
         <div>
-          <p className="mb-2 text-label font-medium text-foreground-800">SLIT signature on the agreement</p>
+          <p className="mb-2 text-label font-medium text-foreground-800">{brandText("SLIT signature on the agreement")}</p>
           <div role="tablist" className="mb-3 flex flex-wrap gap-2">{([["saved", "My saved signature"], ["drawn", "Draw"], ["typed", "Type my name"]] as const).filter(([id]) => id !== "saved" || prepared.admin.signaturePng).map(([id, label]) =>
             <button key={id} type="button" role="tab" aria-selected={method === id} onClick={() => { setMethod(id); setPng(null); }}
               className={`rounded-full border px-4 py-1.5 text-sm font-medium ${method === id ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-white"}`}>{label}</button>)}</div>
@@ -501,18 +502,18 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} className="h-4 w-4" />Save as my signature for next time</label></div> : null}
           {method === "typed" ? <p className={`min-h-14 rounded-md border border-background-300 bg-background-50 px-4 py-3 text-3xl ${SIGNATURE_FONT_CLASS} text-[#0d1a4d]`}>{adminName || "Your name appears here as the signature"}</p> : null}
         </div></>}
-        {combined && row.slitWitness ? <p className="rounded-md border border-background-200 p-3 text-sm text-foreground-700" data-testid="slit-witness-preset">SLIT witness: <strong>{row.slitWitness.name}</strong>, already on the agreement (added before sending).</p> : <div className="space-y-2 rounded-md border border-background-200 p-3" data-testid="slit-witness">
-          <Field label="SLIT witness name" required={slitWitnessRequired} hint={`${slitWitnessRequired ? "Required." : "Optional."} The witness types their name and draws their signature below (a typed signature is not accepted).`}>
+        {combined && row.slitWitness ? <p className="rounded-md border border-background-200 p-3 text-sm text-foreground-700" data-testid="slit-witness-preset">{brandText("SLIT witness:")} <strong>{row.slitWitness.name}</strong>, already on the agreement (added before sending).</p> : <div className="space-y-2 rounded-md border border-background-200 p-3" data-testid="slit-witness">
+          <Field label={brandText("SLIT witness name")} required={slitWitnessRequired} hint={`${slitWitnessRequired ? "Required." : "Optional."} The witness types their name and draws their signature below (a typed signature is not accepted).`}>
             <TextInput value={witness} onChange={(e) => setWitness(e.target.value)} maxLength={150} data-testid="slit-witness-name" /></Field>
-          {witness.trim() ? <div><p className="mb-1 text-label font-medium text-foreground-800">SLIT witness signature (drawn)</p><SignaturePad onChange={setWitnessPng} /></div> : null}
-          {!witnessReady ? <p className="text-xs text-amber-800">{slitWitnessRequired && !witness.trim() ? "A SLIT witness is required: the witness types their name and draws their signature." : "The witness must draw their signature, or clear the witness's name."}</p> : null}
+          {witness.trim() ? <div><p className="mb-1 text-label font-medium text-foreground-800">{brandText("SLIT witness signature (drawn)")}</p><SignaturePad onChange={setWitnessPng} /></div> : null}
+          {!witnessReady ? <p className="text-xs text-amber-800">{slitWitnessRequired && !witness.trim() ? brandText("A SLIT witness is required: the witness types their name and draws their signature.") : "The witness must draw their signature, or clear the witness's name."}</p> : null}
         </div>}
         {asked.length ? <AddedFields fields={asked} answers={added} errors={{}} idPrefix="agreement-" onChange={(k, v) => setAdded((x) => ({ ...x, [k]: v }))} /> : null}
         {combined ? null : <Field label="Message to the consultant" hint="Optional; goes in the email."><TextArea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} /></Field>}
       </>}
     </div>
     {preview ? <Drawer title="P06 preview (not sent)" onClose={() => setPreview(null)} testId="agreement-preview-drawer" layer="z-50">
-      <p className="mb-2 text-xs text-foreground-600">The agreement as the agency admin will receive it, without SLIT's signature. The period and version are on Schedule 1, Item 1 (page {preview.page}) and Item 5 (page {preview.page + 1}).</p>
+      <p className="mb-2 text-xs text-foreground-600">{brandText("The agreement as the agency admin will receive it, without SLIT's signature. The period and version are on Schedule 1, Item 1 (page")} {preview.page}) and Item 5 (page {preview.page + 1}).</p>
       <iframe title="P06 preview" src={`${preview.url}#page=${preview.page}`} className="h-[75vh] w-full rounded border border-background-200" data-testid="agreement-preview-frame" />
     </Drawer> : null}
   </Modal>;
@@ -554,7 +555,7 @@ function CorrectionHistory({ corrections, revisions, onOpen }: { corrections: On
     </li>)}</ol> : null}
     {revisions.length ? <ul className="mt-2 space-y-1">{revisions.map((v) => <li key={v.id} className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="ghost" icon="ri-file-pdf-2-line" disabled={opening === v.id} onClick={() => open(v.id)} data-testid={`revision-${v.revision}`}>Revision {v.revision}</Button>
-      <span className="text-foreground-600">{v.kind === "staff_edit" ? "edited by SLIT staff" : "re-signed after a correction"}{v.by ? ` · ${v.by}` : ""} · {new Date(v.at).toLocaleDateString()}{v.changes?.length ? ` · ${v.changes.length} change${v.changes.length === 1 ? "" : "s"}` : ""}</span>
+      <span className="text-foreground-600">{v.kind === "staff_edit" ? brandText("edited by SLIT staff") : "re-signed after a correction"}{v.by ? ` · ${v.by}` : ""} · {new Date(v.at).toLocaleDateString()}{v.changes?.length ? ` · ${v.changes.length} change${v.changes.length === 1 ? "" : "s"}` : ""}</span>
     </li>)}</ul> : null}
     {problem ? <p className="mt-1 text-red-700">{problem}</p> : null}
   </details>;

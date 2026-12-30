@@ -5,6 +5,7 @@
  * SLIT's document key and stores it under its SHA-256 name. A pack opens in its drawer (?open=pack:<id>): what it holds, its files,
  * its history, Try again when it failed and, for the CEO, Approve (their signature from Signing on the sign-off page).
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -168,7 +169,7 @@ function BuildDrawer({ access, building, onClose, onBuilt }: { access: Access; b
         </fieldset>
         <label className="block font-medium text-foreground-800">Notes for the cover (optional)
           <textarea className={`${input} mt-1 w-full py-2`} rows={3} maxLength={2000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} data-testid="pack-notes" /></label>
-        <p className="text-xs text-foreground-500">The pack uses the checks as Compliance › Overview shows them now, and Skyline's records. It never holds student names, dates of birth, passports, visas, USIs or bank details: anything about students is a count.</p>
+        <p className="text-xs text-foreground-500">{brandText("The pack uses the checks as Compliance › Overview shows them now, and Skyline's records. It never holds student names, dates of birth, passports, visas, USIs or bank details: anything about students is a count.")}</p>
       </fieldset>
     </div>
     <div className="sticky bottom-0 -mx-6 flex flex-wrap items-center gap-3 border-t border-background-200 bg-white px-6 py-3">
@@ -227,7 +228,7 @@ function PackDrawer({ pack: p, access, onClose, onChanged, onDownload }: { pack:
         <h3 className="mb-2 font-semibold text-foreground-950">Files</h3>
         <ul className="space-y-2">
           <li className="rounded-lg border border-background-200 p-3"><span className="font-semibold">Built copy</span>
-            {p.file_path ? <><span className="block break-all text-xs text-foreground-500">SHA-256 {p.sha256} · {Math.round((p.bytes ?? 0) / 1024)} KB · signed by Skyline</span>
+            {p.file_path ? <><span className="block break-all text-xs text-foreground-500">SHA-256 {p.sha256} · {Math.round((p.bytes ?? 0) / 1024)} {brandText("KB · signed by Skyline")}</span>
               <button type="button" className={`${secondary} mt-2`} onClick={() => void Promise.resolve(onDownload(p, false)).then(loadEvents)} data-testid="pack-download">Download</button></>
               : <span className="block text-xs text-foreground-500">Not stored yet.</span>}</li>
           <li className="rounded-lg border border-background-200 p-3"><span className="font-semibold">Approved copy (CEO signed)</span>
@@ -239,7 +240,7 @@ function PackDrawer({ pack: p, access, onClose, onChanged, onDownload }: { pack:
       <div>
         <h3 className="mb-2 font-semibold text-foreground-950">History</h3>
         {!events ? <LoadingState variant="inline" label="Loading the history" /> : <ol className="space-y-1" data-testid="pack-history">{events.map((e) => <li key={e.id} className="text-foreground-800">
-          <span className="font-medium">{PACK_ACTION[e.action] ?? e.action}</span> · {fmtTime(e.at)} · {e.by_name ?? "Skyline"}{e.note && e.action !== "built" && e.action !== "approved" ? <span className="block text-xs text-foreground-500">{e.note}</span> : null}</li>)}</ol>}
+          <span className="font-medium">{PACK_ACTION[e.action] ?? e.action}</span> · {fmtTime(e.at)} · {e.by_name ?? brandText("Skyline")}{e.note && e.action !== "built" && e.action !== "approved" ? <span className="block text-xs text-foreground-500">{e.note}</span> : null}</li>)}</ol>}
       </div>
     </div>
     <div className="sticky bottom-0 -mx-6 flex flex-wrap items-center gap-3 border-t border-background-200 bg-white px-6 py-3">

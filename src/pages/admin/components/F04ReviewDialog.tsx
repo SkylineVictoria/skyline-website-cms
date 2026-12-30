@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import F04Wizard, { type F04ReviewAgreement } from "@/components/signing/F04Wizard";
@@ -109,7 +110,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
     setBusy("save");
     try {
       const r = await saveApplicationReview(onboardingId, changes);
-      push(r.warning ?? `${r.changed} change${r.changed === 1 ? "" : "s"} saved${r.revision ? ` · PDF revision ${r.revision.revision} (edited by SLIT staff)` : ""}.`, r.warning ? "error" : undefined);
+      push(r.warning ?? `${r.changed} change${r.changed === 1 ? "" : "s"} saved${r.revision ? brandText(` · PDF revision ${r.revision.revision} (edited by SLIT staff)`) : ""}.`, r.warning ? "error" : undefined);
       await load(); setVersion((v) => v + 1);
       return true;
     } catch (e) { push(e instanceof Error ? e.message : "The changes could not be saved.", "error"); return false; }

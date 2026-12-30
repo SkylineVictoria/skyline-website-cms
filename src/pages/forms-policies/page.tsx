@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import DocumentLibrary from "@/components/feature/DocumentLibrary";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
@@ -7,8 +8,8 @@ export default function FormsPoliciesPage() {
   return (
     <>
       <Seo
-        title="Forms & Policies | Skyline Institute Of Technology"
-        description="Download Skyline Institute Of Technology student forms, policies and procedures — enrolment, credit transfer, refunds, complaints, deferment and more."
+        title={brandText("Forms & Policies | Skyline Institute Of Technology")}
+        description={brandText("Download Skyline Institute Of Technology student forms, policies and procedures — enrolment, credit transfer, refunds, complaints, deferment and more.")}
         path="/forms-policies"
         jsonLd={[
           breadcrumbSchema([

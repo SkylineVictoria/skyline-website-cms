@@ -6,8 +6,6 @@ import { passwordRecoveryUrl } from "@/lib/siteUrl";
 import { saveNewPassword } from "@/lib/accountPassword";
 import { markSessionSeen } from "@/lib/loginRouting";
 import { checkSession, retryUntil } from "@/lib/authSession";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
-import { resolveTenantSite } from "@/lib/tenantSite";
 
 function basePathPrefix(): string {
   const base = __BASE_PATH__.split("/").filter(Boolean).join("/");
@@ -15,7 +13,6 @@ function basePathPrefix(): string {
 }
 
 async function fetchProfiles(): Promise<AdminUser[]> {
-  if (requestWebsiteDomain()) return [];
   const { data, error } = await supabase.from("cms_users").select("*").order("email");
   if (error) return [];
   return (data ?? []).map((u) => ({
@@ -40,21 +37,9 @@ const SESSION_UNAVAILABLE = "We couldn't verify your admin session. Check your c
  * Throws ProfileUnavailable when that could not be determined. */
 async function resolveSessionUser(authUserId: string | undefined, email: string | undefined, signal?: AbortSignal): Promise<SessionUser | null> {
   if (!authUserId && !email) return null;
-  if (requestWebsiteDomain()) {
-    try {
-      await resolveTenantSite();
-      // Claim any pending invitation for this institution (needs a confirmed email); a failure must not block sign-in.
-      const accept = supabase.rpc("tenant_accept_pending_invites");
-      try { await (signal ? accept.abortSignal(signal) : accept); } catch { /* the invitation stays pending */ }
-      const identity = supabase.rpc("tenant_cms_identity");
-      const { data, error } = await (signal ? identity.abortSignal(signal) : identity);
-      if (error) throw new ProfileUnavailable(error.message);
-      return data ? data as SessionUser : null;
-    } catch (error) {
-      if (error instanceof ProfileUnavailable) throw error;
-      throw new ProfileUnavailable(error instanceof Error ? error.message : "unavailable");
-    }
-  }
+  // A pending invitation of this organisation is taken up first (needs a confirmed email); a failure must not block sign-in.
+  const accept = supabase.rpc("tenant_accept_pending_invites");
+  try { await (signal ? accept.abortSignal(signal) : accept); } catch { /* the invitation stays pending */ }
   const base = supabase
     .from("cms_users")
     .select("id, name, email, role, status, must_change_password");

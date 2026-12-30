@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Reveal from "@/components/base/Reveal";
@@ -16,17 +17,17 @@ onRules(() => applyCmsLimitRules(ruleNumber));
 const services = [
   {
     title: "Education Services",
-    text: "We at Skyline provide the best hands on learning as we believe in learning by doing.",
+    text: brandText("We at Skyline provide the best hands on learning as we believe in learning by doing."),
     icon: "ri-book-open-line",
   },
   {
     title: "International Hubs",
-    text: "At Skyline you can explore vibrant cultures, customs and traditions from different countries all around the world.",
+    text: brandText("At Skyline you can explore vibrant cultures, customs and traditions from different countries all around the world."),
     icon: "ri-global-line",
   },
   {
     title: "World Class Academics",
-    text: "Academics at Skyline equips the students with information and knowledge in various fields in general.",
+    text: brandText("Academics at Skyline equips the students with information and knowledge in various fields in general."),
     icon: "ri-award-line",
   },
 ];
@@ -37,7 +38,7 @@ const staticHeroImages = [
   "https://readdy.ai/api/search-image?query=Bright%20modern%20technical%20workshop%20classroom%20with%20students%20learning%20hands-on%20skills%20and%20an%20instructor%20guiding%20them%2C%20warm%20neutral%20tones%2C%20clean%20professional%20editorial%20photography&width=1920&height=1080&seq=skyline-hero-03&orientation=landscape",
 ];
 
-const staticAboutImage = "https://slit.edu.au/wp-content/uploads/2023/05/about_img_02.png";
+const staticAboutImage = brandText("https://slit.edu.au/wp-content/uploads/2023/05/about_img_02.png");
 
 export default function Home() {
   const [slide, setSlide] = useState(0);
@@ -65,7 +66,7 @@ export default function Home() {
   return (
     <>
       <Seo
-        title="Skyline Institute Of Technology | Melbourne RTO & CRICOS Courses"
+        title={brandText("Skyline Institute Of Technology | Melbourne RTO & CRICOS Courses")}
         description={siteDescription}
         path="/"
         image={defaultOgImage}
@@ -88,7 +89,7 @@ export default function Home() {
           <div key={slide} className="max-w-2xl">
             <span className="inline-flex animate-fade-up items-center gap-3 font-label text-xs font-semibold uppercase tracking-[0.28em] text-primary-300">
               <span className="inline-block h-px w-8 bg-primary-400" />
-              Welcome To Skyline
+              {brandText("Welcome To Skyline")}
             </span>
             <h1
               className="mt-5 animate-fade-up font-heading text-4xl font-extrabold leading-[1.08] text-background-50 md:text-6xl"
@@ -100,8 +101,7 @@ export default function Home() {
               className="mt-6 max-w-xl animate-fade-up text-base leading-relaxed text-background-200 md:text-lg"
               style={{ animationDelay: "0.2s" }}
             >
-              Skyline is at the forefront of delivering exceptional technical education and training in various
-              professions and industries.
+              {brandText("Skyline is at the forefront of delivering exceptional technical education and training in various professions and industries.")}
             </p>
             <div
               className="mt-8 flex animate-fade-up flex-col gap-3 sm:flex-row sm:items-center"
@@ -161,7 +161,7 @@ export default function Home() {
             <div className="relative overflow-hidden rounded-card border border-background-200 bg-background-100">
               <img
                 src={aboutImage}
-                alt="Skyline Institute of Technology campus and students"
+                alt={brandText("Skyline Institute of Technology campus and students")}
                 loading="lazy"
                 decoding="async"
                 className="h-[320px] w-full object-contain object-center md:h-[420px]"
@@ -174,13 +174,10 @@ export default function Home() {
               About Our Institute
             </span>
             <h2 className="mt-4 font-heading text-3xl font-bold leading-tight text-foreground-950 md:text-4xl">
-              A Few Words About the Skyline
+              {brandText("A Few Words About the Skyline")}
             </h2>
             <p className="mt-5 text-base leading-relaxed text-foreground-700">
-              Skyline Institute is at the forefront of delivering exceptional technical education and training in
-              various professions and industries. Our commitment lies in equipping businesses with the necessary skills
-              and talents to excel, while also assisting individuals in their career journeys, regardless of whether
-              they are embarking on a new path or advancing further.
+              {brandText("Skyline Institute is at the forefront of delivering exceptional technical education and training in various professions and industries. Our commitment lies in equipping businesses with the necessary skills and talents to excel, while also assisting individuals in their career journeys, regardless of whether they are embarking on a new path or advancing further.")}
             </p>
             <p className="mt-4 text-base leading-relaxed text-foreground-700">
               Our approach involves empowering students from diverse backgrounds, as they represent the future's

@@ -6,6 +6,7 @@
  * existing validation form in a drawer (?open=validate:<id>) and closes the plan item. Only an Admin or RTO Manager changes the plan,
  * the CEO reads, Switch view is read-only.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -62,7 +63,7 @@ export default function ValidationTab({ access, open, onOpen, onClose }: { acces
   return <div className="space-y-4" data-testid="validation-tab">
     <div>
       <h2 className="font-heading text-lg font-bold text-foreground-950">Validation plan</h2>
-      <p className="text-sm text-foreground-600">Each course on scope is validated on a cycle set by its risk: High every year, Medium every 3 years, Low every 5 years (Outcome Standards 2025, Standard 1.5). The cycle years are SLIT settings.</p>
+      <p className="text-sm text-foreground-600">{brandText("Each course on scope is validated on a cycle set by its risk: High every year, Medium every 3 years, Low every 5 years (Outcome Standards 2025, Standard 1.5). The cycle years are SLIT settings.")}</p>
     </div>
     {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="validation-error">{error}
       <button type="button" onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1 font-semibold">Try again</button></div> : null}
@@ -166,7 +167,7 @@ function CourseDrawer({ r, access, today, onOpen, onClose }: DrawerProps & { r: 
       {err ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700" data-testid="validation-form-error">{err}</p> : null}
       <Facts rows={[
         ["Risk", <span key="r"><Chip c={RISK[r.risk].chip} label={RISK[r.risk].label} testId="validation-risk" />{r.override ? ` set by staff (worked out: ${RISK[r.riskAuto].label}). ${r.overrideReason}` : ""}</span>],
-        ["Last validated", r.last ? fmt(r.last) : "Never in Skyline"],
+        ["Last validated", r.last ? fmt(r.last) : brandText("Never in Skyline")],
         ["Next due", `${fmt(r.due)} (${r.years === 1 ? "every year" : `every ${r.years} years`} for ${RISK[r.risk].label.toLowerCase()} risk)`],
         ["Planned", r.plannedOn ? fmt(r.plannedOn) : "Not planned"],
         ["Units and sample", r.unitsSample ?? "—"],
@@ -174,7 +175,7 @@ function CourseDrawer({ r, access, today, onOpen, onClose }: DrawerProps & { r: 
 
       <section className="space-y-2" data-testid="validation-reasons"><h3 className="font-semibold text-foreground-950">Why this risk</h3>
         {r.reasons.length ? <ul className="list-disc space-y-1 pl-5">{r.reasons.map((x) => <li key={x.kind}>{x.text}</li>)}</ul>
-          : <p className="text-foreground-600">Nothing in Skyline raises the risk: no complaints about the course, no high Not Yet Competent share, no new course or first cohort, no trainer change and no open audit finding.</p>}
+          : <p className="text-foreground-600">{brandText("Nothing in Skyline raises the risk: no complaints about the course, no high Not Yet Competent share, no new course or first cohort, no trainer change and no open audit finding.")}</p>}
         <p className="text-xs text-foreground-500">No reason = Low, one reason = Medium, two or more or an open audit finding = High.</p>
       </section>
 

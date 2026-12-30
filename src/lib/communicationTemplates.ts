@@ -1,5 +1,6 @@
 // One message template, three channels. A template has an email subject and one plain-text body with {{variables}}; the same body is
 // used for email, SMS and WhatsApp. Rendering is pure and runtime-neutral so it can be tested and reused by any sender.
+import { brandText } from "./brandText";
 
 export const CHANNELS = ["email", "sms", "whatsapp"] as const;
 export type Channel = (typeof CHANNELS)[number];
@@ -32,14 +33,14 @@ export const TEMPLATE_VARIABLES: { name: string; label: string; sample: string }
   { name: "student_name", label: "Student name", sample: "Priya Sharma" },
   { name: "agent_name", label: "Consultant name", sample: "Rahul Mehta" },
   { name: "agency_name", label: "Agency name", sample: "Global Study Partners" },
-  { name: "institution", label: "Institution", sample: "Skyline Institute of Technology" },
-  { name: "reference", label: "Application reference", sample: "SLIT-42000000" },
+  { name: "institution", label: "Institution", sample: brandText("Skyline Institute of Technology") },
+  { name: "reference", label: "Application reference", sample: brandText("SLIT-42000000") },
   { name: "status", label: "Status", sample: "Under review" },
   { name: "previous_status", label: "Previous status", sample: "Submitted" },
   { name: "course_name", label: "Course", sample: "Diploma of Information Technology" },
   { name: "intake_date", label: "Intake date", sample: "3 February 2027" },
   { name: "message", label: "Personal message", sample: "Please bring your passport on the first day." },
-  { name: "link", label: "Link", sample: "https://skyline-website-cms.vercel.app/x/AbC123" },
+  { name: "link", label: "Link", sample: brandText("https://skyline-website-cms.vercel.app/x/AbC123") },
   { name: "expiry_date", label: "Link expiry date", sample: "30 November 2026" },
   { name: "code", label: "Code", sample: "482913" },
   { name: "document_title", label: "Document title", sample: "Letter of offer" },

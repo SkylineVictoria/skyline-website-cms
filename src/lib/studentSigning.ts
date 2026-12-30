@@ -1,3 +1,4 @@
+import { brandText } from "./brandText";
 import { isUnsignedStatus } from "./applicationStatuses";
 
 /**
@@ -35,7 +36,7 @@ export function studentSigningView(input: {
   }
   // rule-policy: technical sign-button-awaiting 2026-12-22 owner (SIGN-BUTTON-AWAITING): Draft – Awaiting Student Signature is unsigned (rule AWAITING-STUDENT-SIGNATURE-STATUS); no configurable value.
   if (!isUnsignedStatus(input.status) || input.handoffState === "submitted") {
-    return { canSign: false, message: `You signed this application${day(input.signedAt)}. To correct anything now, contact SLIT Admissions.` };
+    return { canSign: false, message: brandText(`You signed this application${day(input.signedAt)}. To correct anything now, contact SLIT Admissions.`) };
   }
   if (input.handoffState === "with_agent") {
     return { canSign: false, message: "Your consultant is making changes. You will get an email when it is ready for you to sign." };

@@ -1,6 +1,7 @@
 // CAREER-GUIDED step 2 (owner 2026-12-23): the resume questions. Pure helpers (no database client), so the offline tests can import them.
 // The topics and their order are fixed here. The resume is put together by code from what the student tapped, typed or confirmed: nothing
 // is written that they did not give. Saved profiles stay as they are: only the parts whose answers the student changed are written.
+import { brandText } from "./brandText";
 import type { CareerProfile, CareerWork, SkylineFacts } from "./careerProfile";
 import { REMOVED, isForeign, isOrder, scrub } from "../../supabase/functions/_shared/career-truth";
 import { looksForeign } from "../../supabase/functions/_shared/career-improve";
@@ -109,7 +110,7 @@ export function composeAbout(a: GuideAnswers, profile: CareerProfile, sky: Skyli
   const titles = realJobs(a).map((j) => printable(j.title)).filter(Boolean).map(lowerFirst).filter((x, i, l) => l.indexOf(x) === i);
   const loose = want.some((w) => /^(?:any|a |an |full|part|casual|anything)/i.test(w));
   // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.
-  return [c ? (c.status === "completed" ? `Completed ${c.name} at SLIT.` : `Currently studying ${c.name} at SLIT.`) : "",
+  return [c ? (c.status === "completed" ? brandText(`Completed ${c.name} at SLIT.`) : brandText(`Currently studying ${c.name} at SLIT.`)) : "",
     titles.length ? `Work experience: ${either(titles, "and")}.` : "", want.length ? `Looking for ${loose ? "" : "work as "}${either(want, "or")}.` : "",
     when.length ? `Available: ${either(when, "and")}.` : ""].filter(Boolean).join(" ");
 }

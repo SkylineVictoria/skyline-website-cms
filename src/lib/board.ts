@@ -1,5 +1,6 @@
 // STUDENT-BOARD (owner 2026-12-23): calls, words and display of the Student board. The database checks the switch, the person and every
 // rule in each call; the screens only show what the answers allow.
+import { brandText } from "./brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { announceDataChanged, useDataVersion } from "@/lib/liveData";
@@ -158,12 +159,12 @@ export const newsKind = (id: string) => NEWS_KINDS.find((k) => k.id === id) ?? N
 
 /** An ad's status in plain words, for its writer. */
 export function adStatusWords(a: { status?: string; live?: boolean; ended?: boolean; hidden?: boolean }): { label: string; chip: string } {
-  if (a.status === "waiting") return { label: "Waiting for a SLIT Admin", chip: "bg-amber-100 text-amber-800" };
+  if (a.status === "waiting") return { label: brandText("Waiting for a SLIT Admin"), chip: "bg-amber-100 text-amber-800" };
   if (a.status === "sent_back") return { label: "Sent back: please fix it", chip: "bg-orange-100 text-orange-800" };
-  if (a.status === "removed") return { label: "Removed by SLIT", chip: "bg-red-100 text-red-800" };
+  if (a.status === "removed") return { label: brandText("Removed by SLIT"), chip: "bg-red-100 text-red-800" };
   if (a.status === "gone") return { label: "Gone", chip: "bg-background-200 text-foreground-700" };
   if (a.ended) return { label: "Ended", chip: "bg-background-200 text-foreground-700" };
-  if (a.hidden) return { label: "Hidden while SLIT checks it", chip: "bg-amber-100 text-amber-800" };
+  if (a.hidden) return { label: brandText("Hidden while SLIT checks it"), chip: "bg-amber-100 text-amber-800" };
   return { label: "On the board", chip: "bg-emerald-100 text-emerald-800" };
 }
 
@@ -209,7 +210,7 @@ export function dayTime(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: MEL }).format(d);
 }
 export function priceWords(a: Pick<Ad, "priceKind" | "price" | "kind">): string {
-  if (a.kind === "job") return "SLIT job";
+  if (a.kind === "job") return brandText("SLIT job");
   if (a.priceKind === "free") return "Free";
   if (a.priceKind === "ask") return "Ask";
   if (a.priceKind === "amount" && a.price != null) return `$${(a.price / 100).toLocaleString("en-AU", { minimumFractionDigits: a.price % 100 ? 2 : 0 })}`;

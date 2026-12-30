@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { messageOf, social, type Brand, type Look, type SocialRole, type TeamRow } from "./api";
@@ -31,7 +32,7 @@ function BrandKit({ canEdit }: { canEdit: boolean }) {
     <div className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl bg-[#ECEEF0] p-4">
       {brand.logo ? <img src={brand.logo} alt={brand.name} className="h-12 max-w-[200px] object-contain" /> : null}
       <p className="m-0 text-sm text-[#23282D]">{brand.name}<br />RTO {brand.rto || "missing"} · CRICOS {brand.cricos || "missing"}</p>
-      <p className="m-0 basis-full text-sm text-[#55595E]">{missing.length ? `Add the ${missing.join(", ")} in Website Settings first.` : "Always added by Skyline. Change them in Website Settings."}</p>
+      <p className="m-0 basis-full text-sm text-[#55595E]">{missing.length ? `Add the ${missing.join(", ")} in Website Settings first.` : brandText("Always added by Skyline. Change them in Website Settings.")}</p>
     </div>
     <fieldset disabled={!canEdit || busy} className="space-y-4">
       <div><p className="m-0 text-sm font-semibold">Usual look</p><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Usual look">
@@ -41,7 +42,7 @@ function BrandKit({ canEdit }: { canEdit: boolean }) {
       <label className="block text-sm font-semibold">Tagline<input className={input} maxLength={120} value={draft.tagline} onChange={(e) => set({ tagline: e.target.value })} placeholder="Real skills. Real workshops." /></label>
       {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): words, limits and display of the Social module, or a check the rules list names; no configurable value. */}
       <label className="block text-sm font-semibold">How we sound<textarea className={input} rows={3} maxLength={600} value={draft.voice} onChange={(e) => set({ voice: e.target.value })} placeholder="Friendly and clear. Short sentences." /></label>
-      <label className="block text-sm font-semibold">Usual hashtags<input className={input} value={draft.hashtags} onChange={(e) => set({ hashtags: e.target.value })} placeholder="#SLIT, #Melbourne" /></label>
+      <label className="block text-sm font-semibold">Usual hashtags<input className={input} value={draft.hashtags} onChange={(e) => set({ hashtags: e.target.value })} placeholder={brandText("#SLIT, #Melbourne")} /></label>
       <label className="block text-sm font-semibold">Words we never use<input className={input} value={draft.avoidWords} onChange={(e) => set({ avoidWords: e.target.value })} placeholder="cheap, easy" /></label>
       {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): words, limits and display of the Social module, or a check the rules list names; no configurable value. */}
       {canEdit ? <Btn data-testid="brand-save" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save brand kit"}</Btn> : <p className="m-0 text-sm text-[#55595E]">Only an Admin or an Approver can change this.</p>}

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Modal } from '@/pages/admin/components/ui';
@@ -22,14 +23,14 @@ const KINDS: Record<RecordKind, Kind> = {
     one: { label: 'Import one student', text: 'Search by name and bring in a single student.', search: 'Search aXcelerate by student name',
       hint: 'Type at least 3 letters. You can also use email or mobile.', min: 3, button: 'Import this student' },
     all: { label: 'Import all students', text: 'Bring in every student enrolled in aXcelerate.', button: 'Start importing all students',
-      explain: 'Skyline reads every student enrolled in aXcelerate and creates or updates them, with what each one needs first: their consultant and agency, and for each course their campus, course, class (units, trainer) and then the Qualification with its application. Nothing is sent to aXcelerate. Students an admin changed in Skyline are not overwritten, and possible duplicates wait for review in the Import centre.' },
+      explain: brandText('Skyline reads every student enrolled in aXcelerate and creates or updates them, with what each one needs first: their consultant and agency, and for each course their campus, course, class (units, trainer) and then the Qualification with its application. Nothing is sent to aXcelerate. Students an admin changed in Skyline are not overwritten, and possible duplicates wait for review in the Import centre.') },
   },
   courses: {
     title: 'Import courses from aXcelerate', entities: ['classes'],
     one: { label: 'Import one course', text: 'Search by code or name and bring in one course with its classes.', search: 'Search aXcelerate by course code or name',
       hint: 'Type at least 2 letters, e.g. BSB80120.', min: 2, button: 'Import this course' },
     all: { label: 'Import all courses', text: 'Bring in every course in aXcelerate with its classes.', button: 'Start importing all courses',
-      explain: 'Skyline reads aXcelerate’s courses and creates or updates them with their campuses, units, classes and trainers (a missing course is created as a Draft). Nothing is sent to aXcelerate.' },
+      explain: brandText('Skyline reads aXcelerate’s courses and creates or updates them with their campuses, units, classes and trainers (a missing course is created as a Draft). Nothing is sent to aXcelerate.') },
   },
   agents: {
     title: 'Import consultants from aXcelerate', entities: ['students'],
@@ -41,7 +42,7 @@ const KINDS: Record<RecordKind, Kind> = {
   locations: {
     title: 'Import campuses from aXcelerate', entities: ['locations'],
     all: { label: 'Import all campuses', text: 'Bring in aXcelerate’s delivery locations as campuses.', button: 'Start importing campuses',
-      explain: 'Skyline reads aXcelerate’s delivery locations and creates or updates them as campuses. An incomplete location is created switched off until its address is complete (AVETMISS). Nothing is sent to aXcelerate.' },
+      explain: brandText('Skyline reads aXcelerate’s delivery locations and creates or updates them as campuses. An incomplete location is created switched off until its address is complete (AVETMISS). Nothing is sent to aXcelerate.') },
   },
 };
 const NEEDS_REVIEW = new Set(['duplicate', 'conflict']);
@@ -50,16 +51,16 @@ const AGENT_LINK: Record<string, string> = {
   kept: 'The student keeps their current agency (they already have applications there).', unchanged: '',
 };
 // rule-policy: technical axcelerate-draft-applications 2026-12-02 owner (AXCELERATE-DRAFT-APPLICATIONS): a student the import cannot enrol keeps a draft application with the course; fixed, no configurable value.
-const QUAL_LABEL: Record<string, string> = { created: 'imported', linked: 'matched to the Qualification already in Skyline', unchanged: 'already up to date', updated: 'updated', skipped: 'skipped (deleted in Skyline)', draft: 'kept as a draft application with the course (not enrolled yet)', error: 'not imported' };
+const QUAL_LABEL: Record<string, string> = { created: 'imported', linked: brandText('matched to the Qualification already in Skyline'), unchanged: 'already up to date', updated: 'updated', skipped: brandText('skipped (deleted in Skyline)'), draft: 'kept as a draft application with the course (not enrolled yet)', error: 'not imported' };
 
 const money = (cents: number) => (cents / 100).toLocaleString('en-AU', { style: 'currency', currency: 'AUD' });
 /** AVETMISS outcome codes as staff read them (NAT00120). */
 const OUTCOME_LABEL: Record<string, string> = { '20': 'Competent', '30': 'Not yet competent', '40': 'Withdrawn', '41': 'Incomplete', '51': 'RPL granted', '52': 'RPL not granted', '60': 'Credit transfer', '61': 'Superseded', '70': 'Continuing', '85': 'Not yet started' };
-const UNIT_ACTION: Record<string, string> = { created: 'imported', updated: 'updated', unchanged: 'up to date', kept: 'kept from Skyline', open: 'no result yet', error: 'not imported',
+const UNIT_ACTION: Record<string, string> = { created: 'imported', updated: 'updated', unchanged: 'up to date', kept: brandText('kept from Skyline'), open: 'no result yet', error: 'not imported',
   // rule-policy: technical import-stops-on-missing-units 2026-12-05 owner (IMPORT-STOPS-ON-MISSING-UNITS): a unit missing from the Skyline course stops the import of the Qualification's results; wording only, no configurable value.
-  stopped: 'missing in Skyline: import stopped',
+  stopped: brandText('missing in Skyline: import stopped'),
   // rule-policy: technical axcelerate-units-place 2026-12-19 owner (AXCELERATE-UNITS-PLACE): a unit not in the Skyline course is kept aside for a decision; wording only.
-  outside: 'not in the course in Skyline: kept under Units outside the course' };
+  outside: brandText('not in the course in Skyline: kept under Units outside the course') };
 
 /** One student's outcome: the owner's wording, the agent, the Qualifications (with unit results), and what needs attention. */
 export function StudentOutcome({ r }: { r: StudentResult }) {
@@ -81,7 +82,7 @@ export function StudentOutcome({ r }: { r: StudentResult }) {
         {/* // rule-policy: technical import-stops-on-missing-units 2026-12-05 owner (IMPORT-STOPS-ON-MISSING-UNITS): a stopped import's warning shown in red for the admin; no configurable value. */}
         {(q.warnings ?? []).map((w) => <span key={w} data-testid={w.startsWith('Stopped:') ? 'axcelerate-import-stopped' : undefined}
           className={w.startsWith('Stopped:') ? 'mt-0.5 block rounded-md border border-red-300 bg-red-50 px-2 py-1 font-semibold text-red-800' : 'block text-foreground-600'}>{w.startsWith('Stopped:') ? <><i className="ri-error-warning-line mr-1" aria-hidden="true" />{w}</> : w}</span>)}
-        {q.attendance && <span className="block text-foreground-600" data-testid="axcelerate-attendance">Attendance: {q.attendance.marked} class day{q.attendance.marked === 1 ? '' : 's'} imported{q.attendance.kept ? `, ${q.attendance.kept} kept as marked in Skyline` : ''}{q.attendance.skipped ? `, ${q.attendance.skipped} not readable` : ''}</span>}
+        {q.attendance && <span className="block text-foreground-600" data-testid="axcelerate-attendance">Attendance: {q.attendance.marked} class day{q.attendance.marked === 1 ? '' : 's'} imported{q.attendance.kept ? brandText(`, ${q.attendance.kept} kept as marked in Skyline`) : ''}{q.attendance.skipped ? `, ${q.attendance.skipped} not readable` : ''}</span>}
         {(q.units ?? []).length > 0 && <span className="block text-foreground-600" data-testid="axcelerate-unit-results">
           Unit results: {q.units!.map((u) => `${u.code}${u.outcome ? ` ${OUTCOME_LABEL[u.outcome] ?? u.outcome}` : ''} (${UNIT_ACTION[u.action] ?? u.action}${u.message ? `: ${u.message}` : ''})`).join('; ')}
         </span>}
@@ -255,7 +256,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
                 <div>
                   <p className="font-medium">{h.title}</p>
                   <p className="text-foreground-600">{h.detail}</p>
-                  {h.linkedTo && !runs[h.id] && <p className="text-xs text-foreground-500">Already in Skyline: <Link className="text-primary-700 hover:underline" to={`/admin/students/${h.linkedTo}`}>open the student</Link>. Importing again updates them.</p>}
+                  {h.linkedTo && !runs[h.id] && <p className="text-xs text-foreground-500">{brandText("Already in Skyline:")} <Link className="text-primary-700 hover:underline" to={`/admin/students/${h.linkedTo}`}>open the student</Link>. Importing again updates them.</p>}
                 </div>
                 <Button size="sm" disabled={working || !!importLock} onClick={() => void importOne(h.id)} data-testid="axcelerate-import-one">{busy === h.id ? 'Importing…' : cfg.one!.button}</Button>
               </div>

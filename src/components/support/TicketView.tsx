@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -101,7 +102,7 @@ export default function TicketView({ id, backTo }: { id: string; backTo: string 
         ) : (
           <li key={m.id} className={`rounded-lg border p-4 ${m.internal ? "border-amber-300 bg-amber-50" : m.fromStaff ? "border-primary-200 bg-primary-50" : "border-background-200 bg-background-50"}`}>
             <p className="text-xs text-foreground-600">
-              <strong className="text-foreground-900">{m.authorName}</strong>{m.fromStaff ? " · Skyline support" : ""}{m.internal ? " · Internal note" : ""} · {new Date(m.createdAt).toLocaleString()}
+              <strong className="text-foreground-900">{m.authorName}</strong>{m.fromStaff ? brandText(" · Skyline support") : ""}{m.internal ? " · Internal note" : ""} · {new Date(m.createdAt).toLocaleString()}
             </p>
             <p className="mt-2 whitespace-pre-wrap text-sm text-foreground-900">{m.body}</p>
             {m.attachments.length ? (

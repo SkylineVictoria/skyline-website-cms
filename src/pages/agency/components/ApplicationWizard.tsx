@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import LoadingState from "@/components/ui/LoadingState";
 import { useShownStart } from "@/pages/agency/lib/shownStart";
 import BulkDocumentUpload from "./BulkDocumentUpload";
@@ -208,7 +209,7 @@ const OTHER_SCREENS: Record<string, string> = {
   language_home: "language", language_other: "language", language_code: "language", has_usi: "usi", usi_number: "usi", ec_name: "emergency", ec_phone: "emergency", ec_in_au: "emergency",
   courses_of_interest: "course", preferred_intake: "course",
 };
-const USI_CONSENT_TEXT = "I consent to SLIT using/providing my USI for enrolment, reporting and verification purposes where required.";
+const USI_CONSENT_TEXT = brandText("I consent to SLIT using/providing my USI for enrolment, reporting and verification purposes where required.");
 const todayIso = () => institutionToday(); // MELBOURNE-DATES: the institution's date, not the browser's
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00`).getTime());
 
@@ -1474,7 +1475,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       values.disability_types = filled("disability") === "Yes" ? filled("disability_types") : "";
       values.prior_education = filled("prior_ed") === "Yes" ? JSON.stringify(priorRows) : "";
     } else if (target.id === "study") {
-      for (const [name, message] of [["study_reason", "Choose the main reason."], ["rpl", "Choose Yes or No."], ["oshc_require", "Choose an answer."], ["hear_about", "Choose how the student heard about SLIT."]] as const) {
+      for (const [name, message] of [["study_reason", "Choose the main reason."], ["rpl", "Choose Yes or No."], ["oshc_require", "Choose an answer."], ["hear_about", brandText("Choose how the student heard about SLIT.")]] as const) {
         if (!optionsOf(name).includes(filled(name))) errors[name] = message;
       }
       // OSHC-STUDENT-TICKS: only the student ticks it (required of them); staff and agents see it and keep the student's answer.
@@ -1809,10 +1810,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-background-50"><i className="ri-check-line text-3xl" aria-hidden="true" /></span>
           {role === "student" ? <>
             <h3 className="mt-4 font-heading text-lg font-semibold text-foreground-950">Thank you for submitting your application</h3>
-            <p className="mt-1 text-sm text-foreground-600">Skyline will review it and update you. Your reference is {submittedRef}.</p>
+            <p className="mt-1 text-sm text-foreground-600">{brandText("Skyline will review it and update you. Your reference is")} {submittedRef}.</p>
           </> : <>
             <h3 className="mt-4 font-heading text-lg font-semibold text-foreground-950">Application submitted</h3>
-            <p className="mt-1 text-sm text-foreground-600">Reference {submittedRef}. It is now with SLIT admissions for review.</p>
+            <p className="mt-1 text-sm text-foreground-600">Reference {submittedRef}{brandText(". It is now with SLIT admissions for review.")}</p>
           </>}
           <button type="button" onClick={() => leaveOnce.current()} className={`${primaryClass} mt-5`}>{role === "student" ? "OK" : "Continue"}</button>
         </div>
@@ -1936,10 +1937,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         {readSaveError ? <WizardNotice tone="error">{readSaveError}</WizardNotice> : null}
         {current.id === "english" && englishSaveError ? <WizardNotice tone="error">{englishSaveError}</WizardNotice> : null}
         {current.id === "visa" && temporaryPrVisa ? <WizardNotice tone="error">Subclass {String(temporaryPrVisa.extracted?.visa_subclass ?? "")} on {temporaryPrVisa.filename} is not a permanent visa. Upload the PR visa grant notice, or go back and answer No to permanent resident.</WizardNotice> : null}
-        {current.id === "visa" && visaNamesForReview.length > 0 ? <WizardNotice tone="error">Visa name review needed: {visaNamesForReview.map(item => `${item.filename}: ${item.name}`).join("; ")} differs from passport name {passportName}. Ask SLIT to verify before approval.</WizardNotice> : null}
-        {current.id === "visa" && visaDocuments.some(doc => doc.extraction === "done" && visaExpiry(doc).expired) && ruleBool("admissions.visa_reject_expired", true) ? <WizardNotice tone="error">Expired visa evidence cannot satisfy the visa requirement. Upload valid evidence or request SLIT review.</WizardNotice> : null}
-        {current.id === "visa" && ruleBool("admissions.visa_vevo_review", false) ? <WizardNotice tone="info">SLIT staff must verify visa status through VEVO. This upload has not been verified with VEVO automatically.</WizardNotice> : null}
-        {current.id === "academic" && academicNameReviews.length > 0 ? <WizardNotice tone="error">Name review needed: the academic document name differs from the passport ({academicNameReviews.map(item => `${item.filename}: ${item.name}`).join("; ")}). Passport name: {passportName}. Please have SLIT verify the documents before approval.</WizardNotice> : null}
+        {current.id === "visa" && visaNamesForReview.length > 0 ? <WizardNotice tone="error">Visa name review needed: {visaNamesForReview.map(item => `${item.filename}: ${item.name}`).join("; ")} differs from passport name {passportName}{brandText(". Ask SLIT to verify before approval.")}</WizardNotice> : null}
+        {current.id === "visa" && visaDocuments.some(doc => doc.extraction === "done" && visaExpiry(doc).expired) && ruleBool("admissions.visa_reject_expired", true) ? <WizardNotice tone="error">{brandText("Expired visa evidence cannot satisfy the visa requirement. Upload valid evidence or request SLIT review.")}</WizardNotice> : null}
+        {current.id === "visa" && ruleBool("admissions.visa_vevo_review", false) ? <WizardNotice tone="info">{brandText("SLIT staff must verify visa status through VEVO. This upload has not been verified with VEVO automatically.")}</WizardNotice> : null}
+        {current.id === "academic" && academicNameReviews.length > 0 ? <WizardNotice tone="error">Name review needed: the academic document name differs from the passport ({academicNameReviews.map(item => `${item.filename}: ${item.name}`).join("; ")}). Passport name: {passportName}{brandText(". Please have SLIT verify the documents before approval.")}</WizardNotice> : null}
         <WizardDocumentStep
           step={shownStep(current)}
           docs={stepDocs}

@@ -1,6 +1,7 @@
 // COURSE-TRAINERS (owner, 2026-12-08): the courses a staff member teaches, on their HR profile, as the same course checklist as
 // onboarding (EASY-PICK 2026-12-09: always open, each tick saves).
 // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): display and staff_courses_set; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import FoldCard from "@/components/hr/FoldCard";
 import { Button, Card } from "@/pages/admin/components/ui";
@@ -71,14 +72,14 @@ export default function StaffCoursesCard({ profileId, onSaved, folded = false }:
         {week ? `This week: ${hoursText(week).replace(" / ", " of ")}${week.isDefault ? " (default limit)" : ""}` : "Loading…"}</span>
     </div>
     {rows === null ? <p className="text-sm text-foreground-500">Loading…</p> : <>
-      {!confirmed.length ? <p className="mb-2 text-sm font-semibold text-primary-800" data-testid="employee-courses-none">No Skyline courses linked yet. They can still be made active; tick a course here when they will teach it.</p>
+      {!confirmed.length ? <p className="mb-2 text-sm font-semibold text-primary-800" data-testid="employee-courses-none">{brandText("No Skyline courses linked yet. They can still be made active; tick a course here when they will teach it.")}</p>
         : <p className="mb-2 text-sm text-foreground-600">Tick the courses they teach; each tick saves at once.{busy ? " Saving…" : ""}</p>}
       <CoursesMultiSelect courses={courses} value={confirmed} onChange={(ids) => void save(ids)} disabled={busy}
         suggested={live.filter((r) => r.status === "suggested").map((r) => r.courseId)} emptyNote="None ticked" />
       {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA, "check against tsa and add all which he has"): every code on their documents with training.gov.au's title and status; display only, no configurable value. */}
       {held && (held.held?.length || held.tae) ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-held-qualifications">
         <p className="text-sm font-semibold text-foreground-900">What they hold (from their certificates, checked on training.gov.au)</p>
-        <p className="mt-0.5 text-xs text-foreground-600">{held.tae ? <>TAE: <b>{held.tae}</b>. </> : "No TAE found yet. "}They do not need a Skyline course to be active; a Skyline course with one of these codes is linked to them automatically.</p>
+        <p className="mt-0.5 text-xs text-foreground-600">{held.tae ? <>TAE: <b>{held.tae}</b>. </> : "No TAE found yet. "}{brandText("They do not need a Skyline course to be active; a Skyline course with one of these codes is linked to them automatically.")}</p>
         {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA, "Show properly which cources and which unitw"): qualifications and units as two open tables; display only, no configurable value. */}
         {([["Courses / qualifications", true], ["Units", false]] as const).map(([label, isQual]) => {
           const list = (held.held ?? []).filter((h) => h.qualification === isQual);
@@ -91,7 +92,7 @@ export default function StaffCoursesCard({ profileId, onSaved, folded = false }:
                   const q = held.qualifications.find((x) => x.code === h.code);
                   return <tr key={h.code} className="border-t border-background-100" data-testid={`employee-held-${h.code}`}>
                     <td className="whitespace-nowrap px-2 py-1.5 font-semibold text-foreground-900">{h.code}</td>
-                    <td className="px-2 py-1.5 text-foreground-800">{h.title ?? q?.courseTitle ?? ""}{q?.linked === "confirmed" ? <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-2xs font-semibold text-foreground-800">Skyline course linked</span> : null}</td>
+                    <td className="px-2 py-1.5 text-foreground-800">{h.title ?? q?.courseTitle ?? ""}{q?.linked === "confirmed" ? <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-2xs font-semibold text-foreground-800">{brandText("Skyline course linked")}</span> : null}</td>
                     {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): status labels from training.gov.au; display only, no configurable value. */}
                     <td className="px-2 py-1.5"><span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${h.found === false ? "bg-primary-50 text-primary-700" : /current/i.test(h.status ?? "") ? "bg-background-200 text-foreground-800" : h.found ? "bg-primary-100 text-primary-900" : "bg-background-100 text-foreground-600"}`}>{heldStatusText(h)}</span></td>
                   </tr>;
@@ -119,7 +120,7 @@ export default function StaffCoursesCard({ profileId, onSaved, folded = false }:
               {missing.length ? <span className="block text-xs text-foreground-600">Missing: {missing.join(", ")}</span> : null}
             </li>;
           })}
-        </ul> : <p className="mt-1 text-xs text-foreground-600">None of the units in the matrix is a core unit of a Skyline course.</p>}
+        </ul> : <p className="mt-1 text-xs text-foreground-600">{brandText("None of the units in the matrix is a core unit of a Skyline course.")}</p>}
       </div> : null}
       {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE, "show which cources are taken by documents also by system"): where each course came from; display only, no configurable value. */}
       {rows.some((r) => r.status === "confirmed") ? <ul className="mt-3 space-y-1.5" data-testid="employee-course-sources">

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -8,7 +9,6 @@ import { invokePortalUsers, listAgencies, listInvitations, listPortalUsers, ROLE
 import type { PortalAgency } from "@/pages/agency/lib/portalAuthContext";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { usePortalAuth } from "../lib/portalAuthContext";
-import InstitutionAgents from "../components/InstitutionAgents";
 import BusinessAgentInvites from "../components/BusinessAgentInvites";
 import AgencyBranches from "../components/AgencyBranches";
 import { useAgencyBranches } from "../lib/agencyBranches";
@@ -26,16 +26,16 @@ const ROLES = [
 ];
 
 export default function AdminUsersPage() {
-  const { selectedScope, role, adminBranch } = usePortalAuth();
+  const { role, adminBranch } = usePortalAuth();
   if (role === 'slit_admin') return <Navigate to="/admin/agencies" replace />;
   // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin manages their own branch here (its consultants and details)
   // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
-  if (role === "agent" && adminBranch && !selectedScope?.tenantId) return <BranchAdminPage />;
+  if (role === "agent" && adminBranch) return <BranchAdminPage />;
   // UI reflection only: portal-admin-users and RLS enforce who may manage whom.
   if (!canManagePortalUsers(role)) {
     return <PortalError message="User management is available to organization and agency administrators only." />;
   }
-  return selectedScope?.tenantId ? <InstitutionAgents /> : <LegacyUsersPage />;
+  return <LegacyUsersPage />;
 }
 
 /** BRANCH-ADMIN (owner 2026-12-21): My branch, for a Branch Admin: add consultants to the branch, invite / switch them off, edit the branch. */
@@ -341,7 +341,7 @@ function LegacyUsersPage() {
                       </td>
                       <td className="px-4 py-3">
                         {!isSlit && user.role === "agency_admin" && user.profileId !== profile?.id ? (
-                          <p className="text-right text-xs text-foreground-500">Managed by SLIT</p>
+                          <p className="text-right text-xs text-foreground-500">{brandText("Managed by SLIT")}</p>
                         ) : (
                           <div className="flex items-center justify-end gap-2">
                             <button

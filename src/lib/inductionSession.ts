@@ -3,6 +3,7 @@
 // induction_session_confirm, migration 20261209320000_induction_sessions); these only choose what to show.
 
 /** What the student's "Complete your induction" card shows. */
+import { brandText } from "./brandText";
 export type InductionCardState = "campus" | "sign" | "waiting" | "setup" | "not_present" | "done" | "none";
 
 export interface InductionCardRow { todo: boolean; waiting?: boolean; done: boolean; notPresent?: string | null; setupPending?: boolean }
@@ -26,7 +27,7 @@ export const NOT_STARTED_MESSAGE = "Your induction opens when staff start your s
 export const CAMPUS_MESSAGE = "Inductions are completed on campus. Scan the QR code on the screen during your induction session.";
 export const WAITING_MESSAGE = "Thanks. Please wait while staff confirm your attendance.";
 export const DONE_MESSAGE = "Your induction is complete.";
-export const SETUP_MESSAGE = "Thanks, your induction is signed. SLIT is finishing your payment plan and training plan; you will get them by email, and your induction is complete once both are ready.";
+export const SETUP_MESSAGE = brandText("Thanks, your induction is signed. SLIT is finishing your payment plan and training plan; you will get them by email, and your induction is complete once both are ready.");
 
 /** The address the session QR opens: the student portal with the session and its current token. */
 export function sessionQrUrl(origin: string, sessionId: string, token: string): string {

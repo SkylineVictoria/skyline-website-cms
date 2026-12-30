@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { checkedDocumentCategory } from "../../../../supabase/functions/_shared/document-category";
 import { RejectedDocumentError, uploadValidatedDocument } from "@/lib/validatedDocumentUpload";
 import { documentFileProblem, documentLimits, DOCUMENT_LIMITS, type DocumentLimits } from "../../../../supabase/functions/_shared/validation/person";
@@ -1250,7 +1251,7 @@ export async function deleteDraftApplication(id: string): Promise<void> {
     // real reason with its own check (portal_delete_draft_prepare; it only revokes links / cancels readings of this draft).
     if (outcome?.error === "This draft can't be deleted.") {
       const { error: why } = await supabase.rpc("portal_delete_draft_prepare", { p_application: id });
-      throw new Error(why?.message ? `This draft can't be deleted: ${why.message}` : "This draft can't be deleted. Try again, or ask SLIT Administration.");
+      throw new Error(why?.message ? `This draft can't be deleted: ${why.message}` : brandText("This draft can't be deleted. Try again, or ask SLIT Administration."));
     }
     throw new Error(outcome?.error || "The application could not be deleted.");
   }

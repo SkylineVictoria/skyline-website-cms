@@ -1392,4 +1392,6 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Switching off a person at one organisation does not touch their work at another", why: "They lose access here at once and their records stay. Their role and email are changed by the platform team, because they are shared.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "Agencies are shared, their work is not", why: "An agency can work with several organisations. Each one sees only its own agreement, commission and applications with that agency.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "A person who works with several organisations opens each one at its own address", why: "The user menu lists their other organisations. Opening one signs them in there; the two-step code is asked again.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

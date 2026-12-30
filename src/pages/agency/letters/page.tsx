@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -18,8 +19,8 @@ import {
  */
 const studentReason = (missing: string[] | undefined, message: string) =>
   // rule-policy: technical letters-calm 2026-12-23 owner (LETTERS-CALM): a letter waiting for a detail says which one to the student; no configurable value.
-  missing?.some((k) => k.startsWith("letter.attendance")) ? "No classes are marked for you yet, so SLIT staff will finish it once your attendance is in."
-    : missing?.length ? `A detail is missing from your record (${missingText(missing)}). SLIT staff will add it and finish the letter.` : message;
+  missing?.some((k) => k.startsWith("letter.attendance")) ? brandText("No classes are marked for you yet, so SLIT staff will finish it once your attendance is in.")
+    : missing?.length ? brandText(`A detail is missing from your record (${missingText(missing)}). SLIT staff will add it and finish the letter.`) : message;
 
 export default function MyLettersPage() {
   const [params, setParams] = useSearchParams();
@@ -59,7 +60,7 @@ export default function MyLettersPage() {
       <div>
         <h1 className="text-2xl font-bold text-foreground-900">Letters</h1>
         {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
-        <p className="mt-1 text-[15px] text-foreground-700">Choose a letter. Most are ready in a minute and signed by SLIT; some are checked by staff first.</p>
+        <p className="mt-1 text-[15px] text-foreground-700">{brandText("Choose a letter. Most are ready in a minute and signed by SLIT; some are checked by staff first.")}</p>
       </div>
       {error ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-[15px] text-red-800">{error} <button type="button" className="font-semibold underline" onClick={() => void load()}>Try again</button></p> : null}
       {!data && !error ? <LoadingState variant="panel" label="Loading your letters" /> : null}
@@ -73,13 +74,13 @@ export default function MyLettersPage() {
               // rule-policy: technical letters-calm 2026-12-23 owner (LETTERS-CALM): the student letters list, its states and display; no configurable value.
               const ready = r && r.status === "ready" && r.hasFile ? r : null;
               // rule-policy: technical letters-calm 2026-12-23 owner (LETTERS-CALM): the student letters list, its states and display; no configurable value.
-              const wait = pending ? (pending.status === "requested" ? "SLIT staff are checking it. You get one email when it is answered." : stuck[pending.id] ?? null) : null;
+              const wait = pending ? (pending.status === "requested" ? brandText("SLIT staff are checking it. You get one email when it is answered.") : stuck[pending.id] ?? null) : null;
               // rule-policy: technical letters-calm 2026-12-23 owner (LETTERS-CALM): one row per letter with its state and the one next step; no configurable value.
-              const state = pending ? (pending.status === "approved" && !wait ? { text: "Being made", tone: "bg-sky-50 text-sky-900" } : { text: "Waiting for SLIT", tone: "bg-amber-50 text-amber-900" })
+              const state = pending ? (pending.status === "approved" && !wait ? { text: "Being made", tone: "bg-sky-50 text-sky-900" } : { text: brandText("Waiting for SLIT"), tone: "bg-amber-50 text-amber-900" })
                 : ready ? { text: "Ready", tone: "bg-green-50 text-green-900" } : null;
               const sub = pending ? (wait ?? "Your letter is being made now.") : ready ? `${ready.letterNo ?? ""} · ${letterWhen(ready.readyAt ?? ready.createdAt)}`
                 // rule-policy: technical letters-calm 2026-12-23 owner (LETTERS-CALM): the student letters list, its states and display; no configurable value.
-                : c.available ? (c.needsApproval ? "SLIT checks it first" : "Ready in a minute") : c.why;
+                : c.available ? (c.needsApproval ? brandText("SLIT checks it first") : "Ready in a minute") : c.why;
               return (
                 <li key={c.type} className="flex items-center gap-3 px-4 py-3" data-testid={`letter-row-${c.type}`}>
                   <button type="button" disabled={!pending && !ready && !c.available} onClick={() => (pending ?? ready ? setOpen((pending ?? ready)!.id) : setAsking(c))}
@@ -106,7 +107,7 @@ export default function MyLettersPage() {
                   <li key={r.id}><button type="button" onClick={() => setOpen(r.id)} className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm">
                     <span className="min-w-0"><span className="block font-medium">{r.label}</span><span className="block text-foreground-600">{r.letterNo ? `${r.letterNo} · ` : ""}{letterWhen(r.readyAt ?? r.createdAt)}</span></span>
                     {/* // rule-policy: technical letters-calm 2026-12-23 owner (LETTERS-CALM): the student letters list, its states and display; no configurable value. */}
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_TEXT[r.status].tone}`}>{r.status === "approved" && stuck[r.id] ? "Waiting for SLIT" : STATUS_TEXT[r.status].label}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_TEXT[r.status].tone}`}>{r.status === "approved" && stuck[r.id] ? brandText("Waiting for SLIT") : STATUS_TEXT[r.status].label}</span>
                   </button></li>
                 ))}
               </ul>
@@ -141,8 +142,8 @@ function AskDrawer({ choice, onClose, onDone }: { choice: LetterChoice; onClose:
     <Drawer title={choice.label} onClose={onClose} width="narrow" testId="letter-ask">
       <div className="space-y-4 py-4 text-[15px] text-foreground-800">
         {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
-        <p>{choice.needsApproval ? "SLIT staff check this letter before it is made. You will get one email when it is ready." : "Your letter is made from your Skyline record. It is ready straight away if every detail is there."}</p>
-        <label className="block font-medium">{other ? "What should the letter say, and who is it for?" : leave ? "The dates of your leave (from and to) and the reason" : "Anything SLIT should know? (optional)"}
+        <p>{choice.needsApproval ? brandText("SLIT staff check this letter before it is made. You will get one email when it is ready.") : brandText("Your letter is made from your Skyline record. It is ready straight away if every detail is there.")}</p>
+        <label className="block font-medium">{other ? "What should the letter say, and who is it for?" : leave ? "The dates of your leave (from and to) and the reason" : brandText("Anything SLIT should know? (optional)")}
           {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
           <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={4} maxLength={1000} className="mt-1 w-full rounded-lg border border-background-300 p-2" />
         </label>
@@ -160,13 +161,13 @@ function RequestDrawer({ r, wait, onClose, onOpenPdf }: { r: LetterRequest; wait
     <Drawer title={r.label} onClose={onClose} width="narrow" testId="letter-request">
       <div className="space-y-4 py-4 text-[15px] text-foreground-800">
         {/* // rule-policy: technical letters-calm 2026-12-23 owner (LETTERS-CALM): the student letters list, its states and display; no configurable value. */}
-        <p className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold ${r.status === "approved" && wait ? STATUS_TEXT.requested.tone : s.tone}`}><i className={r.status === "approved" && wait ? STATUS_TEXT.requested.icon : s.icon} aria-hidden="true" />{r.status === "approved" && wait ? "Waiting for SLIT" : s.label}</p>
+        <p className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold ${r.status === "approved" && wait ? STATUS_TEXT.requested.tone : s.tone}`}><i className={r.status === "approved" && wait ? STATUS_TEXT.requested.icon : s.icon} aria-hidden="true" />{r.status === "approved" && wait ? brandText("Waiting for SLIT") : s.label}</p>
         {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
-        {r.status === "requested" ? <p>SLIT staff will check your request. You will get one email when it is answered.</p> : null}
+        {r.status === "requested" ? <p>{brandText("SLIT staff will check your request. You will get one email when it is answered.")}</p> : null}
         {r.status === "approved" ? <p>{wait ?? "Your letter is being made now."}</p> : null}
         {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
         {r.status === "refused" ? <p><span className="font-semibold">Why: </span>{r.refusedReason}</p> : null}
-        {r.status === "cancelled" ? <p><span className="font-semibold">SLIT cancelled this letter: </span>{r.cancelledReason} It now checks as Not valid.</p> : null}
+        {r.status === "cancelled" ? <p><span className="font-semibold">{brandText("SLIT cancelled this letter:")} </span>{r.cancelledReason} It now checks as Not valid.</p> : null}
         {r.details ? <p className="rounded-lg bg-background-50 p-3"><span className="font-semibold">You wrote: </span>{r.details}</p> : null}
         {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
         {r.status === "ready" ? <button type="button" onClick={onOpenPdf} className="min-h-[48px] w-full rounded-xl bg-primary-600 font-semibold text-white">Open letter</button> : null}

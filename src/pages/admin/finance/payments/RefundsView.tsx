@@ -3,6 +3,7 @@
 // it within the deadline (finance.refund_deadline_days after approval): back to the card through the payments function (Stripe), or by
 // recording an electronic refund, in one or more transactions. The student is told when it is paid.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the refund screen; every rule is checked by finance_refund_admin / finance_refund_prepare.
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -147,7 +148,7 @@ export function RefundPanel({ id, roles, onChanged }: { id: string; roles: RoleS
 /** REFUND-RULES: what the student paid, what SLIT keeps by the rule of the stage and the refund calculated (stored when the request was made). */
 function Calculation({ refund: r }: { refund: Refund }) {
   return <Section title="Calculated refund">
-    <div data-testid="refund-calculation"><Details items={[["Stage", STAGE[r.stage ?? ""] ?? "—"], ["Paid (payments ledger)", centsToDollars(r.paidCents ?? 0)], ["Kept by SLIT", centsToDollars(r.keptCents ?? 0)],
+    <div data-testid="refund-calculation"><Details items={[["Stage", STAGE[r.stage ?? ""] ?? "—"], ["Paid (payments ledger)", centsToDollars(r.paidCents ?? 0)], [brandText("Kept by SLIT"), centsToDollars(r.keptCents ?? 0)],
       ...(r.breakdown?.otherOpenCents ? [["Other open refunds", centsToDollars(r.breakdown.otherOpenCents)] as [string, string]] : []),
       ["Calculated refund", r.stage === "after_induction" ? "None: student has started (CEO-approved exception, the RTO Manager enters the amount)" : centsToDollars(r.suggestedCents ?? 0)], ["Rule", r.ruleText ?? "—"],
       ...(r.adjustReason ? [["Changed by the RTO Manager", r.adjustReason] as [string, string]] : [])]} /></div>

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { Button, Field, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -23,7 +24,7 @@ export default function StudentWithdraw({ applicationId, status, onDone }: { app
     setBusy(false);
     if (rpcError) { setError(rpcError.message || "The application could not be withdrawn."); return; }
     setOpen(false); setReason("");
-    onDone("Your application was withdrawn. SLIT and your consultant have been told.");
+    onDone(brandText("Your application was withdrawn. SLIT and your consultant have been told."));
   };
   return (
     <>
@@ -38,7 +39,7 @@ export default function StudentWithdraw({ applicationId, status, onDone }: { app
           <Button type="button" variant="danger" disabled={busy || reason.trim().length < 5} onClick={() => void withdraw()} data-testid="student-withdraw-confirm">{busy ? "Withdrawing…" : "Withdraw"}</Button>
         </>}>
         <div className="space-y-3">
-          <p className="text-sm text-foreground-700">The application status changes to Withdrawn and SLIT stops processing it. To study with us later, start a new application.</p>
+          <p className="text-sm text-foreground-700">{brandText("The application status changes to Withdrawn and SLIT stops processing it. To study with us later, start a new application.")}</p>
           <Field label="Why are you withdrawing?" required>
             <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} data-testid="student-withdraw-reason"
               className="w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm" />

@@ -1,5 +1,5 @@
 import type { AdminSettings } from "@/pages/admin/lib/types";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { otherRto } from "@/lib/rto";
 import type { SiteTheme } from "@/lib/tenantTheme";
 import type { LoaderStyle } from "@/config/cmsLimits";
 
@@ -8,7 +8,7 @@ import type { LoaderStyle } from "@/config/cmsLimits";
  * a tenant site always has a theme, the legacy site only once a theme has been configured. Used by every CMS preview.
  */
 export function siteThemeFromSettings(settings: AdminSettings): SiteTheme | undefined {
-  if (!requestWebsiteDomain() && !settings.themeConfigured) return undefined;
+  if (!otherRto() && !settings.themeConfigured) return undefined;
   return {
     primaryColor: settings.primaryColor ?? "",
     headingFont: settings.headingFont ?? "Arial",

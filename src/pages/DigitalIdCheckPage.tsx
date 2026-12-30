@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { idCheck, melbourneStamp, useInstitution, type CheckResult } from "@/lib/digitalId";
@@ -25,7 +26,7 @@ export default function DigitalIdCheckPage() {
     return () => { live = false; };
   }, [code]);
 
-  const logo = inst?.logo ? <img src={inst.logo} alt={inst.name || "SLIT"} className="h-[50px] w-[200px] object-contain object-left" /> : <span className="text-lg font-bold">{inst?.name}</span>;
+  const logo = inst?.logo ? <img src={inst.logo} alt={inst.name || brandText("SLIT")} className="h-[50px] w-[200px] object-contain object-left" /> : <span className="text-lg font-bold">{inst?.name}</span>;
   const shell = (body: React.ReactNode) => (
     <main className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-white text-[#23282D]">
       <div className="px-6 py-5">{logo}</div>
@@ -65,7 +66,7 @@ export default function DigitalIdCheckPage() {
     </div>
     <div className="flex flex-1 flex-col gap-[18px] px-6 py-8">
       <h2 className="m-0 text-2xl font-bold leading-snug">Do not accept this ID</h2>
-      <p className="m-0 text-[17px] leading-normal text-[#3A3D41]">The code has expired, or this ID is no longer active. Ask the person to open their ID in Skyline and scan it again.</p>
+      <p className="m-0 text-[17px] leading-normal text-[#3A3D41]">{brandText("The code has expired, or this ID is no longer active. Ask the person to open their ID in Skyline and scan it again.")}</p>
       {inst?.phone ? (
         <div className="flex flex-col gap-3 border-t border-[#DFE2E5] pt-[18px]">
           <span className="text-base">Still not working? Call the college.</span>

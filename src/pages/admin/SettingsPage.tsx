@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
@@ -203,7 +204,7 @@ export default function SettingsPage() {
                 label="About section image"
                 value={draft.homeAboutImage}
                 onChange={(v) => set("homeAboutImage", v)}
-                hint="Shown beside the “A Few Words About the Skyline” section."
+                hint={brandText("Shown beside the “A Few Words About the Skyline” section.")}
               />
             </div>
           </div>

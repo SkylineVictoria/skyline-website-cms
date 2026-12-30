@@ -3,6 +3,7 @@
 // to send, new bank details to verify, Standard 4 holds and consultant moves to decide. Stripe receipts never need a person: they are listed
 // apart as "Waiting for Stripe payout" and are matched by the payout. Runs and agencies open in a drawer over the inbox (?open=, ?agency=).
 // rule-policy: technical commission-runs 2026-12-18 owner (COMMISSION-RUNS): display and actions; every rule is checked by the acm_* functions.
+import { brandText } from "@/lib/brandText";
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -67,7 +68,7 @@ export default function TodoView() {
   for (const h of q.data?.regulatory ?? []) items.push({ key: `reg:${h.enrolmentId}`, icon: "ri-scales-line", who: "RTO Manager or CEO",
     title: `Standard 4: decide the commission ${h.outcome === "prohibited" ? "restriction" : "hold"} for ${h.student}`, detail: `${h.course ?? ""} · ${aud(h.heldAmount)} held · ${h.reason ?? ""}`,
     action: <RegulatoryDecide enrolmentId={h.enrolmentId} rules={q.data?.rules} disabledWhy={needs(roles, "rto_manager", "ceo")} /> });
-  for (const r of q.data?.reassignments ?? []) if (r.status === "pending") items.push({ key: `rea:${r.id}`, icon: "ri-user-shared-line", who: r.kind === "within_agency" ? "SLIT admin" : "RTO Manager, then CEO",
+  for (const r of q.data?.reassignments ?? []) if (r.status === "pending") items.push({ key: `rea:${r.id}`, icon: "ri-user-shared-line", who: r.kind === "within_agency" ? brandText("SLIT admin") : "RTO Manager, then CEO",
     title: `Consultant / agency move to decide: ${r.application?.student ?? ""}`, detail: `${r.fromAgency ?? ""}${r.toAgency && r.toAgency !== r.fromAgency ? ` → ${r.toAgency}` : ""} · ${r.reason ?? ""}`,
     action: r.kind === "within_agency" ? <ActionForm label="Approve" variant="primary" disabledWhy={needs(roles, "admin")} fields={[{ key: "comment", label: "Comment" }]}
       onRun={(v) => acmDo("acm_reassignment_decide", { p_id: r.id, p_decision: "approve", p_comment: str(v.comment) })} />

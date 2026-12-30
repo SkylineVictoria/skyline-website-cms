@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
@@ -32,7 +33,7 @@ export default function LegacySignPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(false); }
   };
   return <main className="min-h-screen bg-background-100 px-4 py-10"><div className="mx-auto max-w-4xl space-y-5 rounded-xl bg-white p-5 md:p-8">
-    <p className="text-sm font-semibold text-foreground-600">Skyline Institute of Technology · Document signing</p>
+    <p className="text-sm font-semibold text-foreground-600">{brandText("Skyline Institute of Technology · Document signing")}</p>
     <h1 className="text-2xl font-bold">{view?.title ?? "Your document"}</h1>
     {error && <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>}
     {declined ? <p role="status">You declined this request. Please contact the sender if you need a new document.</p> : view ? <>

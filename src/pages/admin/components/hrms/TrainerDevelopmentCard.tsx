@@ -3,6 +3,7 @@
  * currency activities (Outcome Standards 2025, Standards 3.2(2)(c) and 3.3(2)(a)(ii)). Admins add them on the employee page; records are
  * kept (no delete). The Compliance check flags an active trainer without both kinds within the setting hrms.trainer_currency_months.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import FoldCard from "@/components/hr/FoldCard";
@@ -42,7 +43,7 @@ export default function TrainerDevelopmentCard({ profileId }: { profileId: strin
       <h3 className="text-sm font-semibold text-foreground-950">Professional development and industry currency</h3>
       <Button size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="trainer-development-add">Add activity</Button>
     </div>
-    <p className="mb-3 text-sm text-foreground-500">Trainers keep their training-and-assessment skills and their industry knowledge current (Outcome Standards 2025, Standards 3.2 and 3.3). SLIT asks for both within {months} months.</p>
+    <p className="mb-3 text-sm text-foreground-500">{brandText("Trainers keep their training-and-assessment skills and their industry knowledge current (Outcome Standards 2025, Standards 3.2 and 3.3). SLIT asks for both within")} {months} months.</p>
     <div className="mb-3 flex flex-wrap gap-2 text-xs">
       {(Object.keys(KIND) as Row["kind"][]).map((k) => <span key={k} className={`rounded-full px-2.5 py-1 font-semibold ${recent(k) ? "bg-background-100 text-foreground-800" : "bg-background-100 text-foreground-950"}`}>
         {KIND[k]}: {recent(k) ? "current" : `none in ${months} months`}</span>)}

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
@@ -51,17 +52,17 @@ export default function StudentMessagesPage() {
 
   return (
     <div>
-      <PageHeading eyebrow="Messages" title="Messages" description="Write to SLIT and read their replies. Emails and texts SLIT sends you show here too." />
+      <PageHeading eyebrow="Messages" title="Messages" description={brandText("Write to SLIT and read their replies. Emails and texts SLIT sends you show here too.")} />
       <div className="mt-6 flex min-h-[60vh] flex-col overflow-hidden rounded-card border border-background-200 bg-background-50">
         <div className="max-h-[60vh] flex-1 space-y-3 overflow-y-auto bg-background-100/40 p-4">
           {items === null && !error ? <PortalLoading label="Loading your messages…" /> : null}
           {error ? <PortalError message={error} /> : null}
-          {items && !items.length ? <p className="py-10 text-center text-sm text-foreground-600">No messages yet. Ask SLIT anything below: your course, classes, documents or fees.</p> : null}
+          {items && !items.length ? <p className="py-10 text-center text-sm text-foreground-600">{brandText("No messages yet. Ask SLIT anything below: your course, classes, documents or fees.")}</p> : null}
           {(items ?? []).map((m) => {
             const mine = m.direction === "in";
             return (
               <article key={m.id} className={`max-w-[85%] rounded-xl border px-3 py-2 text-sm ${mine ? "ml-auto border-primary-200 bg-primary-50" : "border-background-200 bg-white"}`}>
-                <p className="mb-1 text-xs text-foreground-600">{mine ? "You" : m.by ?? "SLIT"} · {CHANNEL_LABEL[m.channel] ?? m.channel} · <time>{when(m.at)}</time></p>
+                <p className="mb-1 text-xs text-foreground-600">{mine ? "You" : m.by ?? brandText("SLIT")} · {CHANNEL_LABEL[m.channel] ?? m.channel} · <time>{when(m.at)}</time></p>
                 {m.subject ? <p className="font-semibold text-foreground-900">{m.subject}</p> : null}
                 <p className="whitespace-pre-wrap break-words text-foreground-800">{m.body}</p>
               </article>
@@ -74,11 +75,11 @@ export default function StudentMessagesPage() {
           <textarea id="student-message" rows={3} maxLength={4000} value={body} disabled={sending}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }}
-            placeholder="Write your message to SLIT…"
+            placeholder={brandText("Write your message to SLIT…")}
             className="w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40" />
           {sendError ? <p role="alert" className="text-sm text-red-700">{sendError}</p> : null}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-foreground-500">Ctrl + Enter to send · SLIT staff reply here</span>
+            <span className="text-xs text-foreground-500">{brandText("Ctrl + Enter to send · SLIT staff reply here")}</span>
             <button type="button" onClick={() => void send()} disabled={!body.trim() || sending}
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
               <i className="ri-send-plane-2-line" aria-hidden="true" />{sending ? "Sending…" : "Send"}</button>

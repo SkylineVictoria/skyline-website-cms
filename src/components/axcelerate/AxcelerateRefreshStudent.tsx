@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from 'react';
 import { Button, Modal } from '@/pages/admin/components/ui';
 import { recordBadge, runAxcelerateImport, useImportAllowed, useImportLock, type ImportRun } from '@/lib/axcelerateImport';
@@ -40,7 +41,7 @@ export default function AxcelerateRefreshStudent({ studentId, onDone }: { studen
       <div className="space-y-3 text-sm">
         {/* // rule-policy: technical axcelerate-import-lock 2026-12-19 owner (AXCELERATE-IMPORT-LOCK): other imports wait while one runs; no configurable value. */}
         {lock && !busy ? <p role="status" className="rounded border border-background-300 bg-background-100 p-2 text-sm">{lock}</p> : null}
-        <p>Skyline reads this student again from aXcelerate (contact {contactId}) with everything they have there: their details, their consultant and agency, and each course with its class and Qualification. Nothing is sent to aXcelerate. Fields an admin changed in Skyline are kept (differences go to Conflicts in the Import centre).</p>
+        <p>{brandText("Skyline reads this student again from aXcelerate (contact")} {contactId}{brandText(") with everything they have there: their details, their consultant and agency, and each course with its class and Qualification. Nothing is sent to aXcelerate. Fields an admin changed in Skyline are kept (differences go to Conflicts in the Import centre).")}</p>
         {error && <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>}
         {result ? <><StudentOutcome r={result} /><ImportAfterRun run={run!} /></> : run ? <RunSummary run={run} /> : null}
       </div>

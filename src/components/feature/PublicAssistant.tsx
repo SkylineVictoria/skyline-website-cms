@@ -1,8 +1,9 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 type Answer = { answer: string; sources: Array<{ title: string; url: string }> };
-const suggestions = ["Which courses are available?", "How do I apply?", "How can I contact SLIT?"];
+const suggestions = ["Which courses are available?", "How do I apply?", brandText("How can I contact SLIT?")];
 const REQUEST_TIMEOUT_MS = 20_000;
 
 type FunctionError = { message: string; retryAfterMs: number | null };
@@ -137,11 +138,11 @@ export default function PublicAssistant() {
     setOpen((value) => !value);
   };
   return <>
-    <button type="button" aria-expanded={open} aria-controls="public-assistant" onClick={toggleWidget} className="fixed bottom-6 left-6 z-40 rounded-full bg-primary-500 px-4 py-3 text-sm font-semibold text-background-50 shadow-lg hover:bg-primary-600">Ask SLIT</button>
-    {open ? <section id="public-assistant" aria-label="SLIT website assistant" className="fixed bottom-20 left-4 z-50 flex h-[min(38rem,calc(100vh-6rem))] w-[min(32rem,calc(100vw-2rem))] flex-col rounded-xl border border-background-200 bg-background-50 p-4 shadow-xl">
+    <button type="button" aria-expanded={open} aria-controls="public-assistant" onClick={toggleWidget} className="fixed bottom-6 left-6 z-40 rounded-full bg-primary-500 px-4 py-3 text-sm font-semibold text-background-50 shadow-lg hover:bg-primary-600">{brandText("Ask SLIT")}</button>
+    {open ? <section id="public-assistant" aria-label={brandText("SLIT website assistant")} className="fixed bottom-20 left-4 z-50 flex h-[min(38rem,calc(100vh-6rem))] w-[min(32rem,calc(100vw-2rem))] flex-col rounded-xl border border-background-200 bg-background-50 p-4 shadow-xl">
       <div className="shrink-0 border-b border-background-200 pb-3">
-        <h2 className="font-heading text-base font-bold text-foreground-950">SLIT website assistant</h2>
-        <p className="mt-1 text-xs text-foreground-600">Answers use published SLIT information. Please do not share personal or application details.</p>
+        <h2 className="font-heading text-base font-bold text-foreground-950">{brandText("SLIT website assistant")}</h2>
+        <p className="mt-1 text-xs text-foreground-600">{brandText("Answers use published SLIT information. Please do not share personal or application details.")}</p>
       </div>
       <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
       <div className="flex flex-wrap gap-2">{suggestions.map((item) => <button key={item} type="button" onClick={() => void submitQuestion(item)} className="rounded-full border border-background-300 px-2.5 py-1 text-xs text-foreground-700 hover:border-primary-400">{item}</button>)}</div>

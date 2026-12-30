@@ -1,6 +1,7 @@
 // INDUCTION-INTERACTIVE (owner 2026-12-22): the student's address, mobile, email and emergency contact on the induction form: read, and changed
 // here with Edit. Everything else on the form is read-only. A save goes straight to the student profile and its change log.
 // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): fixed rule in fixedRules.ts; the database checks again; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useRef, useState } from "react";
 import AddressFields from "@/components/shared/wizard/AddressFields";
 import EmergencyContactFields from "@/components/shared/wizard/EmergencyContactFields";
@@ -65,7 +66,7 @@ export default function InductionContactCard({ value, canEdit, editing, onEditin
         </div>
         {/* // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value. */}
         <WizardTextField id="induction-email" name="induction_email" label="Email address" type="email" maxLength={254} autoComplete="email" value={draft.email} error={errors.email} onChange={(email) => set({ email })} testId="induction-email">
-          <p className="mt-1 text-xs text-foreground-600">SLIT sends your emails here. Your portal sign-in email stays the same.</p>
+          <p className="mt-1 text-xs text-foreground-600">{brandText("SLIT sends your emails here. Your portal sign-in email stays the same.")}</p>
         </WizardTextField>
       </div>
       <div>

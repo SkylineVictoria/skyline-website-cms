@@ -3,6 +3,7 @@
 // benefits). Rules stay "unverified" until the RTO Manager / CEO verifies them; nothing here invents law. Commission eligibility is the payment
 // plan's switch since COMMISSION-IN-PLANS (owner 2026-12-11): the library plan, then each instalment on the student's Fees & payments.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display and forms; every rule is checked by the acm_* functions.
+import { brandText } from "@/lib/brandText";
 import { Link } from "react-router-dom";
 import { REG_OUTCOME, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, ErrorBox, Grid, Note, Pill, day, melbourneToday, num, str, useAcm, type FieldSpec } from "./kit";
@@ -25,9 +26,9 @@ const STD4_TEXT = {
   legalReference: "National Code of Practice for Providers of Education and Training to Overseas Students 2018, Standards 4.7 and 4.8, inserted by the National Code Amendment (Education Agent Commissions) Instrument 2026 (F2026L00033, registered 20/01/2026, in force 21/01/2026)",
   // rule-policy: regulatory commission-ban-text 2026-12-23 owner (COMMISSION-BAN-TEXT): wording of the law; source https://www.legislation.gov.au/F2026L00033/asmade/text; no configurable value.
   clause: "Standard 4.7 (prohibition); Standard 4.8.1, 4.8.2, 4.8.3 (permitted commission)",
-  criteria: "Standard 4.7: unless Standard 4.8 applies, SLIT must not give an education agent commission (money or any other benefit) for recruiting an overseas student who has commenced studying in a course with another registered provider.",
+  criteria: brandText("Standard 4.7: unless Standard 4.8 applies, SLIT must not give an education agent commission (money or any other benefit) for recruiting an overseas student who has commenced studying in a course with another registered provider."),
   // rule-policy: regulatory commission-ban-text 2026-12-23 owner (COMMISSION-BAN-TEXT): wording of the law; source https://www.legislation.gov.au/F2026L00033/asmade/text; no configurable value.
-  exceptionCriteria: "Standard 4.8: commission may be given for an overseas student (4.8.1) who became an accepted student of SLIT on or before 31 March 2026; (4.8.2) for the courses delivered by SLIT as specified in the CoEs for which the student visa was granted (packaged courses); or (4.8.3) for a course that commences after the student completed their principal course with the other provider. 4.8.2 is recorded as a documented exception with the CoEs as evidence.",
+  exceptionCriteria: brandText("Standard 4.8: commission may be given for an overseas student (4.8.1) who became an accepted student of SLIT on or before 31 March 2026; (4.8.2) for the courses delivered by SLIT as specified in the CoEs for which the student visa was granted (packaged courses); or (4.8.3) for a course that commences after the student completed their principal course with the other provider. 4.8.2 is recorded as a documented exception with the CoEs as evidence."),
   evidence: "Read the authorised version of F2026L00033 (Schedule 1, item 1: Standards 4.7 and 4.8) at https://www.legislation.gov.au/F2026L00033/asmade/text and checked that the criteria and exceptions above match it.",
 };
 function verifyFields(code: string): FieldSpec[] {
@@ -84,7 +85,7 @@ export function ReassignmentsView() {
   const roles = useRoles();
   const q = useAcm<Row>("acm_admin_queues");
   return <div className="space-y-3">
-    <Note>Moving a student to another consultant of the same agency needs one SLIT admin approval. Moving a student to another agency needs the RTO Manager, then the CEO (Finance › Payments › Approvals); the regulatory checks run before and are shown to both. Commission already earned and locked batches stay with the original agency.</Note>
+    <Note>{brandText("Moving a student to another consultant of the same agency needs one SLIT admin approval. Moving a student to another agency needs the RTO Manager, then the CEO (Finance › Payments › Approvals); the regulatory checks run before and are shown to both. Commission already earned and locked batches stay with the original agency.")}</Note>
     <div><ActionForm label="Ask for a reassignment" icon="ri-user-shared-line" testId="acm-reassign-new" disabledWhy={needs(roles, "admin", "rto_manager", "ceo", "accountant")}
       fields={[{ key: "application", label: "Application id", required: true }, { key: "toAgency", label: "New agency id (blank = same agency)" }, { key: "toConsultant", label: "New consultant (portal profile id)" },
         { key: "reason", label: "Reason", type: "textarea", required: true }, { key: "evidence", label: "Evidence (signed student request)" }]}
@@ -95,7 +96,7 @@ export function ReassignmentsView() {
       { label: "Kind", render: (r) => r.kind === "cross_agency" ? "To another agency" : "Within the agency" },
       { label: "From", render: (r) => `${r.fromAgency ?? ""}${r.fromConsultant ? ` · ${r.fromConsultant}` : ""}` }, { label: "To", render: (r) => `${r.toAgency ?? ""}${r.toConsultant ? ` · ${r.toConsultant}` : ""}` },
       { label: "Reason", render: (r) => r.reason }, { label: "Status", render: (r) => <Pill map={GENERIC} value={r.status} /> },
-      { label: "Approvals", render: (r) => (r.approvals ?? []).map((a: Row) => `${a.role.replace("_", " ")}: ${a.status}${a.by ? ` (${a.by})` : ""}`).join(" → ") || "SLIT admin" },
+      { label: "Approvals", render: (r) => (r.approvals ?? []).map((a: Row) => `${a.role.replace("_", " ")}: ${a.status}${a.by ? ` (${a.by})` : ""}`).join(" → ") || brandText("SLIT admin") },
       { label: "", render: (r) => r.status === "pending" && r.kind === "within_agency" ? <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
         <ActionForm label="Approve" variant="primary" testId="acm-reassign-approve" disabledWhy={needs(roles, "admin")} fields={[{ key: "comment", label: "Comment" }]} onRun={(v) => acmDo("acm_reassignment_decide", { p_id: r.id, p_decision: "approve", p_comment: str(v.comment) })} />
         <ActionForm label="Reject" disabledWhy={needs(roles, "admin")} fields={[{ key: "comment", label: "Reason", required: true }]} onRun={(v) => acmDo("acm_reassignment_decide", { p_id: r.id, p_decision: "reject", p_comment: str(v.comment) })} />
@@ -155,8 +156,8 @@ export function ComplianceView() {
       <Grid rows={d?.sla} empty="No service targets running." cols={[{ label: "Application", render: (r) => `${r.reference ?? ""} ${r.student ?? ""}` }, { label: "Agency", render: (r) => r.agencyName ?? "" },
         { label: "Milestone", render: (r) => say(r.milestone) }, { label: "Due", render: (r) => day(r.due) }, { label: "Status", render: (r) => <><Pill map={GENERIC} value={r.status} />{r.pause_reason ? <span className="block text-xs text-foreground-500">{r.pause_reason}</span> : null}</> },
         { label: "", render: (r) => ["running", "paused"].includes(r.status) ? <span onClick={(e) => e.stopPropagation()}><ActionForm label="Update" disabledWhy={needs(roles, "admin", "rto_manager", "ceo", "accountant")}
-          fields={[{ key: "action", label: "Action", type: "select", options: r.status === "running" ? [["complete", "Done"], ["pause", "Pause (waiting for someone outside SLIT)"], ["cancel", "Cancel"]] : [["resume", "Resume"], ["complete", "Done"], ["cancel", "Cancel"]] },
-            { key: "reason", label: "What SLIT is waiting for (pause)" }]} onRun={(v) => acmDo("acm_sla_update", { p_id: r.id, p_action: v.action, p_reason: str(v.reason) })} /></span> : null }]} />
+          fields={[{ key: "action", label: "Action", type: "select", options: r.status === "running" ? [["complete", "Done"], ["pause", brandText("Pause (waiting for someone outside SLIT)")], ["cancel", "Cancel"]] : [["resume", "Resume"], ["complete", "Done"], ["cancel", "Cancel"]] },
+            { key: "reason", label: brandText("What SLIT is waiting for (pause)") }]} onRun={(v) => acmDo("acm_sla_update", { p_id: r.id, p_action: v.action, p_reason: str(v.reason) })} /></span> : null }]} />
     </Box>
 
     <Box title="Retention (no automatic deletion)" testId="acm-retention" actions={<span className="flex flex-wrap gap-2">

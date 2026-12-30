@@ -1,5 +1,6 @@
 // PAYROLL-ONE-PLACE (owner 2026-12-29): Payroll setup, a drawer used once: the Xero connection, pay items, a payroll calendar per pay schedule, leave type matches, the default super fund, who is who in Xero, and the CSV backup.
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screen only; matching, filling and adding are decided on the server (fixedRules.ts); no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import HrDrawer, { ConfirmDialog } from "@/components/hr/HrDrawer";
@@ -95,7 +96,7 @@ export default function PayrollSetup({ periodId, xeroError = "", onClose }: { pe
     };
     return <div className="space-y-3" data-testid="xero-link">
       <Saved text={notice} onDone={() => setNotice("")} testId="xero-link-notice" />
-      {lost ? <Message strong title="Reconnect Xero." testId="xero-lost" action={<Button size="sm" aria-busy={busy === "signin" || undefined} disabled={waiting} onClick={() => void signIn()} data-testid="xero-lost-button">{busy === "signin" ? "Opening Xero…" : "Reconnect Xero"}</Button>}>Skyline has no access to an organisation in Xero now. This happens when the Demo Company was reset or the access was taken away in Xero.</Message>
+      {lost ? <Message strong title="Reconnect Xero." testId="xero-lost" action={<Button size="sm" aria-busy={busy === "signin" || undefined} disabled={waiting} onClick={() => void signIn()} data-testid="xero-lost-button">{busy === "signin" ? "Opening Xero…" : "Reconnect Xero"}</Button>}>{brandText("Skyline has no access to an organisation in Xero now. This happens when the Demo Company was reset or the access was taken away in Xero.")}</Message>
         : error ? <p role="alert" className={ALERT} data-testid="xero-link-error">{error}</p> : null}
       {/* // rule-policy: technical xero-sign-in-read 2026-12-28 owner (XERO-SIGN-IN-READ): screen only; the access is read from the Xero sign-in on the server; no configurable value. */}
       <Section title="Connection" {...section("connection")} note={s.tenantName ? <><span data-testid="xero-organisation">{s.tenantName}</span> · read {fmtDateTime(s.syncedAt)}</> : connected ? "Not read yet." : "Connect Xero to match your staff and send their hours."}
@@ -128,13 +129,13 @@ export default function PayrollSetup({ periodId, xeroError = "", onClose }: { pe
           <div className="max-w-sm"><Field label="Default super fund (optional)" hint="Used only when it is chosen on a person's payroll form."><Select value={s.defaultSuperFundId ?? ""} disabled={waiting} onChange={(e) => void setting("defaultSuperFundId", e.target.value)} data-testid="xero-super-fund">
           <option value="">None</option>{(s.superFunds ?? []).filter((q) => q.type !== "SMSF").map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Select></Field></div></Section>
 
-        <Section title="Leave types" {...section("leave")}><div data-testid="leave-xero-match"><p className="text-sm text-foreground-600">Approved leave goes to Xero under this type. Paid leave needs a paid type; without one it stops that person. Skyline keeps the leave balances.</p>
+        <Section title="Leave types" {...section("leave")}><div data-testid="leave-xero-match"><p className="text-sm text-foreground-600">{brandText("Approved leave goes to Xero under this type. Paid leave needs a paid type; without one it stops that person. Skyline keeps the leave balances.")}</p>
           <ul className="mt-1 divide-y divide-background-200">{(s.skylineLeaveTypes ?? []).map((t) => { const theirs = (s.leaveTypes ?? []).filter((q) => q.isPaid === t.isPaid), hint = t.xeroLeaveTypeId ? null : likelyLeave(t.name, theirs), picked = s.leaveTypes?.find((q) => q.id === t.xeroLeaveTypeId), days = /^day/i.test(picked?.units ?? "");
             return <li key={t.id} className="grid grid-cols-1 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-start"><div className="min-w-0 text-sm"><b>{t.name}</b>{t.isPaid ? "" : " (unpaid)"}{t.xeroLeaveTypeId ? null : <> <Badge tone={t.isPaid ? "primary" : "muted"}>{t.isPaid && !hint ? "Needs a paid leave type in Xero" : "Not matched"}</Badge></>}
               {/* HR-CASUAL-LEAVE-2: casual staff need no match of their own for these two */}
               {t.casualUnpaid ? <span className="block text-foreground-600" data-testid={`leave-xero-casual-${t.code}`}>Unpaid for casual staff. {unpaidIs ? `Theirs goes to Xero as ${unpaidIs}; no match is needed for them here.` : "Theirs is not sent until Unpaid leave is matched."}</span> : null}
               {hint ? <span className="mt-1 flex flex-wrap items-center gap-2">Is it {hint.name}?<Button size="sm" disabled={waiting} onClick={() => void act("leave", async () => setS(await xeroLeaveMap(t.id, hint.id)))} data-testid={`leave-xero-confirm-${t.code}`}>Confirm</Button></span> : null}
-              {days ? <span className="block text-foreground-900">Counted in days in Xero. Skyline sends hours: change it to hours in Xero.</span> : null}</div>
+              {days ? <span className="block text-foreground-900">{brandText("Counted in days in Xero. Skyline sends hours: change it to hours in Xero.")}</span> : null}</div>
               <Select aria-label={`Xero leave type for ${t.name}`} value={t.xeroLeaveTypeId ?? ""} disabled={waiting} onChange={(e) => void act("leave", async () => setS(await xeroLeaveMap(t.id, e.target.value || null)))} data-testid={`leave-xero-${t.code}`}><option value="">Not matched</option>{theirs.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</Select></li>; })}</ul></div></Section>
 
         <Section title="Staff" {...section("staff")} note={`${s.staff.length - left.staff} of ${s.staff.length} ready to be paid`}>
@@ -175,7 +176,7 @@ export default function PayrollSetup({ periodId, xeroError = "", onClose }: { pe
     {open ? <PayrollDrawer key={open} profileId={open} onClose={() => { setOpen(""); void load(); }} onDone={setNotice} /> : null}
     <ConfirmDialog tone="primary" open={!!other} title="Is this the same person?" confirmLabel="Yes, the same person" message={other?.text ?? ""} onCancel={() => setOther(null)} onConfirm={() => { const o = other; setOther(null); if (o) void map(o.person, o.id, true); }} />
     <ConfirmDialog tone="primary" open={!!switchTo} title="Use another organisation?" confirmLabel="Switch and clear" onCancel={() => setSwitchTo("")} onConfirm={() => { const id = switchTo; setSwitchTo(""); void read(id); }}
-      message={`Skyline will use ${s?.organisations.find((o) => o.id === switchTo)?.name ?? "it"} from now on. The staff matches, pay items, payroll calendars and leave type matches of ${s?.tenantName ?? "the old one"} are cleared. What was sent before is kept.`} /></>;
+      message={brandText(`Skyline will use ${s?.organisations.find((o) => o.id === switchTo)?.name ?? "it"} from now on. The staff matches, pay items, payroll calendars and leave type matches of ${s?.tenantName ?? "the old one"} are cleared. What was sent before is kept.`)} /></>;
 }
 /** The order in which the matches are worked through. */
 function at(p: XeroPerson) { return XERO_GROUPS.findIndex((g) => g.of.includes(p.status)); }

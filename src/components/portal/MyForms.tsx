@@ -2,6 +2,7 @@
 // (student, staff or agent), and what they have sent. One panel for the three workspaces: it reads the questions of the published version from
 // the server, shows them with the shared question inputs and checks, keeps a draft, and sends the answers. A new form needs no change here.
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
@@ -143,7 +144,7 @@ export function MyFormsGate() {
       <div className="space-y-4 text-sm">
         {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
         <p className="text-foreground-600">Questions marked * must be answered. {open.allow_changes ? "You can change your answer while the form is open." : open.repeatable ? "You can send this form again when you need to." : "You send this form once."}{open.sends ? ` Sending it makes a ${open.sends.toLowerCase()}.` : ""}</p>
-        {open.anonymous ? <p className="rounded-md border border-background-200 bg-background-50 p-2 text-foreground-700" data-testid="my-form-anonymous">Your answer is anonymous: SLIT staff do not see who gave it. The system only records that you have answered, so each person answers once.</p> : null}
+        {open.anonymous ? <p className="rounded-md border border-background-200 bg-background-50 p-2 text-foreground-700" data-testid="my-form-anonymous">{brandText("Your answer is anonymous: SLIT staff do not see who gave it. The system only records that you have answered, so each person answers once.")}</p> : null}
         {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
         {draftNote ? <p role="status" className="text-xs text-foreground-600" data-testid="my-form-draft">{draftNote}</p> : null}
         {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700" data-testid="my-form-error">{error}</p> : null}

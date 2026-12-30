@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { listAgencyMembers, ROLE_LABELS, type AgencyMemberRow } from "@/pages/agency/lib/portalData";
@@ -58,7 +59,7 @@ export default function AgencyProfilePage() {
       <PageHeading
         eyebrow="Agency Profile"
         title={agency.name}
-        description="Agency information and team members. Agency and role changes are managed by SLIT Administration."
+        description={brandText("Agency information and team members. Agency and role changes are managed by SLIT Administration.")}
       />
 
       <section className="mt-6 rounded-card border border-background-200 bg-background-50 p-6">

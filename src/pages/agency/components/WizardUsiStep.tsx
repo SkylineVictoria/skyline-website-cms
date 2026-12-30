@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { WizardTextField } from "@/components/shared/wizard/fields";
@@ -351,8 +352,8 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
         <label className="flex items-start gap-2 rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm text-foreground-800">
           <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-500" checked={ticking ?? permitted} disabled={(!!busy && busy !== "locate") || !state.canConsent} onChange={(e) => void setPermission(e.target.checked)} data-testid="usi-consent" />
           <span>
-            {isStudent ? "I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application."
-              : "The student permits Skyline Institute of Technology to find or create their USI with the USI Registry using the details in this application."}
+            {isStudent ? brandText("I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application.")
+              : brandText("The student permits Skyline Institute of Technology to find or create their USI with the USI Registry using the details in this application.")}
             {permitted && state.consentByName ? <span className="block text-xs text-foreground-500">Recorded {when(state.consentAt)} by {state.consentByName}.</span> : null}
             {!permitted && state.consentWithdrawnAt ? <span className="block text-xs text-foreground-500" data-testid="usi-consent-withdrawn">Unticked {when(state.consentWithdrawnAt)}{state.consentWithdrawnByName ? ` by ${state.consentWithdrawnByName}` : ""}: no search is made.</span> : null}
           </span>
@@ -408,11 +409,11 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
             <button type="button" className={LINK} onClick={focusField} data-testid="usi-enter-mine">{isStudent ? "Enter my USI" : "Enter the student's USI"}</button>
-            {state?.createRequestedAt ? <span className="text-emerald-900" data-testid="usi-create-requested">Asked Skyline to create the USI on {when(state.createRequestedAt)}.</span>
+            {state?.createRequestedAt ? <span className="text-emerald-900" data-testid="usi-create-requested">{brandText("Asked Skyline to create the USI on")} {when(state.createRequestedAt)}.</span>
               : <button type="button" className={LINK} disabled={!!busy || !permitted} onClick={() => void setPermission(true, true)} data-testid="usi-dont-have">I don't have a USI</button>}
             {canSearch && permitted && lastOutcome !== "exact" ? <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate(true)} data-testid="usi-search-again">Search again</button> : null}
           </div>
-          {state?.createRequestedAt ? <p className="text-xs">SLIT staff create the USI with {their} identity document when they review the application.</p> : null}
+          {state?.createRequestedAt ? <p className="text-xs">{brandText("SLIT staff create the USI with")} {their} identity document when they review the application.</p> : null}
         </div>
       ) : null}
 

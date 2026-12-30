@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
@@ -51,7 +52,7 @@ export default function AxcelerateConnection({ connectionId, ensureConnection, b
     onNotice('aXcelerate connection verified.');
   });
   const clear = () => perform(async () => {
-    if (!connectionId || !window.confirm('Disconnect aXcelerate? The saved tokens are deleted from Skyline (nothing changes in aXcelerate).')) return;
+    if (!connectionId || !window.confirm(brandText('Disconnect aXcelerate? The saved tokens are deleted from Skyline (nothing changes in aXcelerate).'))) return;
     await rpc('integration_axcelerate_clear', { p_connection: connectionId });
     reset(); await refresh(connectionId);
     onNotice('aXcelerate disconnected.');
@@ -92,6 +93,6 @@ export default function AxcelerateConnection({ connectionId, ensureConnection, b
         {saved && <Button type="button" variant="outline" disabled={busy} onClick={reset}>Cancel</Button>}
       </div>
     </form>}
-    {saved && <p className="text-sm text-foreground-600">Skyline only reads from aXcelerate (GET requests on a fixed list); nothing is ever sent back. Imports run from the <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/axcelerate">aXcelerate Import centre</Link>.</p>}
+    {saved && <p className="text-sm text-foreground-600">{brandText("Skyline only reads from aXcelerate (GET requests on a fixed list); nothing is ever sent back. Imports run from the")} <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/axcelerate">aXcelerate Import centre</Link>.</p>}
   </div>;
 }

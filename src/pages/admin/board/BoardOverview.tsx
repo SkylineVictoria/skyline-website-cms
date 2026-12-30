@@ -1,6 +1,7 @@
 // BOARD-STAFF-POSTS (owner 2026-12-24: "it looks very dull and empty"): the first screen of the Student board for staff. What waits for them,
 // then the board as students see it; an empty board shows what to post first.
 // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): what the overview shows; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useState, type ReactNode } from "react";
 import { Card } from "@/pages/admin/components/ui";
 import { day, newsKind, topicOf, useBoardData, type Ad, type News, type Topic } from "@/lib/board";
@@ -25,7 +26,7 @@ export default function BoardOverview({ admin, toApprove, onPost, go }: { admin:
       {(admin && toApprove) || d.waitingForSlit ? <div className="flex flex-wrap gap-3">
         {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
         {admin && toApprove ? <Todo icon="ri-checkbox-multiple-line" onClick={() => go("approve")} testId="board-todo-approve">{toApprove === 1 ? "1 item waits" : `${toApprove} items wait`} for your approval</Todo> : null}
-        {d.waitingForSlit ? <Todo icon="ri-chat-3-line" onClick={() => go("jobs")} testId="board-todo-answer">{d.waitingForSlit === 1 ? "1 student waits" : `${d.waitingForSlit} students wait`} for an answer from SLIT</Todo> : null}
+        {d.waitingForSlit ? <Todo icon="ri-chat-3-line" onClick={() => go("jobs")} testId="board-todo-answer">{d.waitingForSlit === 1 ? "1 student waits" : `${d.waitingForSlit} students wait`} {brandText("for an answer from SLIT")}</Todo> : null}
       </div> : null}
       {bare ? <Card className="p-6" ><div data-testid="board-overview-empty">
         <p className="font-heading text-lg font-bold text-foreground-950">Nothing is on the board yet</p>

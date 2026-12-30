@@ -1,5 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
-import { resolveTenantSite } from "@/lib/tenantSite";
+import { rto } from "@/lib/rto";
 import { ruleNumber } from "@/lib/businessRules";
 import { isTemplateAsset } from "../../supabase/functions/_shared/rich-html";
 import { LETTER_GROUPS, expandLetterBlocks, letterKeys, letterResolver, withChargeValues, withCourseValues, type LetterGroup, type LetterValue, type LetterVariable, type ManualFill } from "../../supabase/functions/_shared/letter-variables";
@@ -148,8 +148,7 @@ export async function uploadTemplateAsset(blob: Blob): Promise<string> {
   const picture = await asPngOrJpeg(blob);
   const maxMb = ruleNumber("cms.letter_picture_limit_mib", 2);
   if (picture.size > maxMb * 1024 * 1024) throw new Error(`The picture is larger than ${maxMb} MB. Use a smaller one (a logo about 600 pixels wide is plenty).`);
-  const tenant = await resolveTenantSite().catch(() => null);
-  const path = `${tenant?.tenantId ?? "default"}/${crypto.randomUUID()}.${picture.type === "image/png" ? "png" : "jpg"}`;
+  const path = `${rto().founding ? "default" : rto().id}/${crypto.randomUUID()}.${picture.type === "image/png" ? "png" : "jpg"}`;
   const { error } = await supabase.storage.from(TEMPLATE_ASSETS_BUCKET).upload(path, picture, { upsert: false, contentType: picture.type, cacheControl: "31536000" });
   if (error) throw new Error(`The picture could not be uploaded: ${error.message}`);
   return supabase.storage.from(TEMPLATE_ASSETS_BUCKET).getPublicUrl(path).data.publicUrl;

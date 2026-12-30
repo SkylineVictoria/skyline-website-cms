@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { FieldError, WIZARD_LABEL as LABEL } from "@/components/shared/wizard/fields";
 import { PR_ANSWER, isDomesticPassport } from "@/pages/agency/lib/residency";
 
@@ -45,7 +46,7 @@ export function ResidencyQuestions({ issuingCountry, answers, errors, onChange, 
     return (
       <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-residency-pr-visa">
         {/* // rule-policy: technical pr-from-visa 2026-12-08 owner (PR-FROM-VISA): the note shown instead of the question; wording only, no configurable value. */}
-        <i className="ri-checkbox-circle-line" aria-hidden="true" /> Permanent visa (subclass {prSubclass}) uploaded: an Australian permanent resident, a <strong>domestic</strong> student. SLIT verifies it before approval.
+        <i className="ri-checkbox-circle-line" aria-hidden="true" /> Permanent visa (subclass {prSubclass}) uploaded: an Australian permanent resident, a <strong>domestic</strong> {brandText("student. SLIT verifies it before approval.")}
       </p>
     );
   }
@@ -55,7 +56,7 @@ export function ResidencyQuestions({ issuingCountry, answers, errors, onChange, 
     return (
       <p className="mt-5 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="wizard-residency-temp-visa">
         <i className="ri-earth-line" aria-hidden="true" /> Visa subclass {tempSubclass} uploaded: not a permanent visa, so an <strong>international</strong> student.
-        The course is offered as <strong>CoE</strong>. SLIT checks the visa before approval.
+        The course is offered as <strong>CoE</strong>{brandText(". SLIT checks the visa before approval.")}
       </p>
     );
   }
@@ -65,14 +66,12 @@ export function ResidencyQuestions({ issuingCountry, answers, errors, onChange, 
       <YesNo name={PR_ANSWER} label="Are you an Australian permanent resident?" value={pr} error={errors[PR_ANSWER]} onChange={(value) => onChange(PR_ANSWER, value)} />
       {pr === "Yes" ? (
         <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="wizard-residency-domestic">
-          <i className="ri-checkbox-circle-line" aria-hidden="true" /> Permanent resident: a <strong>domestic</strong> student. Next, upload the PR visa grant notice;
-          it is read and checked, and SLIT verifies it before approval.
+          <i className="ri-checkbox-circle-line" aria-hidden="true" /> Permanent resident: a <strong>domestic</strong> {brandText("student. Next, upload the PR visa grant notice; it is read and checked, and SLIT verifies it before approval.")}
         </p>
       ) : null}
       {pr === "No" ? (
         <p className="rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid="wizard-residency-international">
-          <i className="ri-earth-line" aria-hidden="true" /> An <strong>international</strong> student. Next, upload the current Australian visa grant notice
-          or VEVO record so SLIT can see the visa status. The course is offered as <strong>CoE</strong>.
+          <i className="ri-earth-line" aria-hidden="true" /> An <strong>international</strong> {brandText("student. Next, upload the current Australian visa grant notice or VEVO record so SLIT can see the visa status. The course is offered as")} <strong>CoE</strong>.
         </p>
       ) : null}
     </div>

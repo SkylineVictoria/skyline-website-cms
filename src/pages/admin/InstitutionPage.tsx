@@ -1,7 +1,7 @@
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { currentTenantSite } from "@/lib/tenantSite";
+import { rto } from "@/lib/rto";
 import { useToast } from "@/pages/admin/components/toastContext";
 import ConfigurationPanel from "@/pages/admin/components/ConfigurationPanel";
 import PlatformPanel from "@/pages/admin/components/PlatformPanel";
@@ -40,7 +40,7 @@ function failure(error: { code?: string; message?: string }): string {
 
 export default function InstitutionPage() {
   const { push } = useToast();
-  const tenantId = currentTenantSite()?.tenantId ?? null;
+  const tenantId = rto().id;
   const [tab, setTab] = useState("details");
   const [data, setData] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState(false);

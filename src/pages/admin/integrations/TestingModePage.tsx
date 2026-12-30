@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -64,7 +65,7 @@ export default function TestingModePage() {
           <Card>
             <div className="grid gap-4 md:grid-cols-3">
               {/* // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): email / texts only to the testing-mode allow-list; no configurable value. */}
-              <Field label="Allowed domains" hint="One per line, without @. The whole domain after @ must match: slit.edu.au does not cover student.slit.edu.au.">
+              <Field label="Allowed domains" hint={brandText("One per line, without @. The whole domain after @ must match: slit.edu.au does not cover student.slit.edu.au.")}>
                 <TextArea rows={5} value={domains} onChange={(e) => setDomains(e.target.value)} data-testid="testing-domains" />
               </Field>
               {/* // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): email / texts only to the testing-mode allow-list; no configurable value. */}

@@ -1,6 +1,7 @@
 // STUDENT-SUPPORT-REGISTER (owner 2026-12-25): the audit PDFs, drawn in the browser: the register (one block per case, so that no words are cut) and one case with its
 // support provided, linked communications and full history. Every page says which filters were used, when it was made and by whom.
 // rule-policy: technical student-support 2026-12-25 owner (STUDENT-SUPPORT-REGISTER): how the PDFs are laid out; no configurable value.
+import { brandText } from "./brandText";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { siteFonts, type FontLoader } from "./careerPdf";
@@ -64,7 +65,7 @@ class Sheet {
 }
 async function sheet(title: string, sub: string, fonts: FontLoader): Promise<Sheet> {
   const doc = await PDFDocument.create();
-  doc.setTitle(title); doc.setCreator("Skyline"); doc.setAuthor("Skyline Institute of Technology");
+  doc.setTitle(title); doc.setCreator(brandText("Skyline")); doc.setAuthor(brandText("Skyline Institute of Technology"));
   let text: Face, bold: Face;
   try {
     doc.registerFontkit(fontkit);
@@ -74,7 +75,7 @@ async function sheet(title: string, sub: string, fonts: FontLoader): Promise<She
   } catch { text = { font: await doc.embedFont(StandardFonts.Helvetica), has: null }; bold = { font: await doc.embedFont(StandardFonts.HelveticaBold), has: null }; } // the export never fails for a font
   const s = new Sheet(doc, text, bold);
   s.page.drawRectangle({ x: M, y: H - M - 2, width: 34, height: 3, color: BRAND }); s.y -= 10;
-  s.write("Skyline Institute of Technology", { size: 8.5, soft: true, gap: 0 }); s.write(title, { size: 17, bold: true, gap: 2 }); s.write(sub, { soft: true, gap: 6 }); s.rule();
+  s.write(brandText("Skyline Institute of Technology"), { size: 8.5, soft: true, gap: 0 }); s.write(title, { size: 17, bold: true, gap: 2 }); s.write(sub, { soft: true, gap: 6 }); s.rule();
   return s;
 }
 const caseFacts = (c: CaseFull): [string, string | null][] => [["Student", c.student], ["Student ID", c.studentNumber], ["Course", [c.courseCode, c.course].filter(Boolean).join(" ")], ["Qualification", [c.qualificationStatus, c.qualificationStart ? `starts ${dayText(c.qualificationStart)}` : ""].filter(Boolean).join(", ")],
@@ -119,10 +120,10 @@ export async function casePdf(d: ExportData, fonts: FontLoader = siteFonts): Pro
     s.room(34); s.write(`${timeText(l.at)}  ${SOURCE_WORD[l.source]}${l.ref ? ` ${l.ref}` : ""}: ${l.subject}`, { bold: true, gap: 0 });
     if (l.removedAt) s.write(`Taken off ${timeText(l.removedAt)} by ${l.removedBy ?? "staff"}: ${l.removedReason}`, { size: 8.5, soft: true, gap: 1 });
     if (l.messages) l.messages.filter((m) => m.kind !== "event").forEach((m) => { s.write(m.body, { gap: 0 }); s.write([`${m.by}, ${timeText(m.at)}`, m.internal ? "internal note" : m.fromStaff ? "from staff" : "from the student", m.attachments.length ? `files: ${m.attachments.map((a) => a.name).join(", ")}` : ""].filter(Boolean).join("; "), { size: 8.5, soft: true, gap: 5 }); });
-    else { s.write(l.body || "No words were kept for this one.", { gap: 0 }); s.write(`${l.direction === "in" ? "From" : "Sent by"} ${l.sender ?? "Skyline"}`, { size: 8.5, soft: true, gap: 5 }); }
+    else { s.write(l.body || "No words were kept for this one.", { gap: 0 }); s.write(`${l.direction === "in" ? "From" : "Sent by"} ${l.sender ?? brandText("Skyline")}`, { size: 8.5, soft: true, gap: 5 }); }
   });
   s.head("Full history");
-  c.history.forEach((h) => { s.room(30); s.write(`${timeText(h.at)}  ${h.action}`, { bold: true, gap: 0 }); const lines = changeLines(h); if (lines.length) s.write(lines.join("\n"), { size: 9, gap: 0 }); s.write([h.by ?? "Skyline", h.reason ? `reason: ${h.reason}` : ""].filter(Boolean).join("; "), { size: 8.5, soft: true, gap: 6 }); });
+  c.history.forEach((h) => { s.room(30); s.write(`${timeText(h.at)}  ${h.action}`, { bold: true, gap: 0 }); const lines = changeLines(h); if (lines.length) s.write(lines.join("\n"), { size: 9, gap: 0 }); s.write([h.by ?? brandText("Skyline"), h.reason ? `reason: ${h.reason}` : ""].filter(Boolean).join("; "), { size: 8.5, soft: true, gap: 6 }); });
   s.finish(foot(d, `Case ${c.caseNo}`));
   return s.doc.save();
 }

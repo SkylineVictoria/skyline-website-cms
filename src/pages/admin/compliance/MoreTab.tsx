@@ -4,6 +4,7 @@
  * loading / error + Try again; a record opens in its drawer (?open=<kind>:<id>, new: <kind>:new) with "Discard changes?" inside, its file and
  * its history. Admins and RTO Managers keep the registers, the CEO reads and approves strategies with a signature, Switch view is read-only.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -152,7 +153,7 @@ function Fields({ kind, f, setF, data, today, hint }: { kind: MoreKind; f: MoreF
     <Field label="Person (optional)"><input className={input} maxLength={200} value={f.person} onChange={t("person")} data-testid="more-person" /></Field>
     <Field label="How"><select className={input} value={f.how} onChange={t("how")} data-testid="more-how"><option value="">Choose…</option>{HOW.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
     <Field label="What they said"><textarea className={area} rows={3} maxLength={4000} value={f.whatSaid} onChange={t("whatSaid")} data-testid="more-said" /></Field>
-    <Field label="What SLIT changed (optional)"><textarea className={area} rows={2} maxLength={4000} value={f.whatChanged} onChange={t("whatChanged")} data-testid="more-changed" /></Field>
+    <Field label={brandText("What SLIT changed (optional)")}><textarea className={area} rows={2} maxLength={4000} value={f.whatChanged} onChange={t("whatChanged")} data-testid="more-changed" /></Field>
     <Field label="Courses it applies to" hint="None ticked = all courses."><MultiPick options={courseOpts} value={f.courseIds} onChange={(v) => setF({ ...f, courseIds: v })} testId="more-courses" empty="No course yet." /></Field>
   </>;
   if (kind === "marketing") return <>
@@ -246,7 +247,7 @@ function RecordDrawer({ r, data, access, today, course, onOpen, onClose }: { r: 
       ["Duration", r.duration], ["Resources", r.resources], ["Trainers", r.trainers], ["Assessment", r.assessment],
       ["Industry input", r.engagement_ids.length ? <span className="flex flex-col items-start">{r.engagement_ids.map((id) => { const e = data.rows.find((x) => x.id === id); return <button key={id} type="button" className="text-left font-semibold text-primary-700 underline" onClick={() => onOpen(`engagement:${id}`)}>{e ? `${fmt(e.on_date)} · ${e.organisation}` : "Engagement record"}</button>; })}</span> : "—"],
       ["Approval", r.approved_on ? `Approved ${fmt(r.approved_on)} by ${r.approver_name}` : "Not approved yet"]]
-    : r.kind === "engagement" ? [["Date", fmt(r.on_date)], ["Organisation", r.organisation], ["Person", r.person], ["How", label(HOW, r.how)], ["What they said", r.what_said], ["What SLIT changed", r.what_changed],
+    : r.kind === "engagement" ? [["Date", fmt(r.on_date)], ["Organisation", r.organisation], ["Person", r.person], ["How", label(HOW, r.how)], ["What they said", r.what_said], [brandText("What SLIT changed"), r.what_changed],
       ["Courses", (r.course_ids ?? []).map(course).join("\n") || "All courses"],
       ["Used in strategies", data.rows.filter((x) => x.kind === "tas" && x.engagement_ids.includes(r.id)).map((x) => `${course(x.course_id)} v${x.course_version}`).join("\n") || "—"]]
     : r.kind === "marketing" ? [["Date", fmt(r.on_date)], ["What was checked", label(ITEM_KINDS, r.item_kind)], ["Which one", r.item], ["Found", r.result === "ok" ? "OK" : "To fix"], ["What needs fixing", r.fix_note], ["Fix done", fmt(r.fixed_on)]]

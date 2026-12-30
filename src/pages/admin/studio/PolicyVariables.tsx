@@ -1,5 +1,6 @@
 // POLICY-STEPS: the Variables step of a new policy: the details that change per document, found in the text.
 // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the variables of a new policy; display only.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { loadCatalogue } from "@/lib/studioTemplates";
 import type { StudioContent, StudioVersion } from "@/lib/studioApi";
@@ -14,7 +15,7 @@ const day = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: 
 /** A sample value for the preview: the catalogue's sample, else one made from the name (dates, the college, the policy). */
 function sampleFor(k: string, c: DataSource | undefined, org: string, name: string, next: string): string {
   if (c?.sample) return c.sample;
-  if (/organisation|college|rto_name/.test(k)) return org || "Skyline Institute of Technology";
+  if (/organisation|college|rto_name/.test(k)) return org || brandText("Skyline Institute of Technology");
   if (/next.*(review|date)/.test(k)) { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return day(d); }
   if (/date|reviewed|effective|approved_on/.test(k)) return day(new Date());
   if (/policy_(title|name)|document_title/.test(k)) return name;

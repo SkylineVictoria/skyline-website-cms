@@ -7,6 +7,7 @@
  * unit check there: a workbook naming another unit than the one selected asks for Switch or Keep). Opened from a unit (pre-selected,
  * locked), the workbook is still read first. "Choose the unit first" keeps the old order (the PDF is uploaded on the tab).
  */
+import { brandText } from "@/lib/brandText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
@@ -94,11 +95,11 @@ export default function NewAssessmentDialog({ courseId = "", unitId = "", course
   const notes: string[] = [];
   if (found) {
     if (!found.qualification) notes.push(courseId ? "" : "No qualification code was found in the workbook: choose the qualification.");
-    else if (!courseId && matchingCourses.length === 0 && courses) notes.push(`${found.qualification} (read from the workbook) is not a qualification in Skyline: choose the qualification.`);
-    else if (!courseId && matchingCourses.length > 1) notes.push(`More than one qualification in Skyline has the code ${found.qualification}: choose the right one.`);
+    else if (!courseId && matchingCourses.length === 0 && courses) notes.push(brandText(`${found.qualification} (read from the workbook) is not a qualification in Skyline: choose the qualification.`));
+    else if (!courseId && matchingCourses.length > 1) notes.push(brandText(`More than one qualification in Skyline has the code ${found.qualification}: choose the right one.`));
     if (!found.unit) notes.push(unitId ? "No unit code was found in the workbook." : "No unit code was found in the workbook: choose the unit.");
     else if (unitId && unitRow && unitRow.code.trim().toUpperCase() !== found.unit) notes.push(`This workbook is for ${found.unit}. You chose ${unitRow.code}. Upload the right file or switch to ${found.unit}.`);
-    else if (!unitId && unitList && course && !matchingUnit) notes.push(`${found.unit} (read from the workbook) is not a unit of ${courseRow?.code ?? "this qualification"} in Skyline: choose the unit.`);
+    else if (!unitId && unitList && course && !matchingUnit) notes.push(brandText(`${found.unit} (read from the workbook) is not a unit of ${courseRow?.code ?? "this qualification"} in Skyline: choose the unit.`));
     else if (!unitId && unit && unitRow && unitRow.code.trim().toUpperCase() !== found.unit) notes.push(`This workbook is for ${found.unit}. You chose ${unitRow.code}. Upload the right file or switch to ${found.unit}.`);
   }
   const shownNotes = notes.filter(Boolean);

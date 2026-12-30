@@ -1,6 +1,7 @@
 // PAYMENT-CHARTS (owner 2026-12-09, charts 01 and 04): the Qualification's overdue case (first warning, second warning, final notice,
 // urgent RTO Manager review), the late fees so far, the one combined payment request and the permanent pay link, and the holds that pause
 // warnings and new late fees. Release a hold here (Admin, RTO Manager or CEO; the database checks it).
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import PictureCardDrawer from "@/components/ui/PictureCardDrawer";
 import { drawShareCard } from "@/lib/shareCard";
@@ -36,7 +37,7 @@ export default function OverduePanel({ overdue, can, onChanged }: { overdue: Ove
       <span className="text-foreground-700">Pay page (always the current amount)</span>
       <Button size="sm" variant="outline" icon="ri-share-forward-line" data-testid="payments-pay-card" onClick={() => setPaying(true)}>Share pay card</Button>
       {paying ? <PictureCardDrawer testId="pay-card-drawer" onClose={() => setPaying(false)} alt="Card that opens the student's pay page"
-        message="Your Skyline Institute of Technology fees. Scan the code on the card to see the amount and pay."
+        message={brandText("Your Skyline Institute of Technology fees. Scan the code on the card to see the amount and pay.")}
         make={(inst) => drawShareCard({ kind: "Fees", title: "Pay your fees", lead: "See the current amount and pay online", url: overdue.payLink!, scan: "Scan to pay", fileName: "Pay fees" }, inst)}>
         <p>Send it only to this student. The card shows no name or amount; the page always shows what is owed now.</p></PictureCardDrawer> : null}
     </div> : null}

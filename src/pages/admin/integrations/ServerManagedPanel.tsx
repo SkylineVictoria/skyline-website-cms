@@ -1,7 +1,8 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from 'react';
 import LoadingState from '@/components/ui/LoadingState';
 import { supabase } from '@/pages/admin/lib/supabase';
-import { currentTenantSite } from '@/lib/tenantSite';
+import { rto } from '@/lib/rto';
 import { date } from './state';
 import type { ServerSecret } from './api';
 
@@ -21,7 +22,7 @@ const usage: Record<string, readonly string[]> = {
 };
 
 function OpenAIActivity() {
-  const tenantId = currentTenantSite()?.tenantId ?? null;
+  const tenantId = rto().id;
   const [activity, setActivity] = useState<{ time: string | null } | null>(null);
 
   useEffect(() => {
@@ -30,7 +31,7 @@ function OpenAIActivity() {
       // rule-policy: security integration-usage-metadata Existing tenant policies govern read-only usage timestamps.
       const query = supabase.from('public_assistant_usage_events')
         .select('created_at').eq('kind', 'embedding').order('created_at', { ascending: false }).limit(1);
-      const result = await (tenantId ? query.eq('tenant_id', tenantId) : query.is('tenant_id', null)).maybeSingle();
+      const result = await query.eq('tenant_id', tenantId).maybeSingle();
       if (current) setActivity({ time: result.error ? null : result.data?.created_at ?? null });
     }
     void loadActivity();
@@ -91,7 +92,7 @@ export default function ServerManagedPanel({ providerId, isAdmin, secrets }: { p
       {isAdmin && (secrets?.length ? (
         <section className="space-y-2" aria-label="Secrets to set">
           <h3 className="font-semibold">Settings to enter at handover</h3>
-          <p className="text-sm text-foreground-600">SLIT enters these names and their values in the Supabase project (Edge Functions › Secrets). Only whether each one is set is shown here, never its value.</p>
+          <p className="text-sm text-foreground-600">{brandText("SLIT enters these names and their values in the Supabase project (Edge Functions › Secrets). Only whether each one is set is shown here, never its value.")}</p>
           <SecretRows rows={secrets} />
           {site.length > 0 && <>
             <p className="text-sm text-foreground-600">And in the website hosting (Vercel › Settings › Environment Variables), then redeploy:</p>

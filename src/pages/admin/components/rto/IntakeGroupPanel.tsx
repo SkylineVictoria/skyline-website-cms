@@ -1,5 +1,6 @@
 // The intake's communication group (INTAKE-GROUPS): Microsoft 365 email group, WhatsApp group link and text list. Students join
 // and leave with the intake; Admins / RTO Managers manage trainers and settings; the group's trainers may also send.
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -12,7 +13,7 @@ import { diagnoseMicrosoft, intakeGroup, syncMicrosoftGroup, type GroupDetail, t
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const key = (m: GroupMember) => `${m.kind}:${m.id}`;
-const M365_TEXT: Record<GroupMember["m365Status"], string> = { member: "In group", pending: "Adding…", no_account: "No SLIT email yet", removed: "Removed", failed: "Failed" };
+const M365_TEXT: Record<GroupMember["m365Status"], string> = { member: "In group", pending: "Adding…", no_account: brandText("No SLIT email yet"), removed: "Removed", failed: "Failed" };
 
 export default function IntakeGroupPanel({ intakeId }: { intakeId: string }) {
   const { push } = useToast();
@@ -147,7 +148,7 @@ export default function IntakeGroupPanel({ intakeId }: { intakeId: string }) {
               {g.history.map((h) => (
                 <li key={h.id} className="py-2 text-sm">
                   <p className="font-medium">{h.subject ?? h.body.slice(0, 80)}</p>
-                  <p className="text-xs text-foreground-500">{h.by ?? "SLIT"} · {when(h.at)} · {h.kind === "invite" ? "Welcome / invite" : h.channels.map((c) => (c === "sms" ? "Text" : "Email")).join(" + ")}
+                  <p className="text-xs text-foreground-500">{h.by ?? brandText("SLIT")} · {when(h.at)} · {h.kind === "invite" ? "Welcome / invite" : h.channels.map((c) => (c === "sms" ? "Text" : "Email")).join(" + ")}
                     {" · "}{h.emailSent} emailed{h.emailQueued - h.emailSent - h.emailFailed > 0 ? `, ${h.emailQueued - h.emailSent - h.emailFailed} sending` : ""}{h.emailFailed ? `, ${h.emailFailed} failed` : ""}
                     {h.smsQueued ? ` · ${h.smsQueued} texts sent` : ""}{h.smsNotConnected ? ` · ${h.smsNotConnected} texts not sent (ClickSend off)` : ""}{h.skipped ? ` · ${h.skipped} skipped` : ""}</p>
                 </li>
@@ -174,7 +175,7 @@ export default function IntakeGroupPanel({ intakeId }: { intakeId: string }) {
 
           <section className={card}>
             <h3 className="font-semibold">WhatsApp group</h3>
-            <p className="mt-1 text-xs text-foreground-600">Create the group in WhatsApp on SLIT's phone, then paste its invite link here. New members get it by email and text when they are placed.</p>
+            <p className="mt-1 text-xs text-foreground-600">{brandText("Create the group in WhatsApp on SLIT's phone, then paste its invite link here. New members get it by email and text when they are placed.")}</p>
             {g.canManage && !closed ? <div className="mt-2 flex gap-2">
               <TextInput placeholder="https://chat.whatsapp.com/…" value={link} onChange={(e) => setLink(e.target.value)} />
               <Button size="sm" variant="outline" disabled={busy || link.trim() === (g.whatsappLink ?? "")} onClick={() => void act("settings", { whatsappLink: link.trim() }, link.trim() ? "Link saved and sent to everyone not joined." : "Link removed.")}>Save</Button>

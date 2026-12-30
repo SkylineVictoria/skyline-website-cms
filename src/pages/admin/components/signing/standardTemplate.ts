@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { LETTER_CATEGORY, SCHOLARSHIP_LETTER_CATEGORY, isStudentLetterCategory } from "@/lib/offerLetters";
 import { listTemplateParts, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -67,8 +68,8 @@ export const keepsItsDesign = (t: Pick<SigningTemplate, "category">) => t.catego
 
 let houseParts: Promise<{ header: string; footer: string }> | null = null;
 const house = () => (houseParts ??= listTemplateParts().then((parts) => ({
-  header: parts.find((p) => p.kind === "header" && p.name === "SLIT house letterhead")?.html ?? "",
-  footer: parts.find((p) => p.kind === "footer" && p.name === "SLIT house footer")?.html ?? "",
+  header: parts.find((p) => p.kind === "header" && p.name === brandText("SLIT house letterhead"))?.html ?? "",
+  footer: parts.find((p) => p.kind === "footer" && p.name === brandText("SLIT house footer"))?.html ?? "",
 }), () => ({ header: "", footer: "" })));
 
 // rule-policy: technical letter-cleanup 2026-12-24 owner (LETTER-CLEANUP): only a document the student signs has the initials blank; no configurable value.

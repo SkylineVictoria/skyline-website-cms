@@ -1,5 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
-import { currentTenantSite, resolveTenantSite } from "@/lib/tenantSite";
+import { otherRto, rto } from "@/lib/rto";
 import { buildSeed } from "@/pages/admin/lib/seed";
 import { socialIconFor } from "@/lib/socialPlatforms";
 import type {
@@ -39,7 +39,7 @@ let initializeSingletons = false;
 
 function settingsRow(s: AdminSettings): Row {
   return {
-    id: currentTenantSite()?.settingsId ?? 1,
+    id: rto().settingsId ?? 1,
     name: s.name,
     short_name: s.shortName,
     logo: s.logo,
@@ -71,7 +71,7 @@ function settingsRow(s: AdminSettings): Row {
 
 function footerRow(f: FooterConfig): Row {
   return {
-    id: currentTenantSite()?.footerId ?? 1,
+    id: rto().footerId ?? 1,
     about: f.about,
     quick_links_title: f.quickLinksTitle,
     student_links_title: f.studentLinksTitle,
@@ -89,7 +89,7 @@ function tableSets(d: AdminData): Record<string, Row[]> {
     cms_settings: [settingsRow(d.settings)],
     cms_social_links: d.settings.social.map((s, i) => ({
       id: s.id,
-      settings_id: currentTenantSite()?.settingsId ?? 1,
+      settings_id: rto().settingsId ?? 1,
       label: s.label,
       href: s.href,
       icon: s.icon,
@@ -432,7 +432,7 @@ export interface LoadResult {
 }
 
 export async function loadAdminData(): Promise<LoadResult> {
-  const tenant = await resolveTenantSite();
+  const tenant = otherRto();
   const { data: snapshot, error } = await supabase.rpc("cms_admin_snapshot");
   if (error) throw new Error(error.message);
   loadedVersion = Number(snapshot.version);
@@ -613,7 +613,7 @@ export async function loadAdminData(): Promise<LoadResult> {
       documents,
       links: tenant ? [] : seed.links,
       seo,
-      users: tenant ? [] : users.length ? users : seed.users,
+      users: tenant || users.length ? users : seed.users,
       activity,
       revisions,
     },
@@ -666,7 +666,7 @@ export async function persistAdminData(prev: AdminData, next: AdminData): Promis
   initializeSingletons = false;
   if (typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel("skyline-public-content");
-    channel.postMessage({ tenantId: currentTenantSite()?.tenantId ?? null });
+    channel.postMessage({ tenantId: rto().id });
     channel.close();
   }
 }

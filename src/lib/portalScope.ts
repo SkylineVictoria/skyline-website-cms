@@ -1,7 +1,7 @@
-export interface PortalScope { key: string; tenantId: string | null; name: string; domain: string | null; userId?: string }
+/** The signed-in person in this page's organisation (src/lib/rto.ts). Another organisation is opened at its own address, never inside this page. */
+export interface PortalScope { key: string; name: string; userId?: string }
 let scope: PortalScope | null = null;
 export const currentPortalScope = () => scope;
-export const portalScopeDomain = () => scope?.domain ?? null;
 export const portalScopeCacheKey = () => `${scope?.userId ?? "anonymous"}:${scope?.key ?? "unresolved"}`;
 export function setPortalScope(next: PortalScope | null) {
   const previousKey = portalScopeCacheKey();

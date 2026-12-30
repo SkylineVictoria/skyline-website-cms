@@ -2,6 +2,7 @@
 // TOTP, AAL2) once the Business Rule acm.mfa_required is on. This panel sets up an authenticator app (first time) or asks for its 6-digit
 // code, which raises the session to AAL2; the action is then tried again by the person.
 // rule-policy: technical acm-mfa 2026-12-10 client (ACM-FR-12-03): the step-up panel; whether it is required is the Business Rule acm.mfa_required.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -25,7 +26,7 @@ export default function MfaStepUp({ onDone, compact = false, title = "Two-step s
     try {
       // an unfinished set-up from before is removed first (Supabase keeps one unverified factor per name)
       for (const f of factors ?? []) if (f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
-      const r = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `Skyline ${new Date().toISOString().slice(0, 10)}` });
+      const r = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: brandText(`Skyline ${new Date().toISOString().slice(0, 10)}`) });
       if (r.error) throw r.error;
       setEnrol({ id: r.data.id, qr: r.data.totp.qr_code, secret: r.data.totp.secret });
     } catch (e) { setError(e instanceof Error ? e.message : "The authenticator could not be set up."); } finally { setBusy(false); }

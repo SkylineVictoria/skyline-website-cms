@@ -5,7 +5,10 @@
 import { useMemo, useState } from "react";
 import { Card, TextInput } from "@/pages/admin/components/ui";
 import type { Definition, Rule, Snapshot } from "./model";
-import { FIXED_RULES, type FixedRule } from "./fixedRules";
+import { brandTexts } from "@/lib/brandText";
+import { FIXED_RULES as WRITTEN_RULES, type FixedRule } from "./fixedRules";
+
+const FIXED_RULES = brandTexts(WRITTEN_RULES);
 
 const TOPICS: { id: string; label: string; icon: string; prefixes: string[] }[] = [
   { id: "admissions", label: "Applications & offers", icon: "ri-file-user-line", prefixes: ["admissions", "students"] },

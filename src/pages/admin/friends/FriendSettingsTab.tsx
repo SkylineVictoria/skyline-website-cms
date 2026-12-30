@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -63,7 +64,7 @@ function Sign({ onClose }: { onClose: () => void }) {
   return <Drawer title="Overseas friends: written confirmation" width="narrow" testId="friend-sign-drawer" onClose={() => { if (!busy) onClose(); }}><div className="space-y-4 py-4 text-sm">
     {/* // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value. */}
     <Field label="Written confirmation (PDF, PNG or JPG, under 3 MB)" required><input type="file" accept="application/pdf,image/png,image/jpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} data-testid="friend-sign-file" /></Field>
-    <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 h-4 w-4" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="friend-sign-agree" /><span>I am the RTO Manager. This document confirms that SLIT may give a credit when an overseas friend joins.</span></label>
+    <label className="flex items-start gap-2"><input type="checkbox" className="mt-1 h-4 w-4" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="friend-sign-agree" /><span>{brandText("I am the RTO Manager. This document confirms that SLIT may give a credit when an overseas friend joins.")}</span></label>
     {/* // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value. */}
     <Field label="Type your full name to sign" required><TextInput value={name} maxLength={120} onChange={(e) => setName(e.target.value)} data-testid="friend-sign-name" /></Field>
     <p role="alert" className="text-red-700">{error}</p><Button disabled={busy || !file || !agree || name.trim().length < 3} onClick={() => void send()} data-testid="friend-sign-send">{busy ? "Saving…" : "Sign"}</Button></div></Drawer>;

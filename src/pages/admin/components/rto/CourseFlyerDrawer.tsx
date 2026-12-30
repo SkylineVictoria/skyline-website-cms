@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -75,7 +76,7 @@ async function loadFlyerData(courseId: string, photoUrl: string | null = null): 
       intakes: [...new Set(detail.intakes.filter(i => i.status === "open" && i.startDate >= today).map(i => i.startDate))].sort(),
       courseUrl: str(row.slug) ? `${window.location.origin}/courses/${encodeURIComponent(String(row.slug))}` : null,
       institution: {
-        name: str(set.name) ?? "Skyline Institute of Technology", address: str(set.address), phone: str(set.phone), email: str(set.email),
+        name: str(set.name) ?? brandText("Skyline Institute of Technology"), address: str(set.address), phone: str(set.phone), email: str(set.email),
         website: str(set.website), rto: str(set.rto), cricos: str(set.cricos),
       },
       accent: str(set.primary_color),

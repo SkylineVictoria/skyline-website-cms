@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import { staffFormAsked, staffFormStep, staffFormValues } from "@/lib/staffForm";
 import { answerProblem, answerText } from "../../../supabase/functions/_shared/document-form";
@@ -899,7 +900,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
           <StepHeading title={current.title} subtitle={current.subtitle} />
           <p className="flex items-start gap-2 rounded-md border border-background-200 bg-background-100 px-3 py-2 text-label text-foreground-800">
             <i className="ri-lock-2-line mt-0.5 text-primary-600" aria-hidden="true" />
-            Your bank details are stored encrypted. Only you (through this private link) and Skyline administrators can see them, and every time an administrator opens them it is recorded.
+            {brandText("Your bank details are stored encrypted. Only you (through this private link) and Skyline administrators can see them, and every time an administrator opens them it is recorded.")}
           </p>
           {bankFields(false)}
         </div>
@@ -943,7 +944,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
               </div>
               <FieldError text={errors.tax_residency} />
             </div>
-            {details.tax_residency === "resident" ? yesNo("tax_free_threshold", "Do you want to claim the tax-free threshold from Skyline?", "Claim it from one employer only, usually the one that pays you the most.")
+            {details.tax_residency === "resident" ? yesNo("tax_free_threshold", brandText("Do you want to claim the tax-free threshold from Skyline?"), "Claim it from one employer only, usually the one that pays you the most.")
               : details.tax_residency === "foreign" ? <p className="text-sm text-foreground-700" data-testid="staff-tax-foreign">A foreign resident cannot claim the tax-free threshold.</p> : null}
             {yesNo("study_loan", "Do you have a study or training support loan?", "For example HELP, VSL, SSL, AASL or TSL. Answer yes if any is still owing.")}
           </div>

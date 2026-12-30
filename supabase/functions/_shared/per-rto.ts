@@ -59,3 +59,5 @@ export function sayFor(text: string, to: { name: string; short: string; prefix?:
     .replace(/\bSLIT(?=-)/g, to.prefix || to.short)
     .replace(/\bSLIT\b/g, to.short);
 }
+/** sayFor for a text written in the code, where "Skyline" alone is the organisation or its system. The desktop app keeps its name, Skyline Desktop. Never used on people's own text: a street may be called Skyline. */
+export const sayBuiltIn = (text: string, to: Parameters<typeof sayFor>[1]): string => sayFor(text, to).replace(/(?<![\w@.-])Skyline(?![\w-]|\.\w| Desktop| app\b| Backup| Lab)/g, to.short);

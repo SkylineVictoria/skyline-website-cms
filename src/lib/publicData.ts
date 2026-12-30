@@ -1,6 +1,7 @@
+import { brandText } from "./brandText";
 import { CAREERS_LINK, withCareersLink } from "@/lib/jobs";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { resolveTenantSite, type TenantSite } from "@/lib/tenantSite";
+import { otherRto } from "@/lib/rto";
 import type { SiteTheme } from "@/lib/tenantTheme";
 import { LOADER_STYLES, type LoaderStyle } from "@/config/cmsLimits";
 import { safeContentUrl } from "@/lib/contentUrl";
@@ -29,9 +30,9 @@ import { formatPhone, phoneHref } from "../../supabase/functions/_shared/validat
  * database response.
  */
 
-const DEFAULT_LOGO = "https://slit.edu.au/wp-content/uploads/2023/06/logo-2.png";
+const DEFAULT_LOGO = brandText("https://slit.edu.au/wp-content/uploads/2023/06/logo-2.png");
 
-const DEFAULT_HOME_ABOUT = "https://slit.edu.au/wp-content/uploads/2023/05/about_img_02.png";
+const DEFAULT_HOME_ABOUT = brandText("https://slit.edu.au/wp-content/uploads/2023/05/about_img_02.png");
 
 const DEFAULT_HOME_HERO = [
   "https://static.readdy.ai/image/7fe129f8d7ac12cdc97a659d50dae110/10672c8cbcfc600c6073bd57b6040721.jpeg",
@@ -148,7 +149,6 @@ export interface PublicSiteData {
   publicVersion?: number;
   courseContent?: Record<string, { description: string; sections: { title: string; body: string }[] }>;
   theme?: SiteTheme;
-  tenantSite?: TenantSite;
   seo?: { path: string; title: string; description: string; keywords: string }[];
   settings: PublicSettings;
   navigation: NavItem[];
@@ -479,8 +479,9 @@ function buildDocumentGroups(rows: Row[]): PublicDocumentGroup[] {
 /* ----------------------------------------------------------------- Loading */
 
 export async function loadPublicSiteData(): Promise<PublicSiteData> {
-  const tenantSite = await resolveTenantSite();
-  const publicVersion = tenantSite?.contentVersion ?? Number((await supabase.rpc("cms_public_revision")).data?.contentVersion ?? 0);
+  // An organisation other than the first shows only what it saved: the built-in website content belongs to the first one.
+  const other = otherRto();
+  const publicVersion = Number((await supabase.rpc("cms_public_revision")).data?.contentVersion ?? 0);
   const { data: snapshot, error } = await supabase.rpc("cms_public_snapshot");
   if (error) throw new Error("Could not load website content.");
   const fetchRows = async (table: string, orderBy?: string): Promise<Row[]> => {
@@ -527,13 +528,13 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
     documentRows.length > 0 ||
     formRows.length > 0;
 
-  if (!seeded && !tenantSite) {
+  if (!seeded && !other) {
     return fallbackSiteData();
   }
 
   const { courses, featured } = buildCourseResults(courseRows, sectionRows, unitRows, attachmentRows);
   const courseColumns = buildCourseColumns(courses);
-  const settings = buildSettings(settingsRows, socialRows, !!tenantSite);
+  const settings = buildSettings(settingsRows, socialRows, other);
   settings.logo = safeContentUrl(settings.logo, "image");
   settings.favicon = safeContentUrl(settings.favicon, "image");
   settings.signInUrl = safeContentUrl(settings.signInUrl);
@@ -542,16 +543,15 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
   const footerLinks = (rows: NavChild[]): NavChild[] => rows.map((link) => ({ label: str(link.label), to: safeContentUrl(str(link.to)) })).filter((link) => link.to);
 
   return {
-    tenantSite: tenantSite ?? undefined,
     publicVersion,
     courseContent: Object.fromEntries(courseRows.map((row) => [str(row.slug), { description: str(row.full_description), sections: sectionRows.filter((section) => section.course_id === row.id).map((section) => ({ title: str(section.title), body: str(section.body) })) }])),
-    theme: tenantSite || settingsRows[0]?.theme_configured ? { primaryColor: str(settingsRows[0]?.primary_color), accentColor: str(settingsRows[0]?.accent_color) || undefined, loaderStyle: loaderStyleOf(settingsRows[0]?.loader_style), headingFont: str(settingsRows[0]?.heading_font), bodyFont: str(settingsRows[0]?.body_font) } : undefined,
+    theme: other || settingsRows[0]?.theme_configured ? { primaryColor: str(settingsRows[0]?.primary_color), accentColor: str(settingsRows[0]?.accent_color) || undefined, loaderStyle: loaderStyleOf(settingsRows[0]?.loader_style), headingFont: str(settingsRows[0]?.heading_font), bodyFont: str(settingsRows[0]?.body_font) } : undefined,
     seo: (snapshot?.cms_seo ?? []).map((s: Row) => ({ path: str(s.path), title: str(s.title), description: str(s.description), keywords: str(s.keywords) })),
     settings,
-    navigation: tenantSite ? buildNavigation(navRows, courseColumns) : withCareersLink(buildNavigation(navRows, courseColumns), { ...CAREERS_LINK }),
-    footer: buildFooter(footerRows, !!tenantSite),
-    footerLinks: tenantSite ? footerLinks(footerRows[0]?.quick_links ?? []) : withCareersLink(footerLinks(footerRows[0]?.links_configured ? (footerRows[0]?.quick_links ?? []) : staticFooterLinks), { ...CAREERS_LINK }),
-    studentLinks: footerLinks(tenantSite || footerRows[0]?.links_configured ? (footerRows[0]?.student_links ?? []) : staticStudentLinks),
+    navigation: other ? buildNavigation(navRows, courseColumns) : withCareersLink(buildNavigation(navRows, courseColumns), { ...CAREERS_LINK }),
+    footer: buildFooter(footerRows, other),
+    footerLinks: other ? footerLinks(footerRows[0]?.quick_links ?? []) : withCareersLink(footerLinks(footerRows[0]?.links_configured ? (footerRows[0]?.quick_links ?? []) : staticFooterLinks), { ...CAREERS_LINK }),
+    studentLinks: footerLinks(other || footerRows[0]?.links_configured ? (footerRows[0]?.student_links ?? []) : staticStudentLinks),
     courses,
     featuredCourses: featured.length ? featured : courses.slice(0, 6),
     courseCategories: orderCategories(courses.map((course) => course.category)),
@@ -568,6 +568,10 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
  * fall back to their own static source only while this fallback is in effect.
  */
 export function fallbackSiteData(): PublicSiteData {
+  if (otherRto()) {
+    return { settings: buildSettings([], [], true), navigation: [], footer: buildFooter([], true), footerLinks: [], studentLinks: [], courses: [], featuredCourses: [], courseCategories: [],
+      pages: {}, documentGroups: [], forms: [], backedByDatabase: false };
+  }
   return {
     settings: buildSettings([], []),
     navigation: staticNavigation,

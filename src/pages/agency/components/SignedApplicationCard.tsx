@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import DocumentPreviewModal from "@/pages/agency/components/DocumentPreviewModal";
 import { buildSignedApplicationPdf, getSignedCopy, signedSummary, type SignedCopy } from "@/pages/agency/lib/applicationPdf";
@@ -62,7 +63,7 @@ export default function SignedApplicationCard({ application, compact = false }: 
           </div>
           <p className="mt-1 text-sm text-foreground-800" data-testid="signed-by">Signed by <span className="font-semibold">{who.name}</span> on {day(who.at)}</p>
           {copy.formTemplate ? <p className="mt-0.5 text-xs text-foreground-500" data-testid="signed-form-template">Printed from the application form “{copy.formTemplate.name}”{copy.formTemplate.version ? ` (version ${copy.formTemplate.version})` : ""}, as it was when the student signed.</p> : null}
-          {copy.storedCopy ? <p className="mt-0.5 text-xs text-foreground-500" data-testid="signed-stored">The signed application was emailed to the student, the consultant and SLIT admissions, and is kept here.</p> : null}
+          {copy.storedCopy ? <p className="mt-0.5 text-xs text-foreground-500" data-testid="signed-stored">{brandText("The signed application was emailed to the student, the consultant and SLIT admissions, and is kept here.")}</p> : null}
         </div>
         <div className="flex flex-wrap gap-2">
           {!compact ? (
@@ -110,7 +111,7 @@ export default function SignedApplicationCard({ application, compact = false }: 
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-foreground-500">This application is signed and cannot be changed. To correct it, SLIT admissions sends it back with Action required: the student corrects it and signs again. The student's own record can still be updated.</p>
+      <p className="mt-3 text-xs text-foreground-500">{brandText("This application is signed and cannot be changed. To correct it, SLIT admissions sends it back with Action required: the student corrects it and signs again. The student's own record can still be updated.")}</p>
       {error ? <p role="alert" className="mt-2 text-sm text-red-800">{error}</p> : null}
       {preview ? <DocumentPreviewModal url={preview} filename={fileName} onClose={() => setPreview(null)} onDownload={() => { setPreview(null); void build("download"); }} /> : null}
     </section>

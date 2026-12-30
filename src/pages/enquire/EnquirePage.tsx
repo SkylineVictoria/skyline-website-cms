@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -7,7 +8,7 @@ import { PRIVACY_PATH } from "@/data/privacyPolicy";
 
 /** SOCIAL (owner 2026-12-23): the public enquiry page, one address per campaign (/enquire/<code>). It makes a lead and says thank you. It is
  * closed while the Social module is off. The consent box always starts empty. */
-const US = "Skyline Institute of Technology";
+const US = brandText("Skyline Institute of Technology");
 interface PageInfo { open: boolean; name?: string; title?: string; courseId?: string | null; courses?: { id: string; name: string }[] }
 const field = "mt-1 w-full font-normal rounded-xl border border-[#8A9097] bg-white px-3 py-3 text-base text-[#23282D]";
 const label = "block text-base font-semibold text-[#23282D]";

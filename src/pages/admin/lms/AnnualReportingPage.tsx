@@ -4,6 +4,7 @@
  * records and downloads it as one ZIP: a checklist with each deadline and portal, the NAT files, and the figures and evidence CSVs.
  * Read-only: nothing is lodged anywhere; what Skyline does not hold (QI surveys, invoices) is marked "needs input".
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -228,7 +229,7 @@ export default function AnnualReportingPage() {
         { item: "Employer satisfaction surveys distributed", value: "" }, { item: "Employer satisfaction surveys received", value: "" },
         { item: "Summary of feedback and key findings", value: "" }, { item: "How the feedback improved training, assessment and student services", value: "" },
       ], ["item", "value"]);
-      det.qi = [{ item: `Learners reported in ${year} (NAT00080)`, value: avet?.counts.NAT00080 ?? "" }, { item: "Survey counts, findings and improvements", value: "Not held in Skyline: fill in summary_to_complete.csv" }];
+      det.qi = [{ item: `Learners reported in ${year} (NAT00080)`, value: avet?.counts.NAT00080 ?? "" }, { item: "Survey counts, findings and improvements", value: brandText("Not held in Skyline: fill in summary_to_complete.csv") }];
       st.qi = { state: "input", figures: `${avet?.counts.NAT00080 ?? "?"} learners`, note: "Enter the survey counts and findings: click Fill in" };
 
       // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
@@ -272,7 +273,7 @@ export default function AnnualReportingPage() {
     const missing = missingInputs(key, answers(key));
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-SYSTEM-CHECK): an invoice charge waits for its invoice; no configurable value.
     if ((key === "arc" || key === "carc") && missing.length && !inputs[key]?.lodged_on) return { ...s, state: "waiting", note: key === "arc" ? "Nothing to do until ASQA's invoice arrives (mid to late August); then click Enter invoice" : `Nothing to do until the Department's notice arrives (from late November)${pack?.ctx.carcEnrolments !== null && pack?.ctx.carcEnrolments !== undefined ? `; estimate $${(222 + 321 + 5 * ctxOf(pack.ctx).carcEnrolments).toFixed(2)}` : ""}` };
-    if (missing.length) return { ...s, state: "input", note: `Skyline cannot work out ${missing.length} answer${missing.length === 1 ? "" : "s"}: ${missing.slice(0, 2).join("; ")}${missing.length > 2 ? "…" : ""}` };
+    if (missing.length) return { ...s, state: "input", note: brandText(`Skyline cannot work out ${missing.length} answer${missing.length === 1 ? "" : "s"}: ${missing.slice(0, 2).join("; ")}${missing.length > 2 ? "…" : ""}`) };
     if (key === "avetmiss" && s.state === "input") return s;
     return { ...s, state: "ready" };
   };
@@ -286,7 +287,7 @@ export default function AnnualReportingPage() {
     <header>
       <h1 className="font-heading text-2xl font-bold text-foreground-950">Annual reporting</h1>
       {/* // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value. */}
-      <p className="text-sm text-foreground-500">All seven yearly reports and charges in one pack: AVETMISS, ASQA declaration, TPS levy, Quality Indicators, agent commissions, ARC and CARC. Built from Skyline&rsquo;s records; you lodge each one on its portal.</p>
+      <p className="text-sm text-foreground-500">{brandText("All seven yearly reports and charges in one pack: AVETMISS, ASQA declaration, TPS levy, Quality Indicators, agent commissions, ARC and CARC. Built from Skyline’s records; you lodge each one on its portal.")}</p>
     </header>
     <div className="flex flex-wrap items-end gap-2">
       <label className="text-xs font-semibold text-foreground-600">Reporting year

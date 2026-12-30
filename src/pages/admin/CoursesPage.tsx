@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -58,14 +59,14 @@ export default function CoursesPage() {
 
   const afterActivation = (r: { slug: string | null; created: boolean; active: boolean }) => {
     reload();
-    push(r.created ? "Course activated and added to Skyline as a draft" : r.active ? "Skyline course settings saved" : "Course deactivated at Skyline");
+    push(r.created ? brandText("Course activated and added to Skyline as a draft") : r.active ? brandText("Skyline course settings saved") : brandText("Course deactivated at Skyline"));
     if (r.created && r.slug) setOpenWhenLoaded(r.slug);
   };
 
   const manage = (cmsCourseId: string) => {
     const course = data.courses.find((c) => c.id === cmsCourseId);
     if (course) navigate(websiteTab(course.slug));
-    else push("That Skyline course is not available in this workspace.", "error");
+    else push(brandText("That Skyline course is not available in this workspace."), "error");
   };
 
   const featuredCount = data.courses.filter((c) => c.featured).length;

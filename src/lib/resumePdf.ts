@@ -1,5 +1,6 @@
 // CAREER-WRITER (owner 2026-12-23: "allow student to select templates ... and download"): the resume PDF, built in the browser
 // from the career profile and the SLIT courses. Never prints date of birth, visa, passport, USI, gender or nationality (the profile never holds them).
+import { brandText } from "./brandText";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import type { CareerProfile, SkylineFacts } from "./careerProfile";
 import { contactLines, shownCourses } from "./careerLines";
@@ -41,7 +42,7 @@ export function resumeBlocks(p: CareerProfile, s: SkylineFacts): { name: string;
     ...courses.map((k) => ({
       title: `${k.code} ${k.name}`,
       // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): resume wording; no configurable value.
-      sub: `Skyline Institute of Technology, Melbourne · ${k.status === "completed" ? `Completed ${year(k.end)}` : `Currently studying${k.end ? `, finishing ${year(k.end)}` : ""}`}`,
+      sub: brandText(`Skyline Institute of Technology, Melbourne · ${k.status === "completed" ? `Completed ${year(k.end)}` : `Currently studying${k.end ? `, finishing ${year(k.end)}` : ""}`}`),
       text: k.finishedUnits.length ? `Units completed include: ${k.finishedUnits.slice(0, 6).map((u) => u.name).join("; ")}.` : undefined,
     })),
     ...(p.education ?? []).filter((e) => e.title).map((e) => ({ title: e.title, sub: [e.place, e.years].filter(Boolean).join(" · "), text: e.note })),
@@ -128,7 +129,7 @@ function drawLetter(c: Cursor, l: LetterContent, f: Fonts, size: number, ink: RG
 /** Builds the resume PDF in Modern, the extra design with its own look, or with `letter` the matching cover letter. The designs of the design page are drawn by careerPdf.ts. */
 export async function buildResumePdf(p: CareerProfile, s: SkylineFacts, letter?: LetterContent): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`${letter ? "Cover letter" : "Resume"} - ${pdfSafe(contactLines(p, s).name)}`); doc.setCreator("Skyline Institute of Technology career builder");
+  doc.setTitle(`${letter ? "Cover letter" : "Resume"} - ${pdfSafe(contactLines(p, s).name)}`); doc.setCreator(brandText("Skyline Institute of Technology career builder"));
   const r = resumeBlocks(p, s);
   const ink = rgb(0.13, 0.13, 0.15), muted = rgb(0.38, 0.38, 0.42);
   const page = doc.addPage(A4);

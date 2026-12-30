@@ -1,3 +1,4 @@
+import { otherRto } from "@/lib/rto";
 import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import SiteHeader from "./SiteHeader";
@@ -93,8 +94,8 @@ function RouteRefresh() {
 function SiteLayoutInner() {
   const { data } = usePublicSite();
   return (
-    <div className="site-public flex min-h-screen flex-col bg-background-50 font-body text-base" data-tenant-site={data.tenantSite?.tenantId} style={tenantThemeStyle(data.theme)}>
-      {!data.tenantSite ? <StructuredData data={[organizationSchema, websiteSchema]} /> : <StructuredData data={[
+    <div className="site-public flex min-h-screen flex-col bg-background-50 font-body text-base" style={tenantThemeStyle(data.theme)}>
+      {!otherRto() ? <StructuredData data={[organizationSchema, websiteSchema]} /> : <StructuredData data={[
         { "@context": "https://schema.org", "@type": "EducationalOrganization", name: data.settings.name, url: window.location.origin, logo: data.settings.logo, email: data.settings.email, telephone: data.settings.phone, address: data.settings.address },
         { "@context": "https://schema.org", "@type": "WebSite", name: data.settings.name, url: window.location.origin },
       ]} />}
@@ -103,10 +104,10 @@ function SiteLayoutInner() {
       <RouteRefresh />
       <SiteHeader />
       <main className="flex-1">
-        {data.tenantSite ? <TenantPublicContent /> : <Outlet />}
+        {otherRto() ? <TenantPublicContent /> : <Outlet />}
       </main>
       <SiteFooter />
-      {!data.tenantSite ? <PublicAssistant /> : null}
+      {!otherRto() ? <PublicAssistant /> : null}
       <BackToTop />
     </div>
   );

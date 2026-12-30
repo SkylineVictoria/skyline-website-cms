@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { AdminUser, Role } from "@/pages/admin/lib/types";
@@ -15,7 +16,7 @@ export const defaultUsers: AdminUser[] = [
   {
     id: "u-2",
     name: "Marketing Editor",
-    email: "gourav.gupta@slit.edu.au",
+    email: brandText("gourav.gupta@slit.edu.au"),
     role: "Editor",
     status: "Active",
     lastLogin: "",

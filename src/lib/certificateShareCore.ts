@@ -1,6 +1,7 @@
 /** CERT-SHARE: the parts of certificate sharing that need no server (tested offline in scripts/test-staff-registration.ts). */
 
 /** How long a link may work: the usual choices up to SLIT's longest time, which is always offered. */
+import { brandText } from "./brandText";
 export function dayChoices(maxDays: number): number[] {
 // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): the usual choices up to the setting lms.certificate_share_max_days.
   return [...new Set([7, 30, 90, 180, 365].filter((d) => d < maxDays).concat(maxDays))].sort((a, b) => a - b);
@@ -14,7 +15,7 @@ export function randomPin(): string {
 /** What happened to the share's email, in plain words ("" when none was asked for). */
 export function emailNote(s: { recipientEmail: string | null; emailState: string | null; emailReason: string | null }): string {
   if (!s.recipientEmail) return "";
-  if (s.emailState === "suppressed" && s.emailReason === "testing_mode") return `Not emailed to ${s.recipientEmail}: Skyline is in testing mode. Copy the link and send it yourself.`;
+  if (s.emailState === "suppressed" && s.emailReason === "testing_mode") return brandText(`Not emailed to ${s.recipientEmail}: Skyline is in testing mode. Copy the link and send it yourself.`);
   if (s.emailState === "sent" || s.emailState === "delivered") return `Emailed to ${s.recipientEmail}`;
   if (s.emailState === "pending" || s.emailState === "sending") return `Being emailed to ${s.recipientEmail}`;
   return `The email to ${s.recipientEmail} was not delivered. Copy the link and send it yourself.`;
@@ -28,7 +29,7 @@ export async function sha256Of(file: Blob): Promise<string> {
 export function linkedInUrl(c: { kind: string; courseCode: string; courseName: string; certificateNo: string; issuedAt: string }, verifyUrl: string): string {
   const [year, month] = new Date(c.issuedAt).toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }).split("-");
   return `https://www.linkedin.com/profile/add?${new URLSearchParams({ startTask: "CERTIFICATION_NAME", name: `${c.kind === "certificate" ? "" : "Statement of Attainment: "}${c.courseCode} ${c.courseName}`,
-    organizationName: "Skyline Institute of Technology", issueYear: year, issueMonth: String(Number(month)), certUrl: verifyUrl, certId: c.certificateNo })}`;
+    organizationName: brandText("Skyline Institute of Technology"), issueYear: year, issueMonth: String(Number(month)), certUrl: verifyUrl, certId: c.certificateNo })}`;
 }
 
 /** STATEMENT-UNITS: what tells one statement from another: its unit when there is one, else how many it lists. */
@@ -44,7 +45,7 @@ export function listedOn(completions: { kind: string; certificateNo: string; rev
 /** CERT-CARD: the words sent with the card; never a link. */
 export const cardMessage = (c: { kind: string; courseCode: string; courseName: string; studentName?: string }, byStaff = false) =>
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): the words of a shared card; no configurable value.
-  `${byStaff ? `${c.studentName},` : "My"} ${c.kind === "certificate" ? "certificate" : "Statement of Attainment"}: ${c.courseCode} ${c.courseName}, Skyline Institute of Technology. Scan the code on the card to check it.`;
+  brandText(`${byStaff ? `${c.studentName},` : "My"} ${c.kind === "certificate" ? "certificate" : "Statement of Attainment"}: ${c.courseCode} ${c.courseName}, Skyline Institute of Technology. Scan the code on the card to check it.`);
 /** CERT-CARD: text in at most `max` lines that fit; what is left over ends in "…". */
 export function cardLines(text: string, max: number, fits: (t: string) => boolean): string[] {
   const out: string[] = [], words = text.trim().split(/\s+/);

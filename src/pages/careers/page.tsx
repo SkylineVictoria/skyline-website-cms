@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -19,9 +20,9 @@ export default function CareersPage() {
 
   return (
     <>
-      <Seo title="Careers | Skyline Institute Of Technology" description="Current job openings at Skyline Institute Of Technology. Apply online with your resume and cover letter." path="/careers"
+      <Seo title={brandText("Careers | Skyline Institute Of Technology")} description={brandText("Current job openings at Skyline Institute Of Technology. Apply online with your resume and cover letter.")} path="/careers"
         jsonLd={[breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Careers", path: "/careers" }])]} />
-      <PageHero title="Careers" breadcrumb="Careers" lead="Join the Skyline team. Current openings are listed below; apply online with your resume and cover letter." />
+      <PageHero title="Careers" breadcrumb="Careers" lead={brandText("Join the Skyline team. Current openings are listed below; apply online with your resume and cover letter.")} />
       <section className="bg-background-50 py-section-sm">
         <div className="site-container">
           {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -92,7 +93,7 @@ export default function PortalApplicationsPage() {
       {isStudent && !error && total === 0 ? (
         <div className="mt-6 flex flex-col items-start gap-4 rounded-lg border border-primary-200 bg-primary-50 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="font-heading text-lg font-bold text-foreground-950">Do you want to apply at SLIT?</h2>
+            <h2 className="font-heading text-lg font-bold text-foreground-950">{brandText("Do you want to apply at SLIT?")}</h2>
             <p className="mt-1 text-sm text-foreground-700">Start your application: upload your passport and we fill in your details.</p>
           </div>
           <Link to="/agency/applications/new"

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import type { ReactNode } from "react";
 import AssistantShell, { type Bot } from "@/components/assistant/AssistantShell";
 import { startTicketFlow } from "@/components/assistant/ticketFlow";
@@ -66,7 +67,7 @@ export default function AgencyAssistant({ role }: { role: "agency_admin" | "agen
         const [act, drafts] = await Promise.all([queryApplications({ status: "action_required", limit: 5 }), queryApplications({ status: "draft", limit: 5 })]);
         if (!act.total && !drafts.total) { push("bot", <p>Nothing needs your action right now. 🎉</p>); return; }
         push("bot", <div>
-          {act.total ? <><p><b>{act.total}</b> application{act.total === 1 ? " needs" : "s need"} your action (Skyline asked for something):</p>{appList(act.rows)}</> : <p>No application is waiting on Skyline&rsquo;s request.</p>}
+          {act.total ? <><p><b>{act.total}</b> application{act.total === 1 ? " needs" : "s need"} {brandText("your action (Skyline asked for something):")}</p>{appList(act.rows)}</> : <p>{brandText("No application is waiting on Skyline’s request.")}</p>}
           {drafts.total ? <><p className="mt-3"><b>{drafts.total}</b> draft{drafts.total === 1 ? " is" : "s are"} not submitted yet:</p>{appList(drafts.rows)}</> : null}
           {act.total > 5 || drafts.total > 5 ? <p className="mt-2">{link("/agency/applications", "See them all in Applications")}</p> : null}</div>);
         return;

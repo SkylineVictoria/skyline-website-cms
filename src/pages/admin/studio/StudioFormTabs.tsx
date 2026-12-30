@@ -1,6 +1,7 @@
 // STUDIO-FORMS (owner 2026-12-28): the parts of a form in Document Studio: its questions (in the draft being edited), the policies and clauses it
 // prints, and the preview of the online form and of the PDF. The question list, the online preview and the PDF are the live form's own.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+import { brandText } from "@/lib/brandText";
 import { declarationText } from "@/lib/formDeclaration";
 import { fullFormQuestions, suggestQuestions } from "@/lib/catalogueForm";
 import { aiWrite } from "@/lib/studioAi";
@@ -99,7 +100,7 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
   return <div className="space-y-3" data-testid="studio-questions">
     {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
     {isFillInForm(kind) ? <p className="text-sm text-foreground-600" data-testid="fill-in-intro">The questions people answer. Change, add or remove them; a question can be required or shown only after another answer.</p> :
-      <p className="text-sm text-foreground-600">{letter ? "What staff are asked before this letter is made. Each question stands in the wording." : `The online ${workflowName(kind)}: what each step asks. Questions marked with a lock are needed for ${kind === "application_form" ? "the CoE, the USI or government reporting" : "Skyline's own checks and records"} and stay.${isQuestionForm(kind) ? kind === "staff_registration_form" ? " This form is filled in online: the answers are kept on the employee record and print as a PDF from there." : " Its pages stay the uploaded PDF; a question you add is printed on a page after them." : ""}`}{editing ? " Nothing reaches anyone until you publish." : ""}</p>}
+      <p className="text-sm text-foreground-600">{letter ? "What staff are asked before this letter is made. Each question stands in the wording." : `The online ${workflowName(kind)}: what each step asks. Questions marked with a lock are needed for ${kind === "application_form" ? "the CoE, the USI or government reporting" : brandText("Skyline's own checks and records")} and stay.${isQuestionForm(kind) ? kind === "staff_registration_form" ? " This form is filled in online: the answers are kept on the employee record and print as a PDF from there." : " Its pages stay the uploaded PDF; a question you add is printed on a page after them." : ""}`}{editing ? " Nothing reaches anyone until you publish." : ""}</p>}
     <div className="flex flex-wrap items-center gap-3">{editing ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={add} data-testid="form-add">Add a question</Button> : null}
       {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): an empty form can get suggested questions a person checks before publishing; display only. */}
       {editing && isFillInForm(kind) && !form.added.length ? <Button size="sm" icon="ri-sparkling-line" disabled={suggesting} onClick={() => { setSuggesting(true);
@@ -280,7 +281,7 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       </article>}
     {used.length ? <div data-testid="form-body-variables"><p className="font-medium text-foreground-800">Details filled in</p>
       <ul className="mt-1 flex flex-wrap gap-2">{used.map((k) => { const v = (content.variables ?? []).find((x) => x.key === k), rec = v?.source && (v.source as { kind: string }).kind === "record";
-        return <li key={k} className={`rounded-full border px-2.5 py-0.5 text-xs ${rec ? "border-green-300 bg-green-50 text-green-900" : "border-amber-300 bg-amber-50 text-amber-900"}`} title={rec ? "Filled in from SLIT's records" : "Not in SLIT's records: typed in when the form is used"}>
+        return <li key={k} className={`rounded-full border px-2.5 py-0.5 text-xs ${rec ? "border-green-300 bg-green-50 text-green-900" : "border-amber-300 bg-amber-50 text-amber-900"}`} title={rec ? brandText("Filled in from SLIT's records") : brandText("Not in SLIT's records: typed in when the form is used")}>
           {v?.label ?? k} · {rec ? "from the record" : "typed in"}</li>; })}</ul></div> : null}
   </div>;
 }
@@ -378,7 +379,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="space-y-2"><div className="flex items-center justify-between"><h3 className="font-heading font-semibold">The online form</h3>
         <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
-        {!content.form ? <p className="text-amber-900">The questions are not managed here yet: this is Skyline's own form.</p> : null}
+        {!content.form ? <p className="text-amber-900">{brandText("The questions are not managed here yet: this is Skyline's own form.")}</p> : null}
         {sections.intro ? <div className={`${WORDING} rounded-md border border-background-200 bg-white p-4`} data-testid="studio-form-intro" dangerouslySetInnerHTML={{ __html: sections.intro }} /> : null}
         {spec ? <OnlineFormPreview all spec={spec} form={isFillInForm(content.form_kind) ? { ...form, added: form.added.filter((f) => f.type !== "signature") } : form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}
         {/* // rule-policy: technical form-body 2026-12-29 owner (FORM-BODY): the policies and the form's own wording follow the questions; display only. */}

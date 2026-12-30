@@ -1,6 +1,7 @@
 // MULTI-COURSE (owner 2026-12-23, MC-2): the courses of my business. Each course belongs to one agency; another agency on a different course of the
 // same student never shows here, and this page shows nothing of it (only the student's name and contact details, and my own course).
 // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -100,13 +101,13 @@ function AgencyCourseUpload({ enrolmentId, onDone }: { enrolmentId: string; onDo
     if (!file) return;
     setBusy(true); setMessage("");
     // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value.
-    try { await addAgencyCourseFile({ id: enrolmentId, title: title || file.name, file }); setTitle(""); setFile(null); setInputKey((k) => k + 1); setMessage("Uploaded. Only your agency, SLIT staff and the student can open it."); onDone(); }
+    try { await addAgencyCourseFile({ id: enrolmentId, title: title || file.name, file }); setTitle(""); setFile(null); setInputKey((k) => k + 1); setMessage(brandText("Uploaded. Only your agency, SLIT staff and the student can open it.")); onDone(); }
     catch (e) { setMessage(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
   return <div className="mt-4 space-y-2 rounded-md border border-background-200 p-3" data-testid="agency-course-upload">
     <h2 className="text-sm font-semibold text-foreground-900">Add a file to this course</h2>
-    <p className="text-xs text-foreground-600">Only your agency, SLIT staff and the student can open it. Up to 15 MB.</p>
+    <p className="text-xs text-foreground-600">{brandText("Only your agency, SLIT staff and the student can open it. Up to 15 MB.")}</p>
     <input type="text" aria-label="File title" placeholder="Title (e.g. Visa grant)" className="w-full rounded-md border border-background-300 px-3 py-1.5 text-sm" value={title} onChange={(e) => setTitle(e.target.value)} data-testid="agency-course-upload-title" />
     <input key={inputKey} type="file" aria-label="File" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} data-testid="agency-course-upload-file" />
     <button type="button" disabled={!file || busy} onClick={() => void upload()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" data-testid="agency-course-upload-save">{busy ? "Uploading…" : "Upload"}</button>

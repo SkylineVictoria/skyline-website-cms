@@ -2,6 +2,7 @@
 // by qualification code. One missing qualification is picked at a time: it is created as a draft course with its core units
 // through the tga-course-import function, and the new course wizard opens on it (Add units with every unit of the
 // qualification, then hours, start date and term breaks, first intake with its class setup).
+import { brandText } from "@/lib/brandText";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { invokeTga } from "@/pages/admin/lib/tga";
@@ -82,7 +83,7 @@ export default function TrainingGovBulkSync({ open, courses, onClose, onDone, on
           title="Creates the course from Training.gov.au, then opens the new course wizard on it">{running ? "Importing…" : selected ? `Import ${selected} and start the wizard` : "Pick one qualification"}</Button>
       </div>
     </div>}>
-    {loading ? <p className="text-sm text-foreground-500">Reading SLIT's scope of registration from Training.gov.au…</p> : null}
+    {loading ? <p className="text-sm text-foreground-500">{brandText("Reading SLIT's scope of registration from Training.gov.au…")}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {scope ? <div className="space-y-3 text-sm">
       <p className="text-foreground-600">{scope.items.filter(i => i.current).length} qualifications are on the scope of RTO {scope.rto}; {missing} {missing === 1 ? "is" : "are"} not in the CMS yet.

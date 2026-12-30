@@ -1,6 +1,7 @@
 // CLASS-DELIVERY (owner, 2026-12-02: "it's the same view as Intake / Cohort: add it to the last screen so the admin can switch view; no need for
 // students; show the classes delivered day by day"). Cohort / Intake › a batch › Classes delivered: each unit with its hours delivered against
 // its RTO hours, and the unit's class days (delivered once they end, CLASS-DELIVERY-AUTOMATIC; the hours come from the timetable, nothing is typed).
+import { brandText } from "@/lib/brandText";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -49,7 +50,7 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
   if (!units) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={4} columns={5} label="Loading the units" />;
   return <div className="space-y-2 text-sm" data-testid="batch-delivery">
     {/* // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY-UPCOMING): delivery text shown only; the database checks it; no configurable value. */}
-    <p className="text-xs text-foreground-600">A unit completes only when SLIT has delivered its RTO hours and the assessment and office use are done. A class counts as delivered once it ends; a class is never cancelled: when it cannot run (trainer off or any other reason) it is rescheduled. The hours come from the timetable.</p>
+    <p className="text-xs text-foreground-600">{brandText("A unit completes only when SLIT has delivered its RTO hours and the assessment and office use are done. A class counts as delivered once it ends; a class is never cancelled: when it cannot run (trainer off or any other reason) it is rescheduled. The hours come from the timetable.")}</p>
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
     {!units.length ? <p className="text-foreground-500">No units in this batch yet.</p> : null}

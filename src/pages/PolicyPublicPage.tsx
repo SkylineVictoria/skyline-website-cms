@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import PdfPages from "@/components/signing/PdfPages";
@@ -40,7 +41,7 @@ export default function PolicyPublicPage() {
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): a retired policy says it is no longer in use, with its replacement; no configurable value.
   else if (p.state === "retired") body = <>{H(p.title)}<p className="rounded-lg bg-background-100 p-4 text-foreground-800" data-testid="policy-public-retired">This policy is no longer in use.{p.replacement ? <> It is replaced by <Link to={`/policies/${p.replacement.slug}`} className={A}>{p.replacement.title}</Link>.</> : null}</p></>;
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): a policy with no approved version yet; no configurable value.
-  else if (p.state === "none") body = <>{H(p.title)}<p className="text-foreground-700">This policy is being updated. See <Link to="/forms-policies" className={A}>Forms and policies</Link> or contact SLIT.</p></>;
+  else if (p.state === "none") body = <>{H(p.title)}<p className="text-foreground-700">This policy is being updated. See <Link to="/forms-policies" className={A}>Forms and policies</Link> {brandText("or contact SLIT.")}</p></>;
   else {
     const file = !url ? <LoadingState variant="panel" label="Opening the policy" />
       // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): a PDF is shown on the page, a Word file is downloaded; no configurable value.

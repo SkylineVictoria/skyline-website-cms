@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { RecordDrawer } from "@/router/recordDrawer";
 import StaffMfaGate from "@/components/StaffMfaGate";
 import { useEffect, useState } from "react";
@@ -6,7 +7,8 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
 import { AdminLoading, AdminError } from "@/pages/admin/components/ui";
 import { DraftProvider } from "@/pages/admin/lib/draft";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { otherRto } from "@/lib/rto";
+import OrganisationSwitcher from "@/components/account/OrganisationSwitcher";
 import AdminMenu from "@/pages/admin/components/AdminMenu";
 import { hadSession, loginUrl } from "@/lib/loginRouting";
 import { useUiPrefs, type Density } from "@/pages/admin/lib/uiPrefs";
@@ -79,16 +81,16 @@ export default function AdminLayout() {
     return <Navigate to="/admin/set-password" replace />;
   }
 
-  const tenant = requestWebsiteDomain();
+  const tenant = otherRto();
   const sidebar = (collapsed: boolean, mobile = false) => (
     <nav className="admin-nav" data-collapsed={collapsed} aria-label="Admin"
       onKeyDown={(event) => { if (mobile && event.key === "Escape") setMenuOpen(false); }}>
       <div className="admin-nav-brand">
-        <span className="admin-nav-mark" title={collapsed ? "Skyline CMS" : undefined}>
+        <span className="admin-nav-mark" title={collapsed ? brandText("Skyline CMS") : undefined}>
           <i className="ri-building-2-line" aria-hidden="true" />
         </span>
-        {collapsed ? null : <div className="admin-nav-name" title={tenant ? data.settings.name : "Skyline CMS"}>
-          <span>{tenant ? data.settings.shortName || data.settings.name : "Skyline"}</span>
+        {collapsed ? null : <div className="admin-nav-name" title={tenant ? data.settings.name : brandText("Skyline CMS")}>
+          <span>{tenant ? data.settings.shortName || data.settings.name : brandText("Skyline")}</span>
           <small>Admin workspace</small>
         </div>}
         {collapsed ? null : <button type="button" className="admin-nav-toggle"
@@ -205,6 +207,7 @@ export default function AdminLayout() {
                     className="flex w-full items-center gap-2 border-b border-background-200 px-3 py-2 text-left text-label text-foreground-700 hover:bg-background-100">
                     <i className="ri-id-card-line text-base" aria-hidden="true" />My cards (ID and business card)
                   </button>
+                  <OrganisationSwitcher />
                   {user.role === "Admin" ? (
                     <div className="border-b border-background-200 px-3 py-2.5" data-testid="switch-view">
                       <p className="mb-1.5 text-xs font-medium text-foreground-600">Sign in as</p>

@@ -1,3 +1,4 @@
+import { brandText } from "../../../lib/brandText";
 import type { ReactNode } from "react";
 
 /**
@@ -56,8 +57,8 @@ export default function EnglishAlternative({ ausStudy, cambridge, onAusStudy, on
         <h3 className="font-heading text-lg font-semibold text-foreground-950">No IELTS, PTE or TOEFL result</h3>
         <p className="mt-1 text-sm text-foreground-600">
           You can still meet our English requirement {allowAusStudy && allowCambridge
-            ? "with at least 2 years of study in Australia, or by completing a Cambridge English course with Skyline."
-            : allowAusStudy ? "with at least 2 years of study in Australia." : "by completing a Cambridge English course with Skyline."}
+            ? brandText("with at least 2 years of study in Australia, or by completing a Cambridge English course with Skyline.")
+            : allowAusStudy ? "with at least 2 years of study in Australia." : brandText("by completing a Cambridge English course with Skyline.")}
         </p>
       </div>
 
@@ -76,7 +77,7 @@ export default function EnglishAlternative({ ausStudy, cambridge, onAusStudy, on
 
       {ausStudy === "No" && allowCambridge ? (
         <YesNo name="cambridge_course" value={cambridge} onChange={onCambridge}
-          legend="Are you willing to complete a Cambridge English course with Skyline?"
+          legend={brandText("Are you willing to complete a Cambridge English course with Skyline?")}
           hint="You will study the Cambridge English course with us before or alongside your main course." />
       ) : null}
 
@@ -108,9 +109,7 @@ export function EnglishNotMetDialog({ open, onBack }: { open: boolean; onBack: (
         </span>
         <h2 id="english-not-met-title" className="mt-4 font-heading text-lg font-bold text-foreground-950">We can&rsquo;t accept your application yet</h2>
         <p id="english-not-met-text" className="mt-2 text-sm leading-relaxed text-foreground-700">
-          Our courses require proof of English. Without an IELTS, PTE or TOEFL result, at least 2 years of study in Australia, or a
-          Cambridge English course with Skyline, we are not able to accept your application because the English language
-          requirement is not met.
+          {brandText("Our courses require proof of English. Without an IELTS, PTE or TOEFL result, at least 2 years of study in Australia, or a Cambridge English course with Skyline, we are not able to accept your application because the English language requirement is not met.")}
         </p>
         <p className="mt-2 text-sm text-foreground-700">You can go back to the English step and choose another option.</p>
         <button type="button" autoFocus onClick={onBack}

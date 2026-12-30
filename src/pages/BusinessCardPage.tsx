@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useInstitution } from "@/lib/digitalId";
@@ -34,7 +35,7 @@ export default function BusinessCardPage() {
       <div className="mx-auto flex w-full max-w-[480px] flex-col gap-5 px-5 py-6">{body}</div>
     </main>
   );
-  const logo = inst?.logo ? <img src={inst.logo} alt={inst.name || "SLIT"} className="h-[46px] w-[180px] object-contain object-left" /> : null;
+  const logo = inst?.logo ? <img src={inst.logo} alt={inst.name || brandText("SLIT")} className="h-[46px] w-[180px] object-contain object-left" /> : null;
   if (error) return shell(<p role="alert" className="text-[17px]">{error}</p>);
   if (!card) return shell(<p className="text-[17px] text-[#55595E]">Opening the card…</p>);
   const i = card.institution;

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { BRACKET_TOKEN, isTokenName, MAX_IMAGE_CHARS, sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
@@ -842,7 +843,7 @@ export default function RichTextEditor({
             onChange={(e) => { uploadImage(e.target.files?.[0]); e.target.value = ""; }} className="text-xs" />
           {imgError ? <span role="alert" className="text-xs text-red-700">{imgError}</span>
             : <span className="text-xs text-foreground-500">{uploading ? "Uploading…" : storageImages ? "Uploaded to the template's picture store (PNG / JPEG; other formats are converted)." : "PNG or JPEG, stored inside the template."}</span>}
-          {letter && !uploading ? <span className="text-xs text-foreground-700" data-testid={testId ? `${testId}-logo-hint` : undefined}>For the SLIT logo use <strong>Institute · Logo</strong> under Insert variable: it comes from Website Settings.</span> : null}
+          {letter && !uploading ? <span className="text-xs text-foreground-700" data-testid={testId ? `${testId}-logo-hint` : undefined}>{brandText("For the SLIT logo use")} <strong>Institute · Logo</strong> under Insert variable: it comes from Website Settings.</span> : null}
         </div>
       ) : null}
       {imgOpen && !doc ? (

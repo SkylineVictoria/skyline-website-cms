@@ -2,6 +2,7 @@
  * CERT-ONE-SCREEN / CERT-ISSUED-EMAIL / COMPLETION-LETTER (owner 2026-12-23): what the staff Certificates screen and the document drawer read
  * and do. The database decides who may do what; these calls only pass its answers on.
  */
+import { brandText } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { functionMessage } from "@/lib/certificateIssue";
 import type { Completion } from "@/pages/CertificatePage";
@@ -37,7 +38,7 @@ export function emailLine(e: EmailState): string {
   const to = e.to ? ` to ${e.to}` : "";
   if (e.state === "sent") return `Email sent${to}.`;
   if (e.state === "queued") return `Email queued${to}.`;
-  if (e.state === "held") return `Email held${to}: Skyline is in testing mode.`;
+  if (e.state === "held") return brandText(`Email held${to}: Skyline is in testing mode.`);
   return `Email failed${to}. Use Send again.`;
 }
 

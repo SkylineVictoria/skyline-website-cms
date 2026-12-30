@@ -3,6 +3,7 @@
  * the month grid and the .ics file of the shown items. The items come from public.compliance_calendar (migration
  * 20261224420000_compliance_calendar), the same list the daily email uses.
  */
+import { brandText } from "./brandText";
 export type CalendarState = "overdue" | "due" | "upcoming" | "done";
 export interface CalendarItem {
   key: string; date: string; title: string; source: string; area: string; ownerUser: string | null; owner: string | null;
@@ -73,7 +74,7 @@ function fold(line: string): string {
 /** An iCalendar file of the items: one all-day event each, with its link. */
 export function calendarIcs(items: CalendarItem[], origin: string, stamp: string): string {
   const d = (iso: string) => iso.replace(/-/g, "");
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Skyline//Compliance calendar//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Skyline compliance"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Skyline//Compliance calendar//EN", "CALSCALE:GREGORIAN", brandText("X-WR-CALNAME:Skyline compliance")];
   for (const i of items) {
     lines.push("BEGIN:VEVENT", `UID:${i.key.replace(/[^A-Za-z0-9:.-]/g, "-")}@skyline-compliance`, `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${d(i.date)}`, `DTEND;VALUE=DATE:${d(addDays(i.date, 1))}`, `SUMMARY:${icsText(i.title)}`,

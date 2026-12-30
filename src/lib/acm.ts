@@ -3,6 +3,7 @@
 // show the database's message as it is. A financial action may need two-step sign-in (AAL2) when the Business Rule acm.mfa_required is on:
 // the error then carries hint "mfa_required" (see MfaStepUp).
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): labels of database values; no configurable value.
+import { brandText } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { announceDataChanged } from "@/lib/liveData";
 
@@ -46,7 +47,7 @@ export const ELIGIBILITY: Record<string, { label: string; tone: Tone }> = {
   eligible: { label: "Commissionable", tone: "success" }, ineligible: { label: "Not commissionable", tone: "muted" }, held: { label: "Held", tone: "warn" },
 };
 export const VARIATION_STATUS: Record<string, { label: string; tone: Tone }> = {
-  proposed: { label: "Proposed", tone: "muted" }, internal_review: { label: "SLIT approval", tone: "warn" }, submitted: { label: "Waiting for the agency", tone: "warn" },
+  proposed: { label: "Proposed", tone: "muted" }, internal_review: { label: brandText("SLIT approval"), tone: "warn" }, submitted: { label: "Waiting for the agency", tone: "warn" },
   agency_approved: { label: "Agency approved", tone: "success" }, agency_disputed: { label: "Agency disputed", tone: "accent" }, rejected: { label: "Rejected", tone: "secondary" },
   returned: { label: "Returned", tone: "accent" }, cancelled: { label: "Cancelled", tone: "muted" }, applied: { label: "Applied", tone: "success" },
 };
@@ -67,12 +68,12 @@ export const AGENCY_ROLE: Record<string, string> = { agency_admin: "Agency admin
 // ACM-UI-CLEANUP (owner 2026-12-11: "no raw keys or lower-case codes anywhere"): every code a Commissions screen shows goes through say();
 // the names below read better than the code turned into words, anything else becomes "Sentence case" (never a raw snake_case key).
 const LABELS: Record<string, string> = {
-  aud: "AUD", f04: "Signed F04 / P06", seed_test: "Test set-up", crm: "CRM", cron: "Scheduled job", rcti: "RCTI (issued by SLIT)", supplier: "Agency invoice",
+  aud: "AUD", f04: "Signed F04 / P06", seed_test: "Test set-up", crm: "CRM", cron: "Scheduled job", rcti: brandText("RCTI (issued by SLIT)"), supplier: "Agency invoice",
   agency_invoice: "Agency invoice", manual_transfer: "Manual bank transfer", bank_api: "Banking API", stripe_payout: "Stripe payout", within_agency: "Within the agency",
   cross_agency: "To another agency", rolling_30: "Rolling 30 days", half_yearly: "Half-yearly", agency_admin: "Agency administrator", agency_accountant: "Agency accountant",
-  agent: "Consultant", consultant: "Consultant", rto_manager: "RTO Manager", ceo: "CEO", accountant: "Accountant", admin: "Admin", slit_admin: "SLIT admin",
-  agency_finance: "Agency administrator and accountant", financial: "Financial users", internal: "SLIT only", agency_financial: "SLIT + agency administrator / accountant",
-  agency_all: "SLIT + all agency users (own rows)", new: "New enrolments", existing: "Existing and new enrolments", selected: "Selected enrolments",
+  agent: "Consultant", consultant: "Consultant", rto_manager: "RTO Manager", ceo: "CEO", accountant: "Accountant", admin: "Admin", slit_admin: brandText("SLIT admin"),
+  agency_finance: "Agency administrator and accountant", financial: "Financial users", internal: brandText("SLIT only"), agency_financial: brandText("SLIT + agency administrator / accountant"),
+  agency_all: brandText("SLIT + all agency users (own rows)"), new: "New enrolments", existing: "Existing and new enrolments", selected: "Selected enrolments",
   full: "Full", proportional: "Proportional", engine: "Rule engine", documented: "Documented decision", rate_contract: "Rate or contract", loo: "Letter of Offer",
   coe_voe: "CoE / VoE", prisms_agent_details: "PRISMS agent details", prisms_commission: "PRISMS commission", tps: "TPS", invoice_validated: "A valid invoice",
   batch_locked: "The batch is locked", failed_validation: "Failed validation", already_locked: "Already locked", not_required: "Not required",

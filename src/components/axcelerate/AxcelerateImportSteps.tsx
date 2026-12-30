@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button } from '@/pages/admin/components/ui';
@@ -61,9 +62,9 @@ function SideMarks({ c, side }: { c: SetupCourse; side: Side }) {
 function sidesText(label: string, r: { status?: string; unknown?: number; sides?: { calendar: Side; action: string; batches?: number; students?: number }[] }) {
   // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a side is removed only when Skyline has no students on it (a student's side comes from their visa); no configurable value.
   // AXCELERATE-SIDE-FROM-STUDENT: a student's side (CoE / VoE) comes from their visa; the class name is never read.
-  if (r.status === 'wait') return `${label}: no students in Skyline yet; each student's side (CoE or VoE) comes from their visa when they are imported (nothing was removed).`;
+  if (r.status === 'wait') return brandText(`${label}: no students in Skyline yet; each student's side (CoE or VoE) comes from their visa when they are imported (nothing was removed).`);
   const parts = (r.sides ?? []).map((x) => x.action === 'needed' ? `${sideName(x.calendar)} offered (students on it)`
-    : x.action === 'kept' ? `${sideName(x.calendar)} kept (${x.students ?? 0} student${x.students === 1 ? '' : 's'} in Skyline)`
+    : x.action === 'kept' ? brandText(`${sideName(x.calendar)} kept (${x.students ?? 0} student${x.students === 1 ? '' : 's'} in Skyline)`)
     : x.action === 'removed' ? `${sideName(x.calendar)} not offered${x.batches ? `; ${x.batches} empty batch${x.batches === 1 ? '' : 'es'} removed` : ''}`
     : `${sideName(x.calendar)}: ${x.action}`);
   return `${label}: ${parts.join('; ') || 'nothing to change'}.`;
@@ -83,7 +84,7 @@ async function bringCourse(row: Row, say: (t: string) => void): Promise<Outcome[
     sk = (await loadSetupCourses()).find((c) => c.axcelerateId === row.ax.courseId) ?? null;
     if (!sk) return [{ text: `${label}: not imported (see Errors in the Import centre).`, problems: [], stopped: true }];
   }
-  const out: Outcome[] = [{ text: `${label}: ${row.sk ? 'already in Skyline' : 'course, units and classes imported'}.`, problems: [] }];
+  const out: Outcome[] = [{ text: `${label}: ${row.sk ? brandText('already in Skyline') : 'course, units and classes imported'}.`, problems: [] }];
   say(`${label}: checking which sides have students…`);
   const ap = await supabase.rpc('axcelerate_course_sides_apply', { p_course: sk.courseId });
   out.push(ap.error ? { text: `${label}: sides not checked: ${ap.error.message}`, problems: [] } : { text: sidesText(label, ap.data ?? {}), problems: [] });
@@ -106,7 +107,7 @@ function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishA
   if (loading) return <p className="text-foreground-600">Reading aXcelerate&rsquo;s courses…</p>;
   return <div className="space-y-2">
     <div className="flex flex-wrap gap-2 text-xs">
-      {([['all', 'All'], ['out', 'Not in Skyline'], ['notready', 'In, not ready'], ['ready', 'Ready']] as [Filter, string][]).map(([k, l]) =>
+      {([['all', 'All'], ['out', brandText('Not in Skyline')], ['notready', 'In, not ready'], ['ready', 'Ready']] as [Filter, string][]).map(([k, l]) =>
         <button key={k} type="button" onClick={() => setFilter(k)}
           className={`rounded-full border px-3 py-1 ${filter === k ? 'border-primary-500 bg-primary-50 font-semibold text-primary-800' : 'border-background-300'}`}>{l} ({counts[k]})</button>)}
     </div>
@@ -114,12 +115,12 @@ function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishA
       <input aria-label="Find a course" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find by code or name"
         className="min-w-[12rem] flex-1 rounded-lg border border-background-300 px-3 py-1.5 text-sm" />
       {out.length > 0 && <Button size="sm" variant="outline" icon="ri-download-cloud-2-line" disabled={!!busy}
-        onClick={() => { if (window.confirm(`Import ${out.length} course${out.length === 1 ? '' : 's'} with their units and classes, one at a time? Their calendars and batches come with their students. Nothing in Skyline is overwritten.`)) onBringAll(out); }}>
+        onClick={() => { if (window.confirm(brandText(`Import ${out.length} course${out.length === 1 ? '' : 's'} with their units and classes, one at a time? Their calendars and batches come with their students. Nothing in Skyline is overwritten.`))) onBringAll(out); }}>
         Import these {out.length} courses</Button>}
       {finishable > 0 && <Button size="sm" variant="outline" icon="ri-team-line" disabled={!!busy} onClick={onFinishAll} data-testid="axcelerate-courses-finish">
         Finish setup of {finishable} course{finishable === 1 ? '' : 's'}</Button>}
     </div>
-    {total !== null && rows.length > total && <p className="text-xs text-foreground-500">Some Skyline courses are linked to aXcelerate courses no longer listed there.</p>}
+    {total !== null && rows.length > total && <p className="text-xs text-foreground-500">{brandText("Some Skyline courses are linked to aXcelerate courses no longer listed there.")}</p>}
     <ul className="divide-y divide-background-200 rounded border border-background-200" data-testid="axcelerate-setup-courses">
       {shown.map((r) => {
         const c = r.sk;
@@ -127,7 +128,7 @@ function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishA
         return <li key={r.ax.courseId} className="space-y-1 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{r.ax.code || '(no code)'}</span><span className="text-foreground-600">{r.ax.name}</span>
-            {!c ? <Badge tone="muted">Not in Skyline</Badge> : courseReady(c) ? <Badge tone="success">Ready for students</Badge> : <Badge tone="warn">In, not ready</Badge>}
+            {!c ? <Badge tone="muted">{brandText("Not in Skyline")}</Badge> : courseReady(c) ? <Badge tone="success">Ready for students</Badge> : <Badge tone="warn">In, not ready</Badge>}
           </div>
           {c && <div className="space-y-1">
             <Mark ok={c.units > 0} label={c.units ? `${c.units} unit${c.units === 1 ? '' : 's'}${c.hasPrereq ? ' (has prerequisite units)' : ''}` : 'No units'} />
@@ -145,7 +146,7 @@ function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishA
       })}
       {!shown.length && <li className="p-3 text-foreground-600">No course here.</li>}
     </ul>
-    <p className="text-xs text-foreground-500">A side (CoE or VoE) is built only when a student on it is imported: each student's side comes from their visa (Student Visa = CoE, any other = VoE), never from the class name, and their unit dates come from aXcelerate. A side with no students in Skyline is not offered, and its empty batches are removed.</p>
+    <p className="text-xs text-foreground-500">{brandText("A side (CoE or VoE) is built only when a student on it is imported: each student's side comes from their visa (Student Visa = CoE, any other = VoE), never from the class name, and their unit dates come from aXcelerate. A side with no students in Skyline is not offered, and its empty batches are removed.")}</p>
   </div>;
 }
 
@@ -328,20 +329,20 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
         <div className="flex flex-wrap gap-3 pt-1 text-xs">{builtSides(c).map((s) => <Link key={s} className="font-medium text-primary-700 hover:underline"
           to={`/admin/lms/master-calendar?course=${encodeURIComponent(c.courseId)}&load=${s}`}>Open the {sideName(s)} calendar</Link>)}</div>
       </li>)}
-      {!inCourses.length && <li className="p-3 text-foreground-600">No course in Skyline yet (step 3).</li>}
+      {!inCourses.length && <li className="p-3 text-foreground-600">{brandText("No course in Skyline yet (step 3).")}</li>}
     </ul>
   </div>;
 
   const lock = (st: St) => (saved ? st : 'lock');
   const steps: Step[] = [
     // rule-policy: technical axcelerate-import-flow 2026-12-10 owner (AXCELERATE-IMPORT-FLOW): the import's steps in the order records depend on each other, each with its state and the drawer that does it; read only, no configurable value.
-    { id: 'connect', icon: 'ri-plug-line', title: 'Connection', what: 'aXcelerate account linked (Skyline only reads it)',
+    { id: 'connect', icon: 'ri-plug-line', title: 'Connection', what: brandText('aXcelerate account linked (Skyline only reads it)'),
       st: saved && conn?.status === 'connected' ? 'done' : saved ? 'warn' : 'todo', count: saved ? (conn?.status === 'connected' ? 'Connected' : 'Not checked') : 'Not set up',
       detail: conn?.lastSuccessAt ? `Last checked ${new Date(conn.lastSuccessAt).toLocaleString()}` : 'Add the subdomain and the two tokens', action: 'Set up connection',
-      body: <p>Add the aXcelerate subdomain and the two tokens in <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/applications">External Integrations › aXcelerate (Accelerate CRM)</Link>, then <span className="font-medium">Check connection</span>. Skyline only reads aXcelerate.</p> },
+      body: <p>Add the aXcelerate subdomain and the two tokens in <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/applications">External Integrations › aXcelerate (Accelerate CRM)</Link>, then <span className="font-medium">Check connection</span>{brandText(". Skyline only reads aXcelerate.")}</p> },
     { id: 'campuses', icon: 'ri-map-pin-line', title: 'Campuses', what: "Every class's campus, with its AVETMISS location ID",
       st: lock(campusesIn > 0 && !campusProblems.length && !campusOut.length ? 'done' : campusesIn ? 'warn' : 'todo'), count: of(campusesIn, locTotal),
-      detail: campusProblems.length ? `${names(campusProblems.map((r) => `${r.name}: ${r.rec!.problems.join(', ')}`))}` : campusOut.length ? `${campusOut.length} not in Skyline yet` : campusesIn ? 'All complete' : 'None yet',
+      detail: campusProblems.length ? `${names(campusProblems.map((r) => `${r.name}: ${r.rec!.problems.join(', ')}`))}` : campusOut.length ? brandText(`${campusOut.length} not in Skyline yet`) : campusesIn ? 'All complete' : 'None yet',
       action: 'Import campuses',
       body: <div className="space-y-2"><p>Bring aXcelerate&rsquo;s delivery locations in as campuses first: classes and AVETMISS reporting need them. A location with an incomplete address is created switched off until it is completed.</p>
         <AxcelerateRecordImport kind="locations" label="Import campuses" onDone={done} />
@@ -350,12 +351,12 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
     { id: 'courses', icon: 'ri-book-2-line', title: 'Courses and units', what: 'Course, its units and classes (the units students are enrolled in)',
       st: lock(coursesIn > 0 && !coursesOut.length && !noUnits.length && !masterGap.length && !weeklyGap.length ? 'done' : coursesIn ? 'warn' : 'todo'),
       count: courseTotal === null && !rows.length ? (catalogueError ? 'Not read' : '…') : of(coursesIn, courseTotal),
-      detail: [coursesOut.length ? `${coursesOut.length} not in Skyline` : '', noUnits.length ? `${names(noUnits.map((c) => c.code))} ha${noUnits.length === 1 ? 's' : 've'} no units` : '',
+      detail: [coursesOut.length ? brandText(`${coursesOut.length} not in Skyline`) : '', noUnits.length ? `${names(noUnits.map((c) => c.code))} ha${noUnits.length === 1 ? 's' : 've'} no units` : '',
         masterGap.length || weeklyGap.length ? `${new Set([...masterGap, ...weeklyGap].map((g) => g.c.courseId)).size} without finished calendars` : ''].filter(Boolean).join(' · ') || `${coursesReady} ready for students`,
       action: 'Import courses',
       body: <div className="space-y-3">
-        <p>Every course in aXcelerate is listed. <span className="font-medium">Import course</span> brings its units, classes and trainers. Each side&rsquo;s (CoE or VoE) calendars and batches are built when its first student is imported. Nothing Skyline already has is overwritten.</p>
-        {catalogueError && <p role="alert" className="text-red-700">aXcelerate&rsquo;s course list could not be read: {catalogueError}. Only courses already in Skyline are shown.</p>}
+        <p>Every course in aXcelerate is listed. <span className="font-medium">Import course</span> {brandText("brings its units, classes and trainers. Each side’s (CoE or VoE) calendars and batches are built when its first student is imported. Nothing Skyline already has is overwritten.")}</p>
+        {catalogueError && <p role="alert" className="text-red-700">aXcelerate&rsquo;s course list could not be read: {catalogueError}{brandText(". Only courses already in Skyline are shown.")}</p>}
         {error && <p role="alert" className="text-red-700">{error}</p>}
         {progressBox}
         <CourseList rows={rows} total={courseTotal} loading={setup === null || (saved && !catalogue && !catalogueError)} busy={busy || (off ? 'off' : '')}
@@ -364,14 +365,14 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
     { id: 'rooms', icon: 'ri-door-open-line', title: 'Rooms', what: 'Rooms classes use, with location, seats and courses',
       st: lock(pending === null ? 'todo' : pendingRooms.length || campusProblems.length || campusOut.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingRooms.length ? `${pendingRooms.length} waiting` : campusProblems.length || campusOut.length ? 'Locations to fix' : 'Nothing waiting',
       detail: pendingRooms.length ? `${names(pendingRooms.map((r) => r.name))} wait${pendingRooms.length === 1 ? 's' : ''} for location, seats and courses`
-        : campusProblems.length || campusOut.length ? `${campusProblems.length + campusOut.length} location${campusProblems.length + campusOut.length === 1 ? '' : 's'} not ready (see the rooms drawer)` : 'Every aXcelerate room and location is in Skyline',
+        : campusProblems.length || campusOut.length ? `${campusProblems.length + campusOut.length} location${campusProblems.length + campusOut.length === 1 ? '' : 's'} not ready (see the rooms drawer)` : brandText('Every aXcelerate room and location is in Skyline'),
       action: 'Import rooms', body: null },
     { id: 'trainers', icon: 'ri-user-star-line', title: 'Trainers', what: 'Trainers who teach the classes, with their courses',
       st: lock(pending === null ? 'todo' : pendingTrainers.length || trainerProblems.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingTrainers.length ? `${pendingTrainers.length} waiting` : trainerProblems.length ? `${trainerProblems.length} with problems` : 'Nothing waiting',
       detail: pendingTrainers.length ? `${names(pendingTrainers.map((r) => r.name))} wait${pendingTrainers.length === 1 ? 's' : ''} for their courses`
-        : trainerProblems.length ? names(trainerProblems.map((r) => `${r.name}: ${r.rec!.problems.join(', ')}`)) : `${linked.trainer ?? 0} linked to Skyline staff`,
+        : trainerProblems.length ? names(trainerProblems.map((r) => `${r.name}: ${r.rec!.problems.join(', ')}`)) : brandText(`${linked.trainer ?? 0} linked to Skyline staff`),
       action: 'Import trainers',
-      body: <div className="space-y-3"><p>A trainer from aXcelerate is matched to Skyline staff by email. One with no match waits here until you import them with their courses.</p>
+      body: <div className="space-y-3"><p>{brandText("A trainer from aXcelerate is matched to Skyline staff by email. One with no match waits here until you import them with their courses.")}</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={primaryBtn} disabled={off} onClick={() => setOpen('trainers-import')} data-testid="axcelerate-trainers-waiting">
             <i className="ri-download-cloud-2-line" aria-hidden="true" />Import waiting trainers ({pendingTrainers.length})</button>

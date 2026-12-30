@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
@@ -167,8 +168,8 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
           <p className="font-semibold text-foreground-950">{field?.label ?? n?.label ?? c?.label} {r.kinds.map((k) => <Badge key={k} tone={k === "new" ? "success" : k === "removed" || k === "unsure" ? "warn" : "secondary"}>{KIND[k]}</Badge>)}</p>
           {r.kinds[0] === "unsure" ? <p className="mt-1 text-foreground-700">Is “{n?.label}” in the new document the same question as “{c?.label}”?</p> : null}
           {r.kinds.includes("renamed") ? <p className="mt-1 text-foreground-600">Now: {c?.label}</p> : null}
-          {r.kinds.includes("type") ? <p className="mt-1 text-foreground-600">{typeText(c)} → {typeText(n)}{removable(c!) ? "" : ` (Skyline keeps its own answers: ${reasonOf(c!.name)})`}</p> : null}
-          {r.kinds.includes("required") ? <p className="mt-1 text-foreground-600">{c?.required ? "Required" : "Optional"} → {n?.required ? "Required" : "Optional"}{canSwitch(c!) ? "" : n?.required ? " (Skyline leaves it optional; add a new question to require it)" : ` (stays required: ${reasonOf(c!.name)})`}</p> : null}
+          {r.kinds.includes("type") ? <p className="mt-1 text-foreground-600">{typeText(c)} → {typeText(n)}{removable(c!) ? "" : brandText(` (Skyline keeps its own answers: ${reasonOf(c!.name)})`)}</p> : null}
+          {r.kinds.includes("required") ? <p className="mt-1 text-foreground-600">{c?.required ? "Required" : "Optional"} → {n?.required ? "Required" : "Optional"}{canSwitch(c!) ? "" : n?.required ? brandText(" (Skyline leaves it optional; add a new question to require it)") : ` (stays required: ${reasonOf(c!.name)})`}</p> : null}
           {r.kinds.includes("wording") ? <p className="mt-1 text-foreground-600">Help text: {n?.help}</p> : null}
           {r.kinds[0] === "new" && !said ? <p className="mt-1 text-foreground-600">{typeText(n)} · {n?.required ? "required" : "optional"}</p> : null}
           {r.kinds[0] === "removed" && !said ? <p className="mt-1 text-foreground-600">Removed from new forms only; old answers stay.</p> : null}
@@ -213,7 +214,7 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
     : step === 1 ? <div className="space-y-4" data-testid="form-step-changes">
       {asked.length ? <><p className="text-sm text-foreground-600">{waiting ? `${waiting} ${waiting === 1 ? "change needs" : "changes need"} your decision.` : "Every change is decided."} {rows.length - shown.length} questions are the same.</p>
         <ul className="divide-y divide-background-200 rounded-md border border-background-200">{asked.map(row)}</ul></> : null}
-      {kept.length ? <details className="rounded-md border border-background-200 px-3 py-2 text-sm" data-testid="form-protected"><summary className="cursor-pointer font-medium">{kept.length} question{kept.length === 1 ? "" : "s"} not in the new document stay{kept.length === 1 ? "s" : ""}: Skyline needs {kept.length === 1 ? "it" : "them"}</summary>
+      {kept.length ? <details className="rounded-md border border-background-200 px-3 py-2 text-sm" data-testid="form-protected"><summary className="cursor-pointer font-medium">{kept.length} question{kept.length === 1 ? "" : "s"} not in the new document stay{kept.length === 1 ? "s" : ""}{brandText(": Skyline needs")} {kept.length === 1 ? "it" : "them"}</summary>
         <ul className="mt-2 space-y-1">{kept.map((r) => <li key={r.id}><b className="font-medium">{r.current!.label}</b>: {reasonOf(r.current!.name)}</li>)}</ul></details> : null}
       <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => setAll(!all)} data-testid="form-show-all">{all ? "Hide all questions" : "Show all questions"}</Button>
         <Button size="sm" variant="outline" icon="ri-add-line" onClick={addByHand} data-testid="form-add">Add a question</Button></div>

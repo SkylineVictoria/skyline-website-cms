@@ -1,3 +1,4 @@
+import { otherRto } from "@/lib/rto";
 import { defaultOgImage, siteName, siteUrl } from "@/data/seo";
 import { useContext } from "react";
 import { PublicSiteContext } from "@/hooks/publicSiteContext";
@@ -34,7 +35,7 @@ type SeoProps = {
    canonical URL, social tags and structured data. */
 export default function Seo({ title, description, path, image, type = "website", jsonLd }: SeoProps) {
   const context = useContext(PublicSiteContext);
-  const tenant = context?.data.tenantSite;
+  const tenant = context && otherRto();
   const name = tenant ? context.data.settings.name : siteName;
   const override = context?.data.seo?.find((entry) => entry.path === path);
   const pageTitle = override?.title || title;

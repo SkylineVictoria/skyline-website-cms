@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import MfaStepUp from "@/components/MfaStepUp";
 import Drawer from "@/components/ui/Drawer";
@@ -33,17 +34,17 @@ export default function StaffMfaGate({ children, portal = false }: { children: R
         <h1 className="font-heading text-xl font-semibold text-foreground-950">Two-step sign-in</h1>
         <p className="text-sm text-foreground-700">{portalDue
           ? "You turned on two-step sign-in. Type the code from your authenticator app to continue."
-          : "SLIT staff sign in with an authenticator app as well as the password. Type the code from your app to continue, or set the app up now if this is your first time."}</p>
+          : brandText("SLIT staff sign in with an authenticator app as well as the password. Type the code from your app to continue, or set the app up now if this is your first time.")}</p>
         {/* // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA) */}
         <MfaStepUp title={status?.enrolled || portalDue ? "Enter your authenticator code" : "Set up your authenticator app"} doneText="Signed in with two-step sign-in." onDone={() => void load()} />
-        <p className="text-xs text-foreground-600">Lost your phone? Another SLIT admin can reset your two-step sign-in. <button type="button" className="font-semibold text-primary-700 underline" onClick={() => void supabase.auth.signOut()}>Sign out</button></p>
+        <p className="text-xs text-foreground-600">{brandText("Lost your phone? Another SLIT admin can reset your two-step sign-in.")} <button type="button" className="font-semibold text-primary-700 underline" onClick={() => void supabase.auth.signOut()}>Sign out</button></p>
       </section>
     </main>;
   }
   return <>
     {/* // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA) */}
     {status?.remind && !inSwitchView() ? <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-950" role="status" data-testid="mfa-reminder">
-      <span><i className="ri-shield-keyhole-line mr-1" aria-hidden="true" />Two-step sign-in will soon be required for SLIT staff. Set up an authenticator app now (2 minutes).</span>
+      <span><i className="ri-shield-keyhole-line mr-1" aria-hidden="true" />{brandText("Two-step sign-in will soon be required for SLIT staff. Set up an authenticator app now (2 minutes).")}</span>
       <button type="button" className="rounded bg-amber-700 px-3 py-1 text-white" onClick={() => setSetupOpen(true)} data-testid="mfa-setup-open">Set up now</button>
     </div> : null}
     {children}

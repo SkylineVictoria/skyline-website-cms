@@ -2,12 +2,13 @@
  * COMPLIANCE-MODULE section 8 (owner 2026-12-23): pure helpers of Compliance › More (?tab=more&more=<register>): the five registers,
  * their drawer addresses (?open=<kind>:new | <kind>:<id>), row states and filters, the form checks and the greyed reasons.
  */
+import { brandText } from "./brandText";
 export type MoreReg = "tas" | "engagement" | "marketing" | "workforce" | "meetings";
 export type MoreKind = "tas" | "engagement" | "marketing" | "workforce" | "meeting";
 // rule-policy: technical compliance-more 2026-12-23 owner (COMPLIANCE-MODULE): the five registers under More; no configurable value.
 export const MORE_REGS: { id: MoreReg; kind: MoreKind; label: string; add: string; hint: string }[] = [
   { id: "tas", kind: "tas", label: "Training and assessment strategies", add: "Add a strategy", hint: "One per course and version; the CEO approves it with a signature." },
-  { id: "engagement", kind: "engagement", label: "Industry engagement", add: "Add an engagement", hint: "Who SLIT talked to, what they said and what SLIT changed." },
+  { id: "engagement", kind: "engagement", label: "Industry engagement", add: "Add an engagement", hint: brandText("Who SLIT talked to, what they said and what SLIT changed.") },
   { id: "marketing", kind: "marketing", label: "Marketing review", add: "Add a review", hint: "Website pages, ads, agent material and social posts checked for accuracy." },
   { id: "workforce", kind: "workforce", label: "Workforce plan", add: "Add a plan", hint: "Per course and year: students expected, trainers needed and available, the gap." },
   { id: "meetings", kind: "meeting", label: "Governance meetings", add: "Add a meeting", hint: "Attendees, decisions, minutes and actions; open actions show in the calendar." },
@@ -44,7 +45,7 @@ const GREEN = "bg-emerald-100 text-emerald-800", AMBER = "bg-amber-100 text-ambe
 // rule-policy: technical compliance-more 2026-12-23 owner (COMPLIANCE-MODULE): how each register row's state is shown; no configurable value.
 export function rowState(r: MoreRow, actions: ActionRow[], today: string): RowState {
   if (r.kind === "tas") return r.state === "approved" ? { key: "approved", label: "Approved", chip: GREEN } : { key: "draft", label: "Draft", chip: AMBER };
-  if (r.kind === "engagement") return r.what_changed ? { key: "changed", label: "SLIT changed something", chip: BLUE } : { key: "nochange", label: "No change recorded", chip: GREY };
+  if (r.kind === "engagement") return r.what_changed ? { key: "changed", label: brandText("SLIT changed something"), chip: BLUE } : { key: "nochange", label: "No change recorded", chip: GREY };
   if (r.kind === "marketing") return r.result === "ok" ? { key: "ok", label: "OK", chip: GREEN } : r.fixed_on ? { key: "fixed", label: "Fixed", chip: GREEN } : { key: "fix", label: "To fix", chip: RED };
   if (r.kind === "workforce") return (r.gap ?? 0) > 0 ? { key: "gap", label: `Gap of ${r.gap}`, chip: RED } : { key: "covered", label: "Covered", chip: GREEN };
   const mine = actions.filter((a) => a.meeting_id === r.id);
@@ -55,7 +56,7 @@ export function rowState(r: MoreRow, actions: ActionRow[], today: string): RowSt
 }
 export const FILTERS: Record<MoreKind, [string, string][]> = {
   tas: [["all", "All"], ["draft", "Draft"], ["approved", "Approved"]],
-  engagement: [["all", "All"], ["changed", "SLIT changed something"], ["nochange", "No change recorded"]],
+  engagement: [["all", "All"], ["changed", brandText("SLIT changed something")], ["nochange", "No change recorded"]],
   marketing: [["all", "All"], ["fix", "To fix"], ["fixed", "Fixed"], ["ok", "OK"]],
   workforce: [["all", "All"], ["gap", "Gap"], ["covered", "Covered"]],
   meeting: [["all", "All"], ["open", "Actions open"], ["overdue", "Action overdue"], ["done", "All actions done"], ["none", "No actions"]],

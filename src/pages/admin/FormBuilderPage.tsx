@@ -4,7 +4,7 @@ import { useDraft } from "@/pages/admin/lib/useDraft";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
 import { useAuth } from "@/pages/admin/lib/authContext";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { otherRto } from "@/lib/rto";
 import { Button, Card, Field, SectionTabs, Select, StatusBadge, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import type { AdminForm, AdminFormField, FieldType } from "@/pages/admin/lib/types";
@@ -435,7 +435,7 @@ export default function FormBuilderPage() {
       {tab === "settings" ? (
         <Card className="max-w-2xl p-5">
           <div className="space-y-4">
-            {requestWebsiteDomain() ? <>
+            {otherRto() ? <>
               <Field label="Public form submission endpoint" hint="Tenant administrators approve the public HTTPS endpoint. No credentials belong in this URL."><TextInput disabled={user?.role !== "Admin"} value={draft.submitUrl ?? ""} onChange={(e) => set("submitUrl", e.target.value)} /></Field>
               <Toggle label="Approved form submission endpoint" checked={draft.submissionApproved ?? false} onChange={(value) => { if (user?.role === "Admin") set("submissionApproved", value); }} />
             </> : null}

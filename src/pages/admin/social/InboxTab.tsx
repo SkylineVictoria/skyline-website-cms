@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -103,7 +104,7 @@ function Conversation({ id, onGone }: { id: string; onGone: () => void }) {
       {t.waitingSince ? <Btn kind="quiet" disabled={!!busy} data-testid="inbox-done" onClick={() => void run("done", async () => { setT(await social<Thread>("social_inbox_step", { p_id: id, p_step: "done" }, true)); })}>No reply needed</Btn> : null}
       {t.leadId ? <span className="inline-flex min-h-[44px] items-center gap-1 font-semibold"><i className="ri-check-line" aria-hidden="true" />In Leads</span> : <Btn kind="quiet" icon="ri-user-add-line" disabled={!!busy || t.stopped} title={t.stopped ? "This person asked us to stop." : undefined} data-testid="inbox-lead" onClick={() => void run("lead", async () => { setOptions(await social<Options>("social_lead_options")); })}>Add to Leads</Btn>}
       <Btn kind="danger" disabled={!!busy} data-testid="inbox-forget" onClick={() => setAsk(!ask)}>Delete</Btn></div>
-    {ask ? <div className="rounded-xl bg-[#ECEEF0] p-3"><p className="m-0">Delete the name and the words from Skyline? It stays on {p.label}.</p><div className="mt-2 flex gap-2"><Btn kind="danger" disabled={!!busy} data-testid="forget-yes" onClick={() => void run("forget", async () => { gone.current = true; try { await social("social_inbox_step", { p_id: id, p_step: "forget" }, true); } catch (e) { gone.current = false; throw e; } write(""); onGone(); })}>Yes, delete</Btn><Btn kind="quiet" onClick={() => setAsk(false)}>No</Btn></div></div> : null}
+    {ask ? <div className="rounded-xl bg-[#ECEEF0] p-3"><p className="m-0">{brandText("Delete the name and the words from Skyline? It stays on")} {p.label}.</p><div className="mt-2 flex gap-2"><Btn kind="danger" disabled={!!busy} data-testid="forget-yes" onClick={() => void run("forget", async () => { gone.current = true; try { await social("social_inbox_step", { p_id: id, p_step: "forget" }, true); } catch (e) { gone.current = false; throw e; } write(""); onGone(); })}>Yes, delete</Btn><Btn kind="quiet" onClick={() => setAsk(false)}>No</Btn></div></div> : null}
     {options ? <LeadForm options={options} start={{ name: t.name.replace(/^@/, ""), phone: said.match(/(?:\+?61|0)[2-478](?:[ -]?\d){8}/)?.[0] ?? "", email: said.match(/[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}/i)?.[0] ?? "", platform: t.platform }} onClose={() => setOptions(null)}
       onSaved={(l) => { setOptions(null); void run("lead", async () => { setT(await social<Thread>("social_inbox_step", { p_id: id, p_step: "lead", p_lead: l.id }, true)); setNote("Added to Leads."); }); }} /> : null}
   </div>;

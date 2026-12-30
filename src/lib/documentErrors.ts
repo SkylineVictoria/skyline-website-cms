@@ -2,7 +2,8 @@
 // available' instead of error 500"): the database answers "not found" (P0002, which the API sends as HTTP 500) when a document was
 // replaced or removed, or is not the caller's to read. The screens that open a document show one plain message instead.
 /** The message a person sees when a document cannot be opened any more. */
-export const DOCUMENT_GONE = "This document is no longer available. It may have been replaced or removed; ask SLIT if you need a copy.";
+import { brandText } from "./brandText";
+export const DOCUMENT_GONE = brandText("This document is no longer available. It may have been replaced or removed; ask SLIT if you need a copy.");
 
 /** The database functions that read one stored document or file (each answers P0002 when it is not there for the caller). */
 export const DOCUMENT_READERS = new Set([

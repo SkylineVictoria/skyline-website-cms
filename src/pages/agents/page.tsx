@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import HtmlContent from "@/components/feature/HtmlContent";
 import LoadingState from "@/components/ui/LoadingState";
 import PageHero from "@/components/feature/PageHero";
@@ -12,8 +13,8 @@ export default function AgentsPage() {
   return (
     <>
       <Seo
-        title="Registered Agents | Skyline Institute Of Technology"
-        description="Find a registered education agent of Skyline Institute Of Technology across Melbourne, Sydney, Brisbane, Perth, Adelaide and Canberra."
+        title={brandText("Registered Agents | Skyline Institute Of Technology")}
+        description={brandText("Find a registered education agent of Skyline Institute Of Technology across Melbourne, Sydney, Brisbane, Perth, Adelaide and Canberra.")}
         path="/agents"
         jsonLd={[
           breadcrumbSchema([

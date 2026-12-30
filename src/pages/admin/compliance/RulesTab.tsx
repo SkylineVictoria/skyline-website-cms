@@ -4,6 +4,7 @@
  * overrides (filter and search). A rule opens in a drawer (?open=rule:<id>): the law, what staff need first, mode, number, who it
  * starts for, who can override, its history, "Ask the CEO to approve", and the To fix list of old records with a link to fix each.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -80,7 +81,7 @@ export default function RulesTab({ open, onOpen, onClose }: { open: string | nul
       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4" data-testid="rules-never">
         <h3 className="font-semibold text-emerald-900">Never blocked</h3>
         <ul className="mt-1 list-disc pl-5 text-sm text-emerald-900">{NEVER_BLOCKED.map((n) => <li key={n}>{n}</li>)}</ul>
-        <p className="mt-1 text-xs text-emerald-800">Blocks that Skyline already had stay as they are; these rules never make them weaker.</p>
+        <p className="mt-1 text-xs text-emerald-800">{brandText("Blocks that Skyline already had stay as they are; these rules never make them weaker.")}</p>
       </div>
 
       <EventsLog rules={list.rules} />

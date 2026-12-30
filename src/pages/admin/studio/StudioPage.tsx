@@ -4,6 +4,7 @@
 // variables, workflow connections (the Application for Enrolment first) and issued documents.
 // rules-register: DOCUMENT-STUDIO (fixedRules.ts)
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the sections of Document Studio; display only.
+import { brandText } from "@/lib/brandText";
 import HowTo from "@/components/ui/HowTo";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -606,7 +607,7 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a name is 2 to 120 characters (also checked by the server); no configurable value. */}
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-        <label className="text-sm font-medium text-foreground-800">Name<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={`e.g. ${kind === "policy" ? "Refund policy" : kind === "letterhead" ? "SLIT standard letterhead" : `Main ${KIND_LABEL[kind].one.toLowerCase()}`}`} data-testid="studio-create-name" /></label>
+        <label className="text-sm font-medium text-foreground-800">Name<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={`e.g. ${kind === "policy" ? "Refund policy" : kind === "letterhead" ? brandText("SLIT standard letterhead") : `Main ${KIND_LABEL[kind].one.toLowerCase()}`}`} data-testid="studio-create-name" /></label>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         <label className="text-sm font-medium text-foreground-800">Description<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} placeholder="Optional: what it is for" /></label>
       </div>

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import HtmlContent from "@/components/feature/HtmlContent";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
@@ -14,8 +15,8 @@ export default function PrivacyPolicyPage() {
     <>
       <Seo
         // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
-        title="Privacy Policy | Skyline Institute Of Technology"
-        description="How Skyline Institute Of Technology collects, uses, shares and protects personal information, and how to see or correct yours."
+        title={brandText("Privacy Policy | Skyline Institute Of Technology")}
+        description={brandText("How Skyline Institute Of Technology collects, uses, shares and protects personal information, and how to see or correct yours.")}
         path={PRIVACY_PATH}
         // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
         jsonLd={[breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Privacy Policy", path: PRIVACY_PATH }])]}

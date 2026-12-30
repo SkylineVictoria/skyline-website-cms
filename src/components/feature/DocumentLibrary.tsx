@@ -1,3 +1,4 @@
+import { otherRto } from "@/lib/rto";
 import { formsPoliciesPage } from "@/data/pages";
 import { PRIVACY_PATH } from "@/data/privacyPolicy";
 import { useEffect, useState } from "react";
@@ -33,13 +34,13 @@ export default function DocumentLibrary() {
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): approved policies link to their current version; no configurable value.
   const [policyLinks, setPolicyLinks] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (data.tenantSite) return;
+    if (otherRto()) return;
     let live = true;
     void supabase.rpc("compliance_policy_links").then(({ data: rows }) => {
       if (live && Array.isArray(rows)) setPolicyLinks(Object.fromEntries((rows as { documentId: string; slug: string }[]).map((r) => [r.documentId, `/policies/${r.slug}`])));
     });
     return () => { live = false; };
-  }, [data.tenantSite]);
+  }, []);
   // Once the database is authoritative, use it verbatim (an intentionally empty
   // document list stays empty). Static links only fill the pre-load gap.
   const listed: DocGroup[] = (isLive ? data.documentGroups : staticGroups())
@@ -47,7 +48,7 @@ export default function DocumentLibrary() {
   // PRIVACY-POLICY: SLIT's own site always lists its privacy policy first.
   // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
   const privacy = { label: "Privacy Policy", href: PRIVACY_PATH, external: false };
-  const groups = data.tenantSite ? listed : listed.some((g) => g.title === "Policies")
+  const groups = otherRto() ? listed : listed.some((g) => g.title === "Policies")
     ? listed.map((g) => g.title === "Policies" && !g.items.some((i) => i.href === PRIVACY_PATH) ? { ...g, items: [privacy, ...g.items] } : g)
     : [...listed, { title: "Policies", items: [privacy] }];
 

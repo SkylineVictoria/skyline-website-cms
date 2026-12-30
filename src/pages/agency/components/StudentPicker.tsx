@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import SearchPick, { type PickOption } from "@/pages/admin/components/SearchPick";
@@ -317,7 +318,7 @@ export function NewStudentSheet({ open, typed, role, agency, profileId, onClose,
                     {inUse.other.detail ? <p className="mt-1" data-testid="new-student-in-use-detail">{inUse.other.detail}</p> : null}
                     {inUse.other.where ? <div className="mt-1"><EmailWhereLink where={inUse.other.where} /></div> : null}
                   </>
-                ) : <p>Another student already uses this email. Ask SLIT Administration if this is the same student.</p>}
+                ) : <p>{brandText("Another student already uses this email. Ask SLIT Administration if this is the same student.")}</p>}
               </div>
             ) : null}
           </div>

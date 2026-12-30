@@ -1,6 +1,7 @@
 // STUDENT-BOARD (owner 2026-12-23): staff tabs of the Student board that write: SLIT jobs, Discussions and Announcements.
 // An Admin's job or announcement goes live when posted; other staff's wait for an Admin.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button, Card, EmptyState, Field, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -35,11 +36,11 @@ export function JobsTab({ admin, onPost }: { admin: boolean; onPost: () => void 
   const run = async (fn: () => Promise<unknown>) => { setErr(""); try { await fn(); q.again(); } catch (e) { setErr(messageOf(e)); } };
   return <div className="space-y-3">
     {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
-    <Loadable q={q} empty={(d) => !d.length} none={<Nothing icon="ri-briefcase-4-line" title="SLIT has not posted a job or ad yet" text="Student jobs, spare books, events and found items show here, with the students who are interested." action="Post to the board" onClick={onPost} />}>{(jobs) => <div className="space-y-3">{jobs.map((j) => <Card key={j.id} className="space-y-3 p-4">
+    <Loadable q={q} empty={(d) => !d.length} none={<Nothing icon="ri-briefcase-4-line" title={brandText("SLIT has not posted a job or ad yet")} text="Student jobs, spare books, events and found items show here, with the students who are interested." action="Post to the board" onClick={onPost} />}>{(jobs) => <div className="space-y-3">{jobs.map((j) => <Card key={j.id} className="space-y-3 p-4">
       <div className="flex gap-3">{j.photo ? <Photo path={j.photo} alt="" className="h-16 w-16 shrink-0 rounded-xl" /> : <CategoryIcon id={j.category} size="h-16 w-16" />}<div className="min-w-0 space-y-1">
       {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
       <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{j.title}</p><Badge>{j.kind === "job" ? "Job" : categoryOf(j.category).label}</Badge><Badge tone={j.status === "live" && !j.ended ? "success" : "muted"}>{j.ended ? "Ended" : POST_STATUS[j.status ?? ""] ?? j.status}</Badge>
-        <span className="text-xs text-foreground-500">until {day(j.endsOn)} · by {j.staffName ?? "SLIT"}</span></div>
+        <span className="text-xs text-foreground-500">until {day(j.endsOn)} · by {j.staffName ?? brandText("SLIT")}</span></div>
       {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
       <p className="text-sm text-foreground-700">{(j.kind === "job" ? [j.extra.daysHours, j.extra.pay, j.extra.place] : [j.kind === "need" ? "Looking for" : "Offering", priceWords(j), j.suburb]).filter(Boolean).join(" · ")}</p></div></div>
       {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
@@ -71,7 +72,7 @@ export function JobDrawer({ value, admin, onClose, onSaved }: { value: JobForm; 
     try { await board("board_job_save", { p: { id: f.id, title: f.title, details: f.details, daysHours: f.daysHours, pay: f.pay, place: f.place, days: f.days, clientKey: f.key } }, true); onSaved(); }
     catch (e) { setErr(messageOf(e)); } finally { setBusy(false); }
   };
-  return <Drawer title={f.id ? "Edit SLIT job" : "New SLIT job"} width="narrow" onClose={onClose} testId="board-job-drawer"
+  return <Drawer title={f.id ? brandText("Edit SLIT job") : brandText("New SLIT job")} width="narrow" onClose={onClose} testId="board-job-drawer"
     actions={<Button disabled={busy} onClick={() => void save()} data-testid="board-job-save">{busy ? "Saving…" : admin ? "Post" : "Send for approval"}</Button>}>
     <div className="space-y-3 py-4">
       <Field label="Job name" required><TextInput value={f.title} maxLength={80} onChange={(e) => setF({ ...f, title: e.target.value })} data-testid="board-job-title" /></Field>
@@ -110,7 +111,7 @@ export function TopicsTab({ admin, onPost }: { admin: boolean; onPost: () => voi
         <Button size="sm" variant="ghost" onClick={() => void act(t.id, t.pinned ? "unpin" : "pin")}>{t.pinned ? "Unpin" : "Pin"}</Button>
         {t.open ? <Button size="sm" variant="ghost" onClick={() => void act(t.id, "close")}>Close</Button> : <Button size="sm" variant="ghost" onClick={() => void act(t.id, "open")}>Open again</Button>}
         <Button size="sm" variant="ghost" onClick={() => void act(t.id, t.guide ? "unguide" : "guide")}>{t.guide ? "Not a guide" : "Keep as a guide"}</Button>
-        <Button size="sm" variant="ghost" className="!text-red-700" onClick={() => void board("board_decide", { p: { kind: "topic", id: t.id, action: "remove", note: "Removed by SLIT" } }, true).then(data.again).catch((e) => setErr(messageOf(e)))}>Remove</Button>
+        <Button size="sm" variant="ghost" className="!text-red-700" onClick={() => void board("board_decide", { p: { kind: "topic", id: t.id, action: "remove", note: brandText("Removed by SLIT") } }, true).then(data.again).catch((e) => setErr(messageOf(e)))}>Remove</Button>
       </div> : null}
       {admin && t.status === "waiting" ? <div className="mt-2"><Decide kind="topic" id={t.id} onDone={data.again} /></div> : null}
     </Card>)}</div>}</Loadable>
@@ -164,7 +165,7 @@ export function NewsDrawer({ value, admin, onClose, onSaved }: { value: NewsForm
       <div className="space-y-3">
         <Field label="Type"><div className="flex flex-wrap gap-2">{NEWS_KINDS.map((x) => <button key={x.id} type="button" onClick={() => setF({ ...f, kind: x.id })}
           className={`rounded-full border px-3 py-1.5 text-sm ${f.kind === x.id ? "border-primary-500 bg-primary-50 font-semibold" : "border-background-300"}`}>{x.label}</button>)}</div></Field>
-        {f.kind === "offer" ? <label className="flex items-start gap-2 rounded-md bg-amber-50 p-2 text-sm"><input type="checkbox" checked={f.slitOffer} onChange={(e) => setF({ ...f, slitOffer: e.target.checked })} />This offer is from SLIT itself (never an outside business).</label> : null}
+        {f.kind === "offer" ? <label className="flex items-start gap-2 rounded-md bg-amber-50 p-2 text-sm"><input type="checkbox" checked={f.slitOffer} onChange={(e) => setF({ ...f, slitOffer: e.target.checked })} />{brandText("This offer is from SLIT itself (never an outside business).")}</label> : null}
         <Field label="Heading" required><TextInput value={f.heading} maxLength={100} onChange={(e) => setF({ ...f, heading: e.target.value })} data-testid="board-news-heading" /></Field>
         <Field label="Message" required><TextArea rows={5} value={f.message} maxLength={3000} onChange={(e) => setF({ ...f, message: e.target.value })} data-testid="board-news-message" /></Field>
         <Field label="Who sees it"><Select value={f.audience} onChange={(e) => setF({ ...f, audience: (e.target as HTMLSelectElement).value })}>
@@ -177,7 +178,7 @@ export function NewsDrawer({ value, admin, onClose, onSaved }: { value: NewsForm
         <Field label="Show it for (days, 1 to 90)"><TextInput type="number" min={1} max={90} value={f.days} onChange={(e) => setF({ ...f, days: Number(e.target.value) })} /></Field>
         <Toggle checked={f.pinned} onChange={(v: boolean) => setF({ ...f, pinned: v })} label="Keep at the top" />
         <Toggle checked={f.phoneAlert} onChange={(v: boolean) => setF({ ...f, phoneAlert: v })} label="Phone alert" />
-        {f.phoneAlert ? <p className="text-xs text-foreground-600" data-testid="board-news-phone-note">Phone alerts are not available in Skyline yet. Students see it inside Skyline only (on the board and in News).</p> : null}
+        {f.phoneAlert ? <p className="text-xs text-foreground-600" data-testid="board-news-phone-note">{brandText("Phone alerts are not available in Skyline yet. Students see it inside Skyline only (on the board and in News).")}</p> : null}
         {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
       </div>
       <div><p className="mb-2 text-sm font-medium">Live preview (phone)</p>

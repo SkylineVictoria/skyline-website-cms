@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { buildSubmissionPdf, loadLogo, type LogoFormat } from "../../../../supabase/functions/_shared/notification/submission-pdf";
 import type { ImageData } from "../../../../supabase/functions/_shared/notification/pdf-layout";
 import { appendSignedPage, hasSignedParts, signedBy, type SignedParts } from "../../../../supabase/functions/_shared/notification/signed-page";
@@ -27,7 +28,7 @@ export async function rasteriseLogo(bytes: Uint8Array, format: LogoFormat): Prom
 
 /** The letterhead from Website Settings (name, logo, colour, timezone); anything missing only degrades the look, never the download. */
 async function branding(): Promise<{ institution: string; logo: ImageData | null; primary: string | null; timezone: string | null }> {
-  const fallback = { institution: currentPortalScope()?.name || "Skyline Institute of Technology", logo: null, primary: null, timezone: null };
+  const fallback = { institution: currentPortalScope()?.name || brandText("Skyline Institute of Technology"), logo: null, primary: null, timezone: null };
   try {
     const { data, error } = await supabase.from("cms_settings").select("name, logo, primary_color, theme_configured, timezone").order("id", { ascending: true }).limit(1);
     const row = !error && Array.isArray(data) && data[0] ? data[0] as Record<string, unknown> : null;

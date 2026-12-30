@@ -49,7 +49,6 @@ import ApplicationWorkspace from "@/pages/agency/components/ApplicationWorkspace
 import NotificationGateBanner from "@/pages/admin/components/NotificationGateBanner";
 import NotificationLogTable from "@/pages/admin/components/NotificationLogTable";
 import { downloadApplicationPdf, logAdminAccess } from "@/pages/agency/lib/applicationPdf";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { cmsPaths, useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
 import { ApplicationBranchName } from "@/pages/agency/components/AgencyBranches";
@@ -321,7 +320,7 @@ export default function ApplicationDetailPage() {
   // Do not unmount an open wizard during a background detail refresh. Its
   // document and form state are independently persisted by the wizard/RPCs.
   // Administrators of the main site manage applications inside the CMS (this also covers links from emails).
-  if (paths.area === "portal" && isSlit && !requestWebsiteDomain()) return <Navigate to={cmsPaths.detail(id) + (wizardOpen ? "?wizard=1" : "")} replace />;
+  if (paths.area === "portal" && isSlit) return <Navigate to={cmsPaths.detail(id) + (wizardOpen ? "?wizard=1" : "")} replace />;
 
   if (loading && !application) {
     return <PortalLoading label="Loading application\u2026" />;

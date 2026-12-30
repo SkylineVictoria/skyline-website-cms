@@ -8,6 +8,7 @@ import type { StaffDocSummary, StaffDocument } from "@/lib/staffApi";
 import { DOCUMENT_LIMITS, DOCUMENT_MAX_BYTES, documentFileProblem } from "../../supabase/functions/_shared/validation/person";
 import type { AddressLookup, AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { functionUrl } from "@/lib/functionRegion";
+import { pageHost } from "@/lib/tenantHost";
 
 /**
  * Browser calls for staff onboarding by emailed link (no login). The link token is the only credential: it arrives in the URL
@@ -118,6 +119,7 @@ function uploadWithProgress(body: FormData, onProgress?: (fraction: number) => v
     const request = new XMLHttpRequest();
     request.open("POST", functionUrl("staff-onboarding", url));
     request.setRequestHeader("apikey", anon);
+    request.setRequestHeader("x-tenant-domain", pageHost());
     request.setRequestHeader("Authorization", `Bearer ${anon}`);
     request.upload.onprogress = (event) => { if (event.lengthComputable && event.total > 0) onProgress(Math.min(event.loaded / event.total, 1)); };
     request.onerror = () => reject(new Error("The upload failed. Check your connection and try again."));
@@ -153,7 +155,7 @@ export const onboarding = {
     const anon = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string | undefined;
     if (!url || !anon) return { kind: "unavailable" };
     const response = await fetch(functionUrl("staff-onboarding", url), {
-      method: "POST", signal, headers: { apikey: anon, Authorization: `Bearer ${anon}`, "Content-Type": "application/json" }, body: JSON.stringify({ action: "address_search", t, q }),
+      method: "POST", signal, headers: { apikey: anon, "x-tenant-domain": pageHost(), Authorization: `Bearer ${anon}`, "Content-Type": "application/json" }, body: JSON.stringify({ action: "address_search", t, q }),
     });
     if (response.status >= 500) reportFunctionFailure("staff-onboarding", response.status, await response.clone().text().catch(() => ""));
     const body = (await response.json().catch(() => null)) as { ok?: boolean; suggestions?: AddressPick[] } | null;

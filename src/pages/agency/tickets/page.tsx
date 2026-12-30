@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import NewTicketForm from "@/components/support/NewTicketForm";
@@ -15,7 +16,7 @@ export default function PortalTicketsPage() {
   const isStudent = role === "student";
   return (
     <div className="space-y-5">
-      <PageHeading title="Support tickets" description={isStudent ? "Ask Skyline about your enrolment, documents, fees or course, or ask for student support." : "Ask Skyline about enrolments, documents, fees or courses for you or your students."}
+      <PageHeading title="Support tickets" description={isStudent ? brandText("Ask Skyline about your enrolment, documents, fees or course, or ask for student support.") : brandText("Ask Skyline about enrolments, documents, fees or courses for you or your students.")}
         action={creating ? undefined : (
           <button type="button" onClick={() => setCreating(true)} className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">
             <i className="ri-add-line" aria-hidden="true" />New ticket

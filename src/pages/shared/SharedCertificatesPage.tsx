@@ -2,6 +2,7 @@
  * CERT-SHARE (owner 2026-12-22): the page an employer opens from a student's link (/shared#t=<token>, no account). The token stays after the
  * "#" so it is never sent in a page request; the PIN is asked for when the student set one. Documents are read through certificate-share.
  */
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
@@ -45,7 +46,7 @@ export default function SharedCertificatesPage() {
   };
   return <main className="min-h-screen bg-gray-50 px-4 py-8">
     <div className="mx-auto max-w-3xl space-y-5">
-      <header><p className="text-sm font-semibold text-gray-600">Skyline Institute of Technology</p>
+      <header><p className="text-sm font-semibold text-gray-600">{brandText("Skyline Institute of Technology")}</p>
         <h1 className="text-2xl font-bold text-gray-900">Shared documents</h1></header>
       {status === "loading" ? <p role="status" className="text-sm text-gray-600">Opening…</p> : null}
       {needsPin ? <form data-testid="shared-pin" className="space-y-3 rounded-xl border border-gray-200 bg-white p-5" onSubmit={(e) => { e.preventDefault(); void open(pin); }}>
@@ -63,7 +64,7 @@ export default function SharedCertificatesPage() {
         {status !== "gone" ? <button type="button" disabled={busy} onClick={() => (pin ? setStatus("pin") : void open(""))} className="mt-3 rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50">Try again</button> : null}
       </div> : null}
       {status === "ok" ? <>
-        <p className="text-sm text-gray-600">Straight from Skyline's records. The link works until {shareDay(expiresAt)}.</p>
+        <p className="text-sm text-gray-600">{brandText("Straight from Skyline's records. The link works until")} {shareDay(expiresAt)}.</p>
         <ul className="space-y-3">{documents.map((d, i) => <li key={d.certificateNo} data-testid="shared-document" className="rounded-xl border border-gray-200 bg-white p-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1 basis-56 text-sm">

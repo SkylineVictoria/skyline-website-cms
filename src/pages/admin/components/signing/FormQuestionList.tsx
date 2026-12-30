@@ -1,6 +1,7 @@
 // STUDIO-FORMS (owner 2026-12-28): the questions of a form, step by step: add, change, remove, order. The one list for Documents & Signatures
 // (a new version of a form) and Document Studio (a draft). It only edits the FormDelta it is given; nothing is saved here.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): the one question list and online preview, used by Documents & Signatures and Document Studio; protected questions come from the database (fixed rules STUDIO-FORMS); no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useMemo } from "react";
 import { Badge, Button } from "@/pages/admin/components/ui";
 import DocumentFieldEditor from "./DocumentFieldEditor";
@@ -51,12 +52,12 @@ export default function FormQuestionList({ spec, form, base, onChange, reasonOf,
                 <label className="text-xs text-foreground-600">Help text<input className="mt-1 w-full rounded-md border border-background-300 px-3 py-2 text-sm text-foreground-950" value={f.help ?? ""} maxLength={500} onChange={(e) => setForm(changeField(form, f.name, { help: e.target.value }))} /></label>
                 {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
 {canSwitch(f) ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={f.required} onChange={(e) => setRequired(f, e.target.checked)} data-testid="question-required" /> Required</label>
-                  : <p className="flex items-center gap-1.5 text-sm text-foreground-600" data-testid="question-required-locked"><i className="ri-lock-line" aria-hidden="true" />{f.required ? "Required" : "Optional"}: {why ? `stays so, ${why}` : "set by SLIT's form"}.</p>}
+                  : <p className="flex items-center gap-1.5 text-sm text-foreground-600" data-testid="question-required-locked"><i className="ri-lock-line" aria-hidden="true" />{f.required ? "Required" : "Optional"}: {why ? `stays so, ${why}` : brandText("set by SLIT's form")}.</p>}
                 <p className="text-xs text-foreground-500 sm:col-span-2">To ask something only after a Yes/No or a choice, add a new question and set when it shows.</p>
               </div>) : null}
           </li>;
         })}{gone.map((f) => <li key={f.name} className="flex items-center justify-between px-3 py-2 text-sm text-foreground-500"><s>{f.label}</s>{readOnly ? <span>Not asked</span> : <Button size="sm" variant="ghost" onClick={() => setForm(keepField(form, f.name))}>Put back</Button>}</li>)}</ul></section>;
     })}
-    {letter && skyline.length ? <details className="rounded-md border border-background-200 px-3 py-2 text-sm" data-testid="form-details"><summary className="cursor-pointer font-medium">{skyline.length} details Skyline fills by itself</summary>
+    {letter && skyline.length ? <details className="rounded-md border border-background-200 px-3 py-2 text-sm" data-testid="form-details"><summary className="cursor-pointer font-medium">{skyline.length} {brandText("details Skyline fills by itself")}</summary>
       <p className="mt-2 text-foreground-600">{skyline.map((f) => f.label).join(", ")}. To change them, use Edit.</p></details> : null}</div>;
 }

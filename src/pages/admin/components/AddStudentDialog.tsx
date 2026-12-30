@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -123,7 +124,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
         {business && direct ? (
           <div data-testid="add-student-direct">
             <p className="mb-1.5 text-label font-medium text-foreground-800">Consultant</p>
-            <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2.5 text-sm text-foreground-700">Direct student: no consultant. SLIT looks after the student.</p>
+            <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2.5 text-sm text-foreground-700">{brandText("Direct student: no consultant. SLIT looks after the student.")}</p>
           </div>
         ) : business && direct === null ? (
           <p className="text-sm text-foreground-500">Loading the agency…</p>

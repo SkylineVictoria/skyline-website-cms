@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import PictureCardDrawer from "@/components/ui/PictureCardDrawer";
 import { drawShareCard } from "@/lib/shareCard";
 import type { BookingMe, MeetingType } from "@/lib/bookingApi";
@@ -8,7 +9,7 @@ export default function BookingCardDrawer({ me, type, onClose }: { me: BookingMe
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): the words on a booking card; no configurable value.
   const place = type?.locationKind === "phone" ? "Phone call" : type?.locationKind === "video" ? "Video call" : "In person";
   return <PictureCardDrawer testId="booking-card-drawer" onClose={onClose} alt={`Card: book a meeting with ${host.displayName}`}
-    message={`Book a meeting with ${host.displayName}, Skyline Institute of Technology. Scan the code on the card to choose a time.`}
+    message={brandText(`Book a meeting with ${host.displayName}, Skyline Institute of Technology. Scan the code on the card to choose a time.`)}
     make={(inst) => drawShareCard({
       // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display of a card and its buttons; no configurable value.
       kind: "Book a meeting", title: host.displayName, lead: host.headline, main: type?.name, details: type ? [`${type.duration} minutes`, place] : [],

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
 import { ALERT, Badge, NOTICE, PageHeader, Saved } from "@/components/hr/HrUi";
@@ -530,7 +531,7 @@ function StaffOnboardingDetailScreen() {
               void import("@/lib/staffFormPdf").then(async (m) => { const bytes = await m.staffFormPdf(m.staffFormHtml(d, form.added, form.answers, name, form.label)); const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
                 const a = document.createElement("a"); a.href = url; a.download = `Staff registration form - ${name}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); })
                 .catch((e: unknown) => setPrintError(e instanceof Error ? e.message : "The PDF could not be made.")).finally(() => setPrinting(false)); }}>{printing ? "Making the PDF…" : "Download as PDF"}</Button></div>
-        <p className="mb-3 text-xs text-foreground-600">Filled in online{detail.registrationForm.label ? `, form version ${detail.registrationForm.label}` : ""}. This person keeps the version they started with.{detail.registrationForm.added.length ? " The questions SLIT added:" : ""}</p>
+        <p className="mb-3 text-xs text-foreground-600">Filled in online{detail.registrationForm.label ? `, form version ${detail.registrationForm.label}` : ""}. This person keeps the version they started with.{detail.registrationForm.added.length ? brandText(" The questions SLIT added:") : ""}</p>
         {printError ? <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{printError}</p> : null}
         {detail.registrationForm.added.length ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{staffFormAsked(detail.registrationForm, detailsOf(profile as unknown as Record<string, unknown>), detail.registrationForm.answers).map((x) => <Row key={x.field.key} label={x.field.label}>{answerText(x.field, detail.registrationForm!.answers[x.field.key] ?? "") || <span className="text-foreground-500">Not answered</span>}</Row>)}</dl> : null}
       </div></Card> : null}
@@ -752,7 +753,7 @@ function StaffOnboardingDetailScreen() {
                 ) : <p className="text-xs text-foreground-600">A Trainer gets My HR but no admin console access.</p>}
               </>
             ) : null}
-            {needsCourses ? <Field label="Skyline courses they teach (optional)">
+            {needsCourses ? <Field label={brandText("Skyline courses they teach (optional)")}>
               <div data-testid="staff-activate-courses">
                 <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses (CoE, VoE, PreReq and catch-up).</p>
                 <CoursesMultiSelect courses={courseList} value={actCourses} onChange={setActCourses} />

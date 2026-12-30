@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import LoadingState, { BrandLoader } from "@/components/ui/LoadingState";
 // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
 import { withoutTentative } from "@/pages/admin/lib/tentative";
@@ -640,7 +641,7 @@ export default function LmsCoursesPage() {
   // rule-policy: technical sync-only-add-course 2026-12-08 owner (SYNC-ONLY): which ways to add a course are offered; no configurable value.
   const allAddWays = [
     { icon: "ri-search-line", label: "Add manually", hint: "Search Training.gov.au by code or name and add one qualification.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
-    { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: "Import one qualification from SLIT's scope of registration.", detail: "Pick from the qualifications SLIT is registered to deliver.", run: () => setBulkSync(true) },
+    { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: brandText("Import one qualification from SLIT's scope of registration."), detail: brandText("Pick from the qualifications SLIT is registered to deliver."), run: () => setBulkSync(true) },
     // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): flyer wording on the add-a-course screen; no configurable value.
     { icon: "ri-file-list-3-line", label: "Add from course flyer", hint: "Upload the course flyer; the qualification and the units listed on it are read.", detail: "The units on the flyer are checked against Training.gov.au (core or elective) and added with their hours.", run: () => setFromFlyer(true) },
     { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
@@ -864,7 +865,7 @@ export default function LmsCoursesPage() {
           </div>
           <h2 className="font-heading text-2xl font-bold text-foreground-950 sm:text-3xl">Build your course catalogue</h2>
           <p className="mt-2 text-sm leading-relaxed text-foreground-600 sm:text-base">{canEdit
-            ? "No courses yet. Add your first qualification and Skyline fills in its Training.gov.au and CRICOS details for you."
+            ? brandText("No courses yet. Add your first qualification and Skyline fills in its Training.gov.au and CRICOS details for you.")
             : "No courses yet. An RTO Manager adds them; they will appear here as soon as they do."}</p>
         </div>
         {canEdit ? <div className={"mx-auto mt-8 grid gap-4 " + (addWays.length > 2 ? "max-w-5xl md:grid-cols-3" : addWays.length === 2 ? "max-w-3xl md:grid-cols-2" : "max-w-md")}>

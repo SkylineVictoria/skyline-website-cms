@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
@@ -22,7 +23,7 @@ const LABELS: Record<string, string> = {
   au_unit: "Unit", au_line2: "Unit, level or building", au_street: "Street", au_suburb: "Suburb", au_state: "State", au_zip: "Postcode", ec_name: "Emergency contact", ec_relationship: "Emergency contact relationship",
   ec_phone: "Emergency contact phone", ec_email: "Emergency contact email",
 };
-const ROLES: Record<string, string> = { staff: "SLIT staff", student: "Student", agent: "Agent", agency_admin: "Agency admin", system: "System" };
+const ROLES: Record<string, string> = { staff: brandText("SLIT staff"), student: "Student", agent: "Agent", agency_admin: "Agency admin", system: "System" };
 const label = (k: string) => LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const when = (at: string) => new Date(at).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" });
 

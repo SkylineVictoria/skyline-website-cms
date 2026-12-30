@@ -2,6 +2,7 @@
 // rows, financial reports only for the agency's administrator and accountant). Running a report makes a locked, fingerprinted snapshot:
 // the PDF, Excel and CSV are all made from that same snapshot. Saved templates; scheduled internal reports (SLIT roles only).
 // rule-policy: technical acm-ui 2026-12-10 client (ACM-006): display and forms; scope is enforced by acm_report_build.
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
@@ -10,7 +11,7 @@ import { ActionForm, Box, ErrorBox, Grid, day, errText, str, useAcm } from "./ki
 import { needs, useRoles } from "./roles";
 
 type Row = Record<string, any>;  
-const AUDIENCE: Record<string, string> = { internal: "SLIT only", agency_financial: "SLIT + agency administrator / accountant", agency_all: "SLIT + all agency users (own rows)" };
+const AUDIENCE: Record<string, string> = { internal: brandText("SLIT only"), agency_financial: brandText("SLIT + agency administrator / accountant"), agency_all: brandText("SLIT + all agency users (own rows)") };
 
 export default function ReportsView({ side }: { side: "staff" | "agency" }) {
   const roles = useRoles();
@@ -48,7 +49,7 @@ export default function ReportsView({ side }: { side: "staff" | "agency" }) {
       </div>
       {code ? <p className="text-xs text-foreground-500">{list.find((c) => c.code === code)?.description} · {AUDIENCE[list.find((c) => c.code === code)?.audience ?? ""] ?? ""}</p> : null}
       <div className="flex flex-wrap gap-2"><Button disabled={!code || busy} onClick={() => void run()} data-testid="acm-report-run">{busy ? "Running…" : "Run (makes a snapshot)"}</Button>
-        {code ? <ActionForm label="Save as a template" testId="acm-template-save" fields={[{ key: "name", label: "Template name", required: true }, ...(side === "staff" ? [{ key: "shared", label: "Share with other SLIT finance users", type: "checkbox" as const }] : [])]}
+        {code ? <ActionForm label="Save as a template" testId="acm-template-save" fields={[{ key: "name", label: "Template name", required: true }, ...(side === "staff" ? [{ key: "shared", label: brandText("Share with other SLIT finance users"), type: "checkbox" as const }] : [])]}
           onRun={(v) => acmDo("acm_report_template_save", { p_data: { name: str(v.name), code, filters: Object.fromEntries(Object.entries(filters).filter(([, x]) => x !== "")), shared: Boolean(v.shared) } })} /> : null}</div>
       <ErrorBox text={error || catalog.error} />
     </Box>
@@ -66,7 +67,7 @@ export default function ReportsView({ side }: { side: "staff" | "agency" }) {
       <Grid rows={templates} empty="No saved templates." cols={[{ label: "Name", render: (t) => t.name }, { label: "Report", render: (t) => t.code }, { label: "Owner", render: (t) => `${t.owner_name ?? ""}${t.shared ? " (shared)" : ""}` },
         { label: "", render: (t) => <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
           <Button size="sm" variant="outline" onClick={() => { setCode(t.code); setFilters(t.filters ?? {}); void run(t.code, t.filters ?? {}); }}>Run</Button>
-          {side === "staff" ? <ActionForm label="Schedule" disabledWhy={needs(roles, "accountant", "rto_manager", "ceo", "admin")} intro="Scheduled reports go to SLIT roles only (never to agencies)."
+          {side === "staff" ? <ActionForm label="Schedule" disabledWhy={needs(roles, "accountant", "rto_manager", "ceo", "admin")} intro={brandText("Scheduled reports go to SLIT roles only (never to agencies).")}
             fields={[{ key: "frequency", label: "Every", type: "select", options: [["daily", "Day"], ["weekly", "Week"], ["monthly", "Month"]] },
               { key: "recipientRole", label: "To", type: "select", options: [["accountant", "Accountant"], ["rto_manager", "RTO Manager"], ["ceo", "CEO"], ["admin", "Admin"]] }, { key: "firstRun", label: "First run", type: "date", required: true }]}
             onRun={(v) => acmDo("acm_report_schedule_save", { p_data: { templateId: t.id, frequency: v.frequency, recipientRole: v.recipientRole, firstRun: str(v.firstRun) } })} /> : null}

@@ -4,6 +4,7 @@
  * CERT-CHECK-FILE: or by the PDF itself (an original, or changed).
  * Shows only: valid or revoked, holder, qualification, issue date, number of units and the issuer.
  */
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -35,7 +36,7 @@ export default function VerifyCertificatePage() {
   return <main className="min-h-screen bg-gray-50 px-4 py-10">
     <div className="mx-auto max-w-xl space-y-5">
       <header><h1 className="text-2xl font-bold text-gray-900">Check a certificate</h1>
-        <p className="mt-1 text-sm text-gray-600">Is a Skyline certificate genuine? Choose what you have.</p></header>
+        <p className="mt-1 text-sm text-gray-600">{brandText("Is a Skyline certificate genuine? Choose what you have.")}</p></header>
       {/* CERT-CALM (owner 2026-12-22: "no jumps on screens, no clutter"): one way at a time, in a box that keeps its height; the answer comes below it. */}
       <div role="group" aria-label="What do you have?" className="grid grid-cols-3 gap-1 rounded-lg bg-gray-200 p-1">{WAYS.map(([w, label]) => <button key={w} type="button" aria-pressed={way === w} data-testid={`verify-by-${w}`}
         onClick={() => { setWay(w); setResult(undefined); }} className={`rounded-md px-2 py-2 text-sm font-semibold ${way === w ? "bg-white text-gray-900 shadow-sm" : "text-gray-700 hover:text-gray-900"}`}>{label}</button>)}</div>
@@ -56,7 +57,7 @@ export default function VerifyCertificatePage() {
         <button type="submit" disabled={busy || (way === "code" ? !code.trim() : !number.trim() || family.trim().length < 2)} className="mt-auto w-full rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Checking…" : "Check"}</button>
       </form>}
       {way === "file" ? null : result === null ? (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" data-testid="verify-not-found">No document matches these details. Check them and try again, or contact Skyline.</p>
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" data-testid="verify-not-found">{brandText("No document matches these details. Check them and try again, or contact Skyline.")}</p>
       ) : result ? <VerifyResultCard result={result} /> : null}
     </div>
   </main>;

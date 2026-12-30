@@ -10,10 +10,10 @@ const dispatchMigration=await readFile("supabase/migrations/20261023120000_event
 // runnable without Postgres, OpenAI or Supabase credentials.
 // P09-01: every knowledge, cache, rate-limit and usage call names the resolved tenant.
 assert.match(assistant,/"tenant_assistant_rate_limit"[\s\S]*?p_tenant: tenant/); assert.match(assistant,/"tenant_assistant_context", \{ p_tenant: tenant \}/); assert.match(assistant,/"tenant_assistant_search",\s*\{\s*p_tenant: tenant/); assert.match(assistant,/PUBLIC_ASSISTANT_ENABLE_GENERATION/); assert.match(assistant,/public_assistant_take_generation_slot/);
-assert.match(assistant,/"tenant_assistant_cache_get", \{\s*p_tenant: tenant/); assert.match(assistant,/"tenant_assistant_cache_put", \{\s*p_tenant: tenant/); assert.match(assistant,/allowGeneration && tenant === null/);
+assert.match(assistant,/"tenant_assistant_cache_get", \{\s*p_tenant: tenant/); assert.match(assistant,/"tenant_assistant_cache_put", \{\s*p_tenant: tenant/); assert.match(assistant,/if \(allowGeneration\)/); assert.match(assistant,/rtoEnv\("OPENAI_API_KEY"\)/,"answers are written with the organisation's own key, never another one's");
 assert.doesNotMatch(assistant,/from\("public_assistant_answer_cache"\)|from\("public_assistant_faqs"\)|from\("cms_courses"\)|public_assistant_search_chunks|public_assistant_content_version/);
 assert.equal((assistant.match(/from\("public_assistant_usage_events"\)\.insert/g)??[]).length,(assistant.match(/tenant_id: tenant,/g)??[]).length,"every usage event names the tenant");
-assert.match(assistant,/x-tenant-domain/); assert.match(assistant,/if \(typeof resolved !== "string" \|\| !resolved\) return unavailable\(\);/);
+assert.match(assistant,/x-tenant-domain/); assert.match(assistant,/Deno\.serve\(forTenant\(/,"an address the server does not know is refused before anything is read");
 assert.doesNotMatch(assistant,/SLIT courses|"Contact SLIT"|"Apply to SLIT"|published SLIT context/);
 const { publicTenantSelector, trustedDocumentLocation, isLegacyHostname } = await import("../supabase/functions/_shared/public-tenant.ts");
 const sel = (h, o) => publicTenantSelector(h, o);
@@ -39,7 +39,7 @@ for (const [tenant, bucket, path, why] of [
   [T, "cms-media", "policies/a.pdf", "tenant reading the legacy institution's media"], [T, "tenant-public-media", `${U}/a.pdf`, "tenant reading another tenant's media"],
   [T, "tenant-public-media", `${T}/../${U}/a.pdf`, "path traversal"], [T, "tenant-public-media", `${T}/`, "empty name"], [null, "cms-media", "policies/../x.pdf", "legacy traversal"],
 ]) assert.equal(trustedDocumentLocation(tenant, bucket, path), false, why);
-assert.match(worker,/trustedDocumentLocation\(doc\.tenant_id \?\? null, bucket, path\)/); assert.match(worker,/const owned = \(query: any\) => tenant === null \? query\.is\("tenant_id", null\) : query\.eq\("tenant_id", tenant\)/);
+assert.match(worker,/trustedDocumentLocation\(bucket === "cms-media" \? null : doc\.tenant_id \?\? null, bucket, path\)/); assert.match(worker,/const owned = \(query: any\) => query\.eq\("tenant_id", tenant\)/);
 assert.equal((worker.match(/await owned\(admin\.from\("cms_/g)??[]).length,4,"course, sections, page and document reads are tenant-filtered");
 const scopeMigration=await readFile("supabase/migrations/20261113220000_public_assistant_tenant_scope.sql","utf8");
 assert.match(scopeMigration,/bucket_name=''tenant-public-media'' and storage_path like tenant_id::text\|\|''\/%''/); assert.match(scopeMigration,/Unexpected index commit predecessor/); assert.match(scopeMigration,/nulls not distinct/);

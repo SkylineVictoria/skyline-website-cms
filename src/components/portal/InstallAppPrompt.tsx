@@ -2,6 +2,7 @@
 // Owner 2026-12-19 ("from ui only u must install"): on Android the button is always there; it opens Chrome's own Install dialog when
 // Chrome offers it, else it shows Chrome's two steps right under it. A website cannot install itself without that confirmation.
 // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): installable app shell and install hint; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { canOfferInstall, installApp, isAndroid, isIos, onInstallChange, runningAsApp } from "@/lib/phoneApp";
@@ -60,7 +61,7 @@ export function AppMenuItems({ staff = false }: { staff?: boolean }) {
   const shown = appButtons({ device, inDesktopApp: inDesktopApp(), installed, offer, phone: offer || ios || android, desktop: !staff ? null : info && { on: info.on, admin: "release" in info } });
   return <>
     {shown.includes("phone") ? <InstallAppMenuItem /> : null}
-    {shown.includes("computer") ? <button type="button" data-testid="install-computer" onClick={() => void installApp()} className={`${ITEM} text-primary-700 hover:bg-primary-50`}><i className="ri-computer-line text-lg" aria-hidden="true" />Install Skyline on this computer</button> : null}
+    {shown.includes("computer") ? <button type="button" data-testid="install-computer" onClick={() => void installApp()} className={`${ITEM} text-primary-700 hover:bg-primary-50`}><i className="ri-computer-line text-lg" aria-hidden="true" />{brandText("Install Skyline on this computer")}</button> : null}
     {shown.includes("desktop") && info ? <DesktopAppMenu info={info} /> : null}
     {shown.includes("desktop-off") ? <Link to="/admin/settings/attendance?tab=app" data-testid="desktop-app-off" className={`${ITEM} text-foreground-500 hover:bg-background-100`}><i className="ri-computer-line text-lg" aria-hidden="true" />Desktop app: off</Link> : null}
   </>;

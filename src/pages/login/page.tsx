@@ -1,10 +1,10 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { checkSession, retryUntil, type SessionCheck } from "@/lib/authSession";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { AdminLoading, Button, Field, TextInput } from "@/pages/admin/components/ui";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
-import { resolveTenantSite } from "@/lib/tenantSite";
+import { otherRto, rto } from "@/lib/rto";
 import { readCachedBrand, tenantBrandKey } from "@/lib/brandCache";
 import { tenantThemeStyle } from "@/lib/tenantTheme";
 import type { PortalAccessState } from "@/pages/agency/lib/applicationAccess";
@@ -24,16 +24,10 @@ import type { EnrolKind } from "@/lib/enrolForm";
 async function fetchAccess(authUserId: string): Promise<AccessSummary> {
   let cms: CmsAccess | null = null;
   try {
-    if (requestWebsiteDomain()) {
-      await resolveTenantSite();
-      // Claim any pending institution invitation for this verified email; a failure must not block sign-in.
-      try { await supabase.rpc("tenant_accept_pending_invites"); } catch { /* the invitation stays pending */ }
-      const { data } = await supabase.rpc("tenant_cms_identity");
-      if (data) cms = { active: true, mustChangePassword: Boolean((data as { mustChangePassword?: boolean }).mustChangePassword) };
-    } else {
-      const { data } = await supabase.from("cms_users").select("status, must_change_password").eq("auth_user_id", authUserId).maybeSingle();
-      if (data) cms = { active: data.status !== "Inactive", mustChangePassword: Boolean(data.must_change_password) };
-    }
+    // Claim any pending invitation of this organisation for the verified email; a failure must not block sign-in.
+    try { await supabase.rpc("tenant_accept_pending_invites"); } catch { /* the invitation stays pending */ }
+    const { data } = await supabase.from("cms_users").select("status, must_change_password").eq("auth_user_id", authUserId).maybeSingle();
+    if (data) cms = { active: data.status !== "Inactive", mustChangePassword: Boolean(data.must_change_password) };
   } catch { cms = null; }
   let portal: PortalAccessState | null = null;
   try {
@@ -63,10 +57,7 @@ export default function LoginPage() {
   const [params, setParams] = useSearchParams();
   const next = params.get("next");
   const notice = loginNotice(params.get("reason"));
-  // Tenant domains (other institutions) only sign people in; self-enrolment is a SLIT-site feature.
-  const tenant = requestWebsiteDomain();
-  const enrolAllowed = !tenant;
-  const tab: Tab = enrolAllowed && params.get("mode") === "enroll" ? "enroll" : "signin";
+  const tab: Tab = params.get("mode") === "enroll" ? "enroll" : "signin";
   const asKind = params.get("as");
   const initialKind: EnrolKind | null = asKind === "student" || asKind === "agent" || asKind === "staff" ? asKind : null;
   const [checking, setChecking] = useState(true);
@@ -84,9 +75,10 @@ export default function LoginPage() {
   const enrolOnOpen = useRef(tab === "enroll");
   const [signedInAs, setSignedInAs] = useState<{ id: string; email: string } | null>(null);
 
-  // Tenant domains show the tenant's cached logo / name / colour; the main Skyline domain keeps the built-in branding.
-  const brand = useMemo(() => (tenant ? readCachedBrand(tenantBrandKey()) : null), [tenant]);
-  const brandName = brand?.name || tenant || "Skyline Institute of Technology";
+  // Another organisation shows its own logo, name and colours; the first one keeps its built-in look.
+  const brand = useMemo(() => (otherRto() ? readCachedBrand(tenantBrandKey()) : null), []);
+  const brandName = rto().name;
+  const codes = [rto().rto && `RTO ${rto().rto}`, rto().cricos && `CRICOS ${rto().cricos}`].filter(Boolean).join(" · ");
   const themeStyle = useMemo<CSSProperties>(() => {
     if (!brand) return {};
     const { "--font-heading": _h, "--font-body": _b, "--font-label": _l, ...colours } = tenantThemeStyle({ primaryColor: brand.primary, accentColor: brand.accent, headingFont: "system-ui", bodyFont: "system-ui" }) as Record<string, string>;
@@ -217,14 +209,14 @@ export default function LoginPage() {
           <span className="font-heading text-lg font-bold">{brandName}</span>
         </div>
         <div>
-          <h1 className="font-heading text-3xl font-bold leading-tight">{tab === "enroll" ? "Join Skyline" : "Welcome back"}</h1>
+          <h1 className="font-heading text-3xl font-bold leading-tight">{tab === "enroll" ? brandText("Join Skyline") : "Welcome back"}</h1>
           <p className="mt-4 max-w-md text-sm text-background-50/85">
             {tab === "enroll"
-              ? "Students enroll in minutes. Agencies and staff are set up by Skyline; if that's you, contact us and we'll send you an invitation."
+              ? brandText("Students enroll in minutes. Agencies and staff are set up by Skyline; if that's you, contact us and we'll send you an invitation.")
               : "Students, consultants and staff all sign in here. We take you to your portal automatically."}
           </p>
         </div>
-        {tenant ? <p className="text-xs text-background-50/70">{tenant}</p> : <p className="text-xs text-background-50/70">RTO 45989 &middot; CRICOS 04114B</p>}
+        <p className="text-xs text-background-50/70">{codes}</p>
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-background-50/10" />
         <div className="pointer-events-none absolute -bottom-24 right-10 h-72 w-72 rounded-full bg-background-50/10" />
       </div>
@@ -277,16 +269,14 @@ export default function LoginPage() {
               {tab === "signin" ? (
                 <>
                   <h2 className="font-heading text-2xl font-bold text-foreground-950">Welcome back</h2>
-                  <p className="mt-1.5 text-sm text-foreground-600">{enrolAllowed ? "Students, consultants and staff all sign in here." : `Sign in to ${brandName}.`}</p>
+                  <p className="mt-1.5 text-sm text-foreground-600">Students, consultants and staff all sign in here.</p>
                 </>
               ) : null}
 
-              {enrolAllowed ? (
-                <div role="tablist" aria-label="Sign in or enrol" className={`flex rounded-lg border border-background-300 bg-background-200 p-1 ${tab === "signin" ? "mt-6" : ""}`}>
-                  <button type="button" role="tab" aria-selected={tab === "signin"} className={tabClass("signin")} onClick={() => showTab("signin")}>Sign in</button>
-                  <button type="button" role="tab" aria-selected={tab === "enroll"} className={tabClass("enroll")} onClick={() => showTab("enroll")}>Enroll now</button>
-                </div>
-              ) : null}
+              <div role="tablist" aria-label="Sign in or enrol" className={`flex rounded-lg border border-background-300 bg-background-200 p-1 ${tab === "signin" ? "mt-6" : ""}`}>
+                <button type="button" role="tab" aria-selected={tab === "signin"} className={tabClass("signin")} onClick={() => showTab("signin")}>Sign in</button>
+                <button type="button" role="tab" aria-selected={tab === "enroll"} className={tabClass("enroll")} onClick={() => showTab("enroll")}>Enroll now</button>
+              </div>
 
               {tab === "enroll" ? (
                 <div className="mt-6">
@@ -340,7 +330,7 @@ export default function LoginPage() {
                   <QuickSignIn create={false} onSignedIn={(id) => { setChecking(true); void route(id); }} />
 
                   <p className="mt-8 text-center text-xs text-foreground-500">
-                    {enrolAllowed ? "You’ll be taken to your Student, Consultant or Staff portal automatically." : "Need help signing in? Contact your administrator."}
+                    You’ll be taken to your Student, Consultant or Staff portal automatically.
                   </p>
                 </>
               )}

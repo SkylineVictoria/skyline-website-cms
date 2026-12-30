@@ -1,3 +1,4 @@
+import { otherRto } from "@/lib/rto";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import FormFieldControl from "@/components/feature/FormFieldControl";
@@ -129,7 +130,7 @@ export default function CmsFormPage() {
         title={`${form.name} | ${data.settings.name}`}
         description={form.description || `Complete the ${form.name} form for ${data.settings.name}.`}
         path={`/forms/${form.id}`}
-        jsonLd={data.tenantSite ? [] : [
+        jsonLd={otherRto() ? [] : [
           breadcrumbSchema([
             { name: "Home", path: "/" },
             { name: form.name, path: `/forms/${form.id}` },
@@ -190,7 +191,7 @@ export default function CmsFormPage() {
               )}
 
               {/* // rule-policy: technical form-destination 2026-12-22 owner (FORM-DESTINATION): form answers go only to an approved address; no configurable value. */}
-              {data.tenantSite ? null : <p className="text-xs text-foreground-600">We use your details to answer you. See our <Link to={PRIVACY_PATH} className="font-medium text-primary-700 underline">Privacy Policy</Link>.</p>}
+              {otherRto() ? null : <p className="text-xs text-foreground-600">We use your details to answer you. See our <Link to={PRIVACY_PATH} className="font-medium text-primary-700 underline">Privacy Policy</Link>.</p>}
               <div>
                 <button
                   type="submit"

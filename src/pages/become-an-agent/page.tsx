@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { Link } from "react-router-dom";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
@@ -8,14 +9,14 @@ import { usePublicSite } from "@/hooks/publicSiteContext";
 const ethicsUrl =
   "https://internationaleducation.gov.au/News/Latest-News/Documents/Australian%20International%20Education%20and%20Training%20-%20Agent%20Code%20of%20Ethics.pdf";
 
-const AGENT_FORM = "https://slit.edu.au/wp-content/uploads/2024/11/F04_AGENT-APPLICATION-FORM.pdf";
+const AGENT_FORM = brandText("https://slit.edu.au/wp-content/uploads/2024/11/F04_AGENT-APPLICATION-FORM.pdf");
 
 const declaration = [
-  "I am interested in representing INDOPACIFIC GLOBAL PTY LTD T/A SKYLINE INSTITUTE OF TECHNOLOGY (SLIT) as an education agent and I agree to do so in an honest and professional manner. I agree to:",
+  brandText("I am interested in representing INDOPACIFIC GLOBAL PTY LTD T/A SKYLINE INSTITUTE OF TECHNOLOGY (SLIT) as an education agent and I agree to do so in an honest and professional manner. I agree to:"),
   "Regularly monitor policies and changes to the policies as reported on the Department of Home Affairs (DHA) website.",
   "Regularly monitor policies and regulations and changes to these policies and regulations as reported on the www.education.gov.au website.",
   "I have read the National Code 2018 and agree to adhere to the relevant Standards.",
-  "I declare and take all reasonable steps to avoid conflicts of interest with my duties as an education agent of SLIT.",
+  brandText("I declare and take all reasonable steps to avoid conflicts of interest with my duties as an education agent of SLIT."),
   "I declare that I have read AUSTRALIAN INTERNATIONAL EDUCATION AND TRAINING Agent Code of Ethics attached with this application.",
 ];
 
@@ -24,8 +25,8 @@ export default function BecomeAnAgentPage() {
   return (
     <>
       <Seo
-        title="Become an Agent | Skyline Institute Of Technology"
-        description="Apply to become an education agent for Skyline Institute Of Technology. Complete the agent application form and our partnerships team will be in touch."
+        title={brandText("Become an Agent | Skyline Institute Of Technology")}
+        description={brandText("Apply to become an education agent for Skyline Institute Of Technology. Complete the agent application form and our partnerships team will be in touch.")}
         path="/become-an-agent"
         jsonLd={[
           breadcrumbSchema([
@@ -72,7 +73,7 @@ export default function BecomeAnAgentPage() {
               <ol className="mt-4 list-decimal space-y-3 pl-5 text-base leading-relaxed text-foreground-700">
                 <li>Download the Agent Application Form and complete every section.</li>
                 <li>Attach your business registration, and your organisational chart and business profile if you have them.</li>
-                <li>Email everything to <a href={settings.emailHref} className="font-semibold text-primary-700 underline">{settings.email}</a>. SLIT will check your application and contact you.</li>
+                <li>Email everything to <a href={settings.emailHref} className="font-semibold text-primary-700 underline">{settings.email}</a>{brandText(". SLIT will check your application and contact you.")}</li>
               </ol>
               <div className="mt-6 flex flex-wrap gap-3">
                 <a href={AGENT_FORM} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 hover:bg-primary-600">

@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
@@ -64,7 +65,7 @@ export default function ApplicationFormPanel({ application, onChanged }: { appli
           {info.moves?.length ? <><dt className="text-foreground-600">Moved</dt><dd><ul>{info.moves.map((m) => <li key={m.at}>{m.from || "?"} to {m.to || "?"}, {when(m.at)}{m.by ? ` by ${m.by}` : ""}</li>)}</ul></dd></> : null}
         </dl></details> : null}
       {mine.length ? <div className="rounded-card border border-background-200 bg-background-50 p-4">
-        <h3 className="font-heading text-sm font-semibold text-foreground-950">For SLIT to fill in</h3>
+        <h3 className="font-heading text-sm font-semibold text-foreground-950">{brandText("For SLIT to fill in")}</h3>
         <AddedFields fields={mine} answers={answers} errors={{}} idPrefix="slit-" onChange={(name, value) => setDraft((d) => ({ ...d, [name]: value }))}
           note={(f) => (f.required ? "Needed before the application is approved or offered." : "")}
           onUpload={(f, file) => uploadApplicationDocument({ applicationId: application.id, category: "Other", file, metadata: { formField: f.key, formLabel: f.label } })} />

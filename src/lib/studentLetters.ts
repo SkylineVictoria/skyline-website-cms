@@ -1,5 +1,6 @@
 // STUDENT-LETTERS (owner 2026-12-23): a student asks for a letter; standard letters are made at once, others after staff approval.
 // The database decides every step (supabase/migrations/20261223140000_student_letters.sql); certificate-sign makes and signs the PDF.
+import { brandText } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
@@ -55,7 +56,7 @@ export async function letterMake(id: string): Promise<{ ok: true } | { ok: false
   let body: { error?: string; missing?: string[] } = {};
   try { body = await (error as { context?: Response }).context?.json?.() ?? {}; } catch { body = {}; }
   void data;
-  return { ok: false, message: body.error || "The letter could not be made now. SLIT staff will finish it.", missing: body.missing };
+  return { ok: false, message: body.error || brandText("The letter could not be made now. SLIT staff will finish it."), missing: body.missing };
 }
 export async function letterBlob(id: string): Promise<Blob> {
   const { data, error } = await supabase.rpc("student_letter_get", { p_request: id });
@@ -115,7 +116,7 @@ export async function letterCheck(code: string): Promise<LetterCheck> {
 
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): the words each step shows to the student; no configurable value.
 export const STATUS_TEXT: Record<LetterStatus, { label: string; tone: string; icon: string }> = {
-  requested: { label: "Waiting for SLIT", tone: "bg-amber-50 text-amber-900", icon: "ri-time-line" },
+  requested: { label: brandText("Waiting for SLIT"), tone: "bg-amber-50 text-amber-900", icon: "ri-time-line" },
   // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
   approved: { label: "Being made", tone: "bg-sky-50 text-sky-900", icon: "ri-loader-4-line" },
   ready: { label: "Ready", tone: "bg-green-50 text-green-900", icon: "ri-checkbox-circle-line" },

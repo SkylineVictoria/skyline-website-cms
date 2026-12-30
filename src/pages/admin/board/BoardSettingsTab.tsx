@@ -1,6 +1,7 @@
 // STUDENT-BOARD (owner 2026-12-23): Student board settings for an Admin: the one switch (off by default; it cannot go on until the safety
 // contacts are filled in), safety contacts, categories, how long ads stay, ads per student, the replies rule, warning words, clean-up.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Button, Card, Field, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -38,7 +39,7 @@ function SettingsForm({ s, again }: { s: Settings; again: () => void }) {
     <SwitchCard enabled={s.enabled} ready={Boolean(s.safetyPerson.trim() && s.safetyPhone.trim() && s.afterHours.trim())} onDone={again} />
     <Card className="space-y-3 p-5">
       <h2 className="font-heading text-base font-semibold">Safety contacts</h2>
-      <p className="text-sm text-foreground-600">When words suggest a student may not be safe, every board Admin gets an alert inside Skyline with these contacts. Phone alerts are not available yet.</p>
+      <p className="text-sm text-foreground-600">{brandText("When words suggest a student may not be safe, every board Admin gets an alert inside Skyline with these contacts. Phone alerts are not available yet.")}</p>
       <Field label="Named person" required><TextInput value={f.safetyPerson} maxLength={120} onChange={(e) => setF({ ...f, safetyPerson: e.target.value })} data-testid="board-safety-person" /></Field>
       <Field label="Their phone" required><TextInput value={f.safetyPhone} maxLength={40} onChange={(e) => setF({ ...f, safetyPhone: e.target.value })} data-testid="board-safety-phone" /></Field>
       <Field label="Night and weekend contact" required hint="A person or service and their number."><TextInput value={f.afterHours} maxLength={200} onChange={(e) => setF({ ...f, afterHours: e.target.value })} data-testid="board-after-hours" /></Field>
@@ -91,7 +92,7 @@ function SwitchCard({ enabled, ready, onDone }: { enabled: boolean; ready: boole
     </div>
     {asking ? <Drawer title={enabled ? "Turn the Student board off?" : "Turn the Student board on?"} width="narrow" testId="board-switch-drawer" onClose={() => { if (!busy) setAsking(false); }}
       actions={<Button disabled={busy} onClick={() => void go()} data-testid="board-switch-confirm">{busy ? "Saving…" : enabled ? "Turn off" : "Turn on"}</Button>}>
-      <div className="space-y-3 py-4 text-sm"><p>{enabled ? "It leaves every student's menu at once. Nothing is deleted; the daily clean-up keeps running." : "Current SLIT students aged 18 and over will see Student board in their portal. Nothing goes live without an Admin."}</p>
+      <div className="space-y-3 py-4 text-sm"><p>{enabled ? "It leaves every student's menu at once. Nothing is deleted; the daily clean-up keeps running." : brandText("Current SLIT students aged 18 and over will see Student board in their portal. Nothing goes live without an Admin.")}</p>
         {err ? <p role="alert" className="text-red-700">{err}</p> : null}</div></Drawer> : null}
   </Card>;
 }

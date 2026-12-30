@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { saveNewPassword } from "@/lib/accountPassword";
 import { Link, useNavigate } from "react-router-dom";
@@ -178,7 +179,7 @@ function InviteWelcome() {
         {phase === "checking" && <p className="text-center text-sm text-foreground-600">Checking your invitation…</p>}
         {phase === "form" && (
           <>
-            <h1 className="font-heading text-2xl font-bold text-foreground-950">Welcome to Skyline</h1>
+            <h1 className="font-heading text-2xl font-bold text-foreground-950">{brandText("Welcome to Skyline")}</h1>
             <p className="mt-2 text-sm text-foreground-600">Choose a password for your staff account. Use at least {MIN_PASSWORD_LENGTH} characters.</p>
             <form className="mt-6 space-y-4" onSubmit={(e) => void save(e)}>
               <Field label="Password" required><TextInput type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>

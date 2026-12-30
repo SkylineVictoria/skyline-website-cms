@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -19,7 +20,7 @@ export function IdCardView({ state, photo, qr, logo, clock, preview }: { state: 
         <span className="text-sm font-semibold tabular-nums" aria-label="Melbourne time" data-testid="id-clock">{clock}</span>
       </div>
       <div className="flex flex-col gap-4 p-5">
-        {logo ? <img src={logo} alt="SLIT" className="h-[50px] w-[200px] object-contain object-left" /> : null}
+        {logo ? <img src={logo} alt={brandText("SLIT")} className="h-[50px] w-[200px] object-contain object-left" /> : null}
         <div className="flex items-center gap-4">
           {photo
             ? <img src={photo} alt={`Photo of ${state.name}`} className="h-36 w-[108px] shrink-0 rounded-xl object-cover" />

@@ -1,7 +1,7 @@
 import { StoreStatus, NewRevision, StoreContextValue, StoreContext, useAdminData } from "./storeContext";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { buildSeed } from "@/pages/admin/lib/seed";
-import { requestWebsiteDomain } from "@/lib/tenantHost";
+import { otherRto } from "@/lib/rto";
 import { loadAdminData, persistAdminData, emptyAdminData } from "@/pages/admin/lib/db";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { cacheBrand } from "@/lib/brandCache";
@@ -273,7 +273,7 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const resetToSeed = useCallback(() => {
-    if (requestWebsiteDomain()) throw new Error("Tenant sites do not use Skyline seed content.");
+    if (otherRto()) throw new Error("The built-in website content belongs to another organisation.");
     loadedRef.current = true;
     if (!syncedRef.current) syncedRef.current = emptyAdminData();
     setData(buildSeed());

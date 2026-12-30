@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -57,7 +58,7 @@ export default function GuardianSignPage() {
         {step === "invalid" ? <p>{error || "This link is invalid, expired, or no longer available."} Ask the student to send it to you again.</p> : null}
         {view && step !== "invalid" ? (
           <p className="text-sm text-foreground-700">
-            {view.studentName}{view.reference ? ` (${view.reference})` : ""} is under 18 and has applied to study with SLIT. As their {view.relationship.toLowerCase() || "parent or guardian"},
+            {view.studentName}{view.reference ? ` (${view.reference})` : ""} {brandText("is under 18 and has applied to study with SLIT. As their")} {view.relationship.toLowerCase() || "parent or guardian"},
             please read the declarations and sign. The application is submitted once you sign.
           </p>
         ) : null}
@@ -85,7 +86,7 @@ export default function GuardianSignPage() {
           </div>
         ) : null}
         {step === "done" ? (
-          <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Thank you. You have signed, and the application has been submitted to SLIT. You can close this page.</p>
+          <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{brandText("Thank you. You have signed, and the application has been submitted to SLIT. You can close this page.")}</p>
         ) : null}
         {error && step !== "invalid" ? <p role="alert" className="text-sm text-red-800">{error}</p> : null}
       </section>

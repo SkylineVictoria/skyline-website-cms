@@ -34,7 +34,8 @@ const wizardLib = await load.import<typeof import("../src/lib/staffOnboardingWiz
 const enrolLib = await load.import<typeof import("../src/lib/enrolForm.ts")>("../src/lib/enrolForm.ts");
 const employeeRulesLib = await load.import<typeof import("../src/lib/employeeRules.ts")>("../src/lib/employeeRules.ts");
 
-const read = (file: string) => readFileSync(path.resolve(file), "utf8");
+// MULTI-TENANT: a text that names SLIT is written brandText("…") in the source; the checks below read the text itself.
+const read = (file: string) => readFileSync(path.resolve(file), "utf8").replace(/=\{brandText\(("(?:[^"\\]|\\.)*")\)\}/g, "=$1").replace(/\{brandText\("((?:[^"\\]|\\.)*)"\)\}/g, "$1").replace(/brandText\(("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)\)/g, "$1");
 
 const signing = await load.import<typeof import("../supabase/functions/_shared/signing.ts")>("../supabase/functions/_shared/signing.ts");
 test("signing templates require all variables, reject malformed tokens and substitute once", () => {
@@ -1368,7 +1369,7 @@ test("Google Maps autofill (2026-11-24): Places (New) Text Search with the field
   assert.deepEqual([f04.office_street_address, f04.office_suburb, f04.office_state, f04.agent_website], ["5/123 Church Street", "Parramatta 2150", "NSW", "https://abc.example"]);
 
   // The source: the key only from the function's environment, never in the browser code; staff confirm on Add business; Add business keeps it.
-  assert.match(read("supabase/functions/document-signing/index.ts"), /Deno\.env\.get\("EF_GOOGLE_MAPS_KEY"\)/);
+  assert.match(read("supabase/functions/document-signing/index.ts"), /rtoEnv\("EF_GOOGLE_MAPS_KEY"\)/);
   assert.ok(!/EF_GOOGLE_MAPS_KEY|X-Goog-Api-Key|places\.googleapis/.test(read("src/pages/admin/components/AddBusinessForm.tsx") + read("src/lib/signingApi.ts")), "the key never reaches the browser");
   assert.ok(read("src/pages/admin/components/AddBusinessForm.tsx").includes("Head office") && read("supabase/functions/document-signing/onboarding.ts").includes(`ctx.rpc("agency_places_attach"`));
   assert.ok(read("supabase/functions/.env.example").includes("EF_GOOGLE_MAPS_KEY="));
@@ -1576,7 +1577,7 @@ test("ABN prefill (2026-11-19): the ABR lookup checks the checksum first, needs 
   assert.deepEqual([unset.configured, unset.ok], [false, false], "no GUID: the CMS uses the earlier lookup");
 
   // The source: the GUID only from the function's environment, the sign step runs the checks, the signing page has the title list.
-  assert.match(read("supabase/functions/document-signing/index.ts"), /Deno\.env\.get\("EF_ABR_GUID"\) \|\| Deno\.env\.get\("ABR_GUID"\)/);
+  assert.match(read("supabase/functions/document-signing/index.ts"), /rtoEnv\("EF_ABR_GUID"\) \|\| rtoEnv\("ABR_GUID"\)/);
   assert.ok(!/EF_ABR_GUID|ABR_GUID/.test(read("src/pages/admin/components/AddBusinessForm.tsx") + read("src/lib/signingApi.ts")), "the GUID never reaches the browser");
   assert.ok(read("supabase/functions/document-signing/core.ts").includes("checkApplicationAnswers(byKey, "), "the server refuses what the page refuses");
   assert.ok(read("src/pages/SigningPage.tsx").includes(`f.key === "contact_title"`) && read("src/pages/SigningPage.tsx").includes("F04_TITLES.map"), "the title is a list on the signing page");

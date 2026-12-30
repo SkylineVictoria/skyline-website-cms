@@ -1,5 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
-import { currentTenantSite } from "@/lib/tenantSite";
+import { rto } from "@/lib/rto";
 
 /** Whether a Calendly API token is saved for this site; the token itself never comes back. */
 export type CalendlyTokenStatus = { configured: boolean; updatedAt: string | null; hint: string };
@@ -11,7 +11,7 @@ export type CalendlyConnection = {
   eventTypes: { name: string; schedulingUrl: string; duration: number }[];
 };
 
-const tenantId = () => currentTenantSite()?.tenantId ?? null;
+const tenantId = () => rto().id;
 
 function statusOf(data: unknown): CalendlyTokenStatus {
   const row = (data ?? {}) as Record<string, unknown>;

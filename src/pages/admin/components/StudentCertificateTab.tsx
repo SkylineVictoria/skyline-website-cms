@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PdfPages from "@/components/signing/PdfPages";
 import { Button, Card } from "@/pages/admin/components/ui";
@@ -80,7 +81,7 @@ export default function StudentCertificateTab({ enrolmentId, courseId, courseCod
   // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): the short reason a certificate cannot be issued yet, as the database checks; no configurable value.
   const why = !row ? "This Qualification has no units yet." : row.enrolmentStatus === "withdrawn" ? "The student withdrew from this Qualification."
     : achieved < total || !total ? `${total - achieved} of ${total} units still to be achieved.` : owed > 0 ? `Fees owed: ${aud(owed)}. Clear them in Fees & payments first.`
-    : noUsi ? "The student's USI is not verified." : !template?.signer_name ? "Name who signs SLIT's certificates first (LMS › Certificates)." : "";
+    : noUsi ? "The student's USI is not verified." : !template?.signer_name ? brandText("Name who signs SLIT's certificates first (LMS › Certificates).") : "";
   // rule-policy: technical statement-units 2026-12-22 owner (STATEMENT-UNITS): a statement needs at least one achieved unit, nothing owed and a verified USI; no configurable value.
   const statementWhy = !row || !achieved ? "No unit achieved yet." : row.enrolmentStatus === "withdrawn" ? "The student withdrew." : owed > 0 ? `Fees owed: ${aud(owed)}.` : noUsi ? "USI not verified." : !template?.signer_name ? "No signatory named yet." : "";
   const issueWith = async (templateId: string, units: string[]) => {

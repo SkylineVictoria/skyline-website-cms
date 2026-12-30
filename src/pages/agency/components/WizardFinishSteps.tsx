@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import type { FormDelta } from "../../../../supabase/functions/_shared/document-form";
 import { TITLE_CHOICES } from "@/pages/agency/lib/wizardFinish";
 import { useEffect, useState, type ReactNode } from "react";
@@ -157,8 +158,8 @@ export default function WizardFinishSteps({ form = null, question, answers, erro
           ) : null}
           {identityLocked ? (
             <p className="flex flex-wrap items-center gap-1.5 rounded-lg border border-background-200 bg-background-50 px-4 py-3 text-sm text-foreground-700" data-testid="wizard-identity-locked">
-              <i className="ri-lock-line" aria-hidden="true" />Name, title, gender, date and place of birth, nationality and citizenship come from the student record and can only be corrected by SLIT staff.
-              <Link to="/agency/messages" className="font-semibold text-primary-700 underline">Ask SLIT staff to correct this</Link>
+              <i className="ri-lock-line" aria-hidden="true" />{brandText("Name, title, gender, date and place of birth, nationality and citizenship come from the student record and can only be corrected by SLIT staff.")}
+              <Link to="/agency/messages" className="font-semibold text-primary-700 underline">{brandText("Ask SLIT staff to correct this")}</Link>
             </p>
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -290,8 +291,8 @@ export default function WizardFinishSteps({ form = null, question, answers, erro
         <div className="space-y-5">
           {select("study_reason", "Main reason for doing this course")}
           {radios("rpl", "Apply for Recognition of Prior Learning (RPL) or Credit Transfer?")}
-          {v("rpl") === "Yes" ? <p className="text-xs text-foreground-600">SLIT will ask for the supporting documents (prior qualifications, transcripts) after the application is submitted.</p> : null}
-          {select("oshc_require", "Should SLIT arrange Overseas Student Health Cover (OSHC)?")}
+          {v("rpl") === "Yes" ? <p className="text-xs text-foreground-600">{brandText("SLIT will ask for the supporting documents (prior qualifications, transcripts) after the application is submitted.")}</p> : null}
+          {select("oshc_require", brandText("Should SLIT arrange Overseas Student Health Cover (OSHC)?"))}
           {v("oshc_require") === "Yes" ? text("oshc_start_date", "Preferred cover start date", { type: "date", required: false }) : null}
           {v("oshc_require") === "Already Have" && !healthUploaded ? <p className="text-xs text-foreground-600" data-testid="oshc-no-certificate">No health insurance certificate is uploaded, so the student confirms below that they will keep their own cover and show proof when asked.</p> : null}
           {oshcTickNeeded(v("oshc_require"), healthUploaded) ? (studentRole
@@ -308,7 +309,7 @@ export default function WizardFinishSteps({ form = null, question, answers, erro
               {text("oshc_expiry", "Policy expiry", { type: "date", required: false })}
             </div>
           ) : null}
-          {select("hear_about", "How did the student hear about SLIT?")}
+          {select("hear_about", brandText("How did the student hear about SLIT?"))}
           {international ? (
             // ACM Q10 (client 2026-12-10): Standard 4 previous-study facts for overseas students; staff confirm them with evidence on the student record.
             <fieldset className="space-y-3 rounded-lg border border-background-200 p-4" data-testid="wizard-prior-au-study">

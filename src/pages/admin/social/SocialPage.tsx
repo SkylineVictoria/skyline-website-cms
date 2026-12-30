@@ -1,3 +1,4 @@
+import { brandText } from "../../../lib/brandText";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import AccountsTab from "./AccountsTab";
@@ -27,7 +28,7 @@ export default function SocialPage() {
   if (!state) return <Loading label="Opening Social" />;
   // SOCIAL-MENU (owner 2026-12-24): an Admin turns the module on right here.
   // rule-policy: technical social-menu 2026-12-24 owner (SOCIAL-MENU): where the existing on / off switch is shown; no configurable value.
-  if (!state.on && state.canSwitch) return <div className="space-y-4" data-testid="social-off"><Empty icon="ri-share-circle-line" title="Social is switched off" note="Turn it on to plan, write and post to SLIT's social accounts. Admins and the Social team will then see it in the menu." /><SocialSwitchCard /></div>;
+  if (!state.on && state.canSwitch) return <div className="space-y-4" data-testid="social-off"><Empty icon="ri-share-circle-line" title="Social is switched off" note={brandText("Turn it on to plan, write and post to SLIT's social accounts. Admins and the Social team will then see it in the menu.")} /><SocialSwitchCard /></div>;
   if (!state.role || !state.on) return <Empty icon="ri-lock-2-line" title="Social is not open for you" note={state.canSwitch ? "It is switched off. An Admin turns it on in Website Settings." : "Ask an Admin if you need it."} />;
   // SOCIAL-MENU (owner 2026-12-24: "fix ui clutter"): the sections are sub-links in the main menu; the page shows only the open one.
   const tabs = SOCIAL_TABS.filter((t) => t.hidden !== state.role), tab = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0];

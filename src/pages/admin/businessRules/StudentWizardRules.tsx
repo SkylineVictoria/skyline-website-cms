@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import type { Definition, Rule, Snapshot } from "./model";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -110,7 +111,7 @@ export default function StudentWizardRules({ snapshot, publish, busy, showAdvanc
       </nav>
       <section className="min-w-0 space-y-3 p-3 sm:p-4 lg:pl-5" aria-label={step.title + " rules"}>
         <div><h3 className="font-semibold text-foreground-900">{step.title}</h3>
-          <p className="text-xs text-foreground-600">Settings are saved and published through SLIT's existing rule service.</p></div>
+          <p className="text-xs text-foreground-600">{brandText("Settings are saved and published through SLIT's existing rule service.")}</p></div>
         {step.docs.map(doc => <label key={doc} className="flex items-center justify-between gap-3 border-b border-background-200 py-3">
           <span><span className="block text-sm font-medium">Require {doc}</span>
             </span>
@@ -142,8 +143,8 @@ export default function StudentWizardRules({ snapshot, publish, busy, showAdvanc
                   </div> :
                   id === "admissions.english_test_alternatives" && Array.isArray(value) ?
                   <div className="space-y-2">
-                    <p className="text-xs text-foreground-600">Tick the alternatives SLIT accepts instead of an English test result.</p>
-                    {Array.from(new Set([...(value as string[]), "At least 2 years of study in Australia", "Cambridge English course with Skyline"])).map(option => {
+                    <p className="text-xs text-foreground-600">{brandText("Tick the alternatives SLIT accepts instead of an English test result.")}</p>
+                    {Array.from(new Set([...(value as string[]), "At least 2 years of study in Australia", brandText("Cambridge English course with Skyline")])).map(option => {
                       const chosen: string[] = edits[id] === undefined ? value as string[] : (() => { try { return JSON.parse(edits[id]) as string[]; } catch { return value as string[]; } })();
                       return <label key={option} className="flex items-center gap-2 text-sm">
                         <input type="checkbox" checked={chosen.includes(option)} disabled={busy || !editable}

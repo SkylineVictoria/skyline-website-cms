@@ -1,6 +1,7 @@
 // LOGI-NEW-APPLICATION (owner 2026-12-11): the basic answers Logi asks an agent for a new application when the documents did not give
 // them, and the country matching of a typed answer. Pure; used by src/components/assistant/newApplicationFlow.tsx.
 // rule-policy: technical logi-new-application 2026-12-11 owner (LOGI-NEW-APPLICATION): the basic answers asked; required answers stay with the database.
+import { brandText } from "../brandText";
 
 export type Values = Record<string, unknown>;
 export type Ask = { name: string; label: string; kind: "text" | "date" | "phone" | "choice" | "country" | "language" | "code" | "codes" | "prior" | "year";
@@ -70,7 +71,7 @@ export const AVETMISS_ASKS: Ask[] = [
   { name: "employment", label: "the employment status", kind: "choice", q: (n) => `What is ${n}’s employment status?` },
   { name: "study_reason", label: "the main reason for the course", kind: "choice", q: (n) => `What is ${n}’s main reason for doing this course?` },
   { name: "rpl", label: "RPL / credit transfer", kind: "choice", q: (n) => `Does ${n} want to apply for Recognition of Prior Learning (RPL) or Credit Transfer?` },
-  { name: "oshc_require", label: "OSHC", kind: "choice", labels: { "Already Have": "Already has cover" }, q: (n) => `Should Skyline arrange Overseas Student Health Cover (OSHC) for ${n}?` },
+  { name: "oshc_require", label: "OSHC", kind: "choice", labels: { "Already Have": "Already has cover" }, q: (n) => brandText(`Should Skyline arrange Overseas Student Health Cover (OSHC) for ${n}?`) },
 ];
 /** A shown option without its AVETMISS code ("Year 12 or equivalent - 12" -> "Year 12 or equivalent"). */
 export const optionLabel = (o: string) => o.replace(/ - [0-9@]{1,4}$/, "");

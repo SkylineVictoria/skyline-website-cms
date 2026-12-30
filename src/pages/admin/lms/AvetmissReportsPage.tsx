@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -154,7 +155,7 @@ export default function AvetmissReportsPage() {
   return <div className="mx-auto max-w-[1500px] space-y-4 pb-12" data-testid="avetmiss-reports">
     <header>
       <h1 className="font-heading text-2xl font-bold text-foreground-950">AVETMISS reports</h1>
-      <p className="text-sm text-foreground-500">The NAT files for NCVER (Total VET Activity, AVETMISS release {data?.release ?? "8.0"}), built from Skyline and the aXcelerate import. Fix every problem before submitting.</p>
+      <p className="text-sm text-foreground-500">The NAT files for NCVER (Total VET Activity, AVETMISS release {data?.release ?? "8.0"}{brandText("), built from Skyline and the aXcelerate import. Fix every problem before submitting.")}</p>
     </header>
 
     <div className="flex flex-wrap items-end gap-2">
@@ -229,7 +230,7 @@ export default function AvetmissReportsPage() {
           <h2 className="font-semibold text-foreground-950">Problems to fix {problemFilter ? `(${problemFilter})` : ""}</h2>
           {problemFilter ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setProblemFilter("")}>Show every file</button> : null}
         </div>
-        {!problems.length ? <p className="p-4 text-sm text-emerald-700"><i className="ri-checkbox-circle-line mr-1" />No problems: these files pass Skyline&rsquo;s AVETMISS checks.</p> :
+        {!problems.length ? <p className="p-4 text-sm text-emerald-700"><i className="ri-checkbox-circle-line mr-1" />{brandText("No problems: these files pass Skyline’s AVETMISS checks.")}</p> :
           <ul className="divide-y divide-background-100">{problems.map((p, i) => {
             const link = fixLink(p.nat, p.studentId);
             return <li key={`${p.nat}:${p.key}:${i}`} className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">

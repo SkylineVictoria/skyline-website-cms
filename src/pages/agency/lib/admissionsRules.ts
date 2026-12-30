@@ -1,5 +1,6 @@
 // Admissions and offer Business Rules the application screens read (BUSINESS-RULES-LIVE batch 4). SLIT sets them on
 // Administration › Business Rules; until they load (or when one is switched off) each getter returns today's value.
+import { brandText } from "@/lib/brandText";
 import { onRules, ruleList, ruleNumber, ruleObject, ruleText } from "@/lib/businessRules";
 import { setDocumentExpiryRules } from "@/pages/agency/lib/documentExpiry";
 
@@ -9,7 +10,7 @@ onRules(() => setDocumentExpiryRules({
 }));
 
 export const ENGLISH_ALTERNATIVE_AUS_STUDY = "At least 2 years of study in Australia";
-export const ENGLISH_ALTERNATIVE_CAMBRIDGE = "Cambridge English course with Skyline";
+export const ENGLISH_ALTERNATIVE_CAMBRIDGE = brandText("Cambridge English course with Skyline");
 /** Which ways other than an English test result are accepted (admissions.english_test_alternatives). */
 export function englishAlternatives(): { ausStudy: boolean; cambridge: boolean } {
   const list = ruleList("admissions.english_test_alternatives", [ENGLISH_ALTERNATIVE_AUS_STUDY, ENGLISH_ALTERNATIVE_CAMBRIDGE]);
@@ -39,7 +40,7 @@ export const usiRequired = () => ruleText("admissions.usi_required", "Required")
 export function portalOfferAcceptAllowed(role: string | null | undefined): boolean {
   if (ruleText("admissions.offer_accept_in_portal", "Allowed") !== "Allowed") return false;
   const roles = ruleList("admissions.offer_accept_portal_roles", ["Student", "Agent", "Agency admin"]);
-  const label = role === "student" ? "Student" : role === "agent" ? "Agent" : role === "agency_admin" ? "Agency admin" : role === "slit_admin" ? "SLIT staff" : "";
+  const label = role === "student" ? "Student" : role === "agent" ? "Agent" : role === "agency_admin" ? "Agency admin" : role === "slit_admin" ? brandText("SLIT staff") : "";
   return Boolean(label) && roles.includes(label);
 }
 

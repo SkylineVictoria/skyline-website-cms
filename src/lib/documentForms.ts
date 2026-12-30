@@ -1,3 +1,4 @@
+import { brandText } from "./brandText";
 import { portalSections } from "@/pages/agency/lib/portalSections";
 import type { SigningTemplate } from "@/lib/signingApi";
 import { ENROLMENT_STEPS, FIELD_TYPES, type FilledBy, type FormFieldType, type FormStep } from "../../supabase/functions/_shared/document-form";
@@ -12,7 +13,7 @@ import { AGENT_DOC_OF_KEY, AGENT_STEPS, agentSections } from "../../supabase/fun
 export interface FormSpec { sections: readonly unknown[]; steps: readonly FormStep[]; who: readonly FilledBy[]; links: readonly { value: string; label: string }[]; whoLabel: Record<FilledBy, string>; /** The kinds of question it can ask (absent = all). */ types?: readonly FormFieldType[];
   /** A written document (offer letter, student letter, staff offer, contract): its questions stand in the wording and staff answer them before it is made. */ letter?: boolean;
   /** Skyline's own questions keep their words (the staff registration form). */ ownFixed?: boolean }
-const WHO: Record<FilledBy, string> = { student: "Student", agent: "Agent", staff: "SLIT staff" };
+const WHO: Record<FilledBy, string> = { student: "Student", agent: "Agent", staff: brandText("SLIT staff") };
 
 export const agentDocOf = (t: Pick<SigningTemplate, "system_key">) => (t.system_key ? AGENT_DOC_OF_KEY[t.system_key] ?? null : null);
 type Doc = Pick<SigningTemplate, "category" | "system_key"> & Partial<Pick<SigningTemplate, "kind" | "title" | "subject" | "body" | "body_html" | "header_html" | "footer_html" | "form">>;
@@ -38,7 +39,7 @@ export function formSpecOf(t: Doc): FormSpec | null {
   // rule-policy: technical dynamic-documents 2026-12-24 owner (DYNAMIC-DOCUMENTS): a letter's questions are answered by staff and print text; no configurable value.
   if (takesQuestions(t)) return {
     letter: true, who: ["staff"], whoLabel: WHO, links: [], types: QUESTION_TYPES, steps: partsOf(letterHtml(t), readForm(t.form)).map((p) => ({ id: p.id, label: p.label, anchor: "" })),
-    sections: [{ title: "Filled by Skyline", fields: usedVariables(t).filter((v) => !/^\{\{(#|x_)/.test(v)).map((v) => ({ name: v, label: detailLabel(v), type: "text" })) }],
+    sections: [{ title: brandText("Filled by Skyline"), fields: usedVariables(t).filter((v) => !/^\{\{(#|x_)/.test(v)).map((v) => ({ name: v, label: detailLabel(v), type: "text" })) }],
   };
   return null;
 }

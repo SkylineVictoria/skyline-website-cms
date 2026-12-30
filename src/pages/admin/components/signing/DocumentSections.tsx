@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Button, TextInput } from "../ui";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
@@ -106,7 +107,7 @@ export default function DocumentSections({ value, onChange, onError, letterVaria
       <Button variant="outline" size="sm" disabled={busy || !sectionFilled(value[`${kind}_html`])} onClick={() => clearSection(kind)} data-testid={`section-clear-${kind}`}>Clear</Button>
       <span className="flex-1" />
       <label className="flex flex-col gap-1 text-xs font-medium text-foreground-700">Save as preset
-        <TextInput value={presetName[kind] ?? ""} maxLength={80} placeholder={`Name, e.g. SLIT ${kind}`} onChange={(e) => setPresetName((n) => ({ ...n, [kind]: e.target.value }))} className="!h-9 !w-56" data-testid={`preset-${kind}-name`} />
+        <TextInput value={presetName[kind] ?? ""} maxLength={80} placeholder={brandText(`Name, e.g. SLIT ${kind}`)} onChange={(e) => setPresetName((n) => ({ ...n, [kind]: e.target.value }))} className="!h-9 !w-56" data-testid={`preset-${kind}-name`} />
       </label>
       <Button variant="outline" size="sm" disabled={busy || !sectionFilled(value[`${kind}_html`])} onClick={() => void savePreset(kind)} data-testid={`preset-${kind}-save`}>Save as preset</Button>
     </div>;

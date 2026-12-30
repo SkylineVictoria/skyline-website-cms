@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -114,7 +115,7 @@ export default function AccountDirectory({ create }: { create: React.ReactNode }
           <option value="">Any status</option><option value="enabled">Enabled</option><option value="blocked">Sign-in blocked</option></SearchableSelect>
       </div>
       {data && !data.adminRolesReadable ? <p role="status" className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="directory-admin-roles">
-        Removing licences is switched off until Skyline can check which accounts hold an admin role: add the Microsoft Graph application permission <strong>{data.adminRolePermission}</strong> with admin consent.</p> : null}
+        {brandText("Removing licences is switched off until Skyline can check which accounts hold an admin role: add the Microsoft Graph application permission")} <strong>{data.adminRolePermission}</strong> with admin consent.</p> : null}
       {notice ? <p role={notice.tone === "error" ? "alert" : "status"} className={`mb-3 rounded-md border p-3 text-sm ${notice.tone === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`} data-testid="directory-notice">{notice.text}</p> : null}
       {selected.size ? <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="directory-bulk">
         <span>{selected.size} selected</span>
@@ -132,7 +133,7 @@ export default function AccountDirectory({ create }: { create: React.ReactNode }
             : rows.map((r) => <tr key={r.id} className="border-b border-background-100 align-top" data-testid={`directory-row-${r.id}`}>
               <td className="px-3 py-3"><input type="checkbox" aria-label={`Select ${r.upn}`} disabled={!r.canRemove} title={r.removeBlocked ?? undefined} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>
               <td className="px-3 py-3">{r.person ? <Link to={PERSON_PATH[r.person.kind] + r.person.id} className="font-medium text-primary-700 hover:underline">{r.person.name || r.name}</Link>
-                : <><span className="font-medium text-foreground-900">{r.name || "—"}</span><span className="block text-xs text-foreground-500">Not in Skyline</span></>}
+                : <><span className="font-medium text-foreground-900">{r.name || "—"}</span><span className="block text-xs text-foreground-500">{brandText("Not in Skyline")}</span></>}
                 {r.self ? <span className="block text-xs text-foreground-500">Your account</span> : null}{r.admin ? <span className="block text-xs text-amber-800">Admin role</span> : null}</td>
               <td className="px-3 py-3 break-all">{r.upn}{r.mail && r.mail !== r.upn ? <span className="block text-xs text-foreground-500">{r.mail}</span> : null}</td>
               <td className="px-3 py-3">{TYPE_LABEL[r.type]}</td>

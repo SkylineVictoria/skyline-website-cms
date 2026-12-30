@@ -1,5 +1,6 @@
 // STUDENT-BOARD (owner 2026-12-23): Talk: discussions by topic, one discussion with its replies, and Ask something.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { board, dayTime, mentionsVisa, messageOf, newKey, topicOf, TOPICS, useBoardData, useDraft, VISA_NOTICE, type Topic, type TopicId } from "@/lib/board";
@@ -30,7 +31,7 @@ export function TalkList({ onOpen, onAsk }: { onOpen: (id: string) => void; onAs
             {t.pinned ? <span className="rounded-full bg-[#23282D] px-2 py-0.5 font-semibold text-white">Pinned</span> : null}
             {t.guide ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">Guide</span> : null}
             {t.answered ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700"><i className="ri-check-line" aria-hidden /> Answered</span> : null}
-            {t.status === "waiting" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">Waiting for a SLIT Admin</span> : null}
+            {t.status === "waiting" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">{brandText("Waiting for a SLIT Admin")}</span> : null}
             {t.status === "sent_back" ? <span className="rounded-full bg-orange-100 px-2 py-0.5 font-semibold text-orange-800">Sent back</span> : null}
             {t.status === "removed" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">Removed</span> : null}
             {!t.open && t.status === "live" ? <span className="rounded-full bg-background-200 px-2 py-0.5 font-semibold">Closed</span> : null}</span>
@@ -66,10 +67,10 @@ export function TopicDrawer({ id, onClose, onEdit, staff }: { id: string; onClos
             <h2 className="font-heading text-xl font-bold text-[#23282D]">{t.question}</h2>
             <p className="mt-1 text-xs text-foreground-500" data-testid="board-topic-who">{t.who} · {dayTime(t.createdAt)}</p>
             {t.details ? <p className="mt-2 whitespace-pre-wrap break-words text-[15px]">{t.details}</p> : null}
-            {t.status === "waiting" ? <p className="mt-2 rounded-xl bg-amber-50 p-2 text-sm text-amber-900">Waiting for a SLIT Admin. Only you can see it now.</p> : null}
+            {t.status === "waiting" ? <p className="mt-2 rounded-xl bg-amber-50 p-2 text-sm text-amber-900">{brandText("Waiting for a SLIT Admin. Only you can see it now.")}</p> : null}
             {t.status === "sent_back" ? <div className="mt-2 rounded-xl bg-orange-50 p-2 text-sm text-orange-900"><b>Please fix:</b> {t.sendBackNote}
               {onEdit ? <div className="mt-2"><Big onClick={() => onEdit(t.id)}>Fix it</Big></div> : null}</div> : null}
-            {t.status === "removed" ? <p className="mt-2 rounded-xl bg-red-50 p-2 text-sm text-red-800">Removed by SLIT{t.removedReason ? `: ${t.removedReason}` : ""}.</p> : null}
+            {t.status === "removed" ? <p className="mt-2 rounded-xl bg-red-50 p-2 text-sm text-red-800">{brandText("Removed by SLIT")}{t.removedReason ? `: ${t.removedReason}` : ""}.</p> : null}
             {!staff ? <div className="mt-2 flex gap-2">
               {!t.mine ? <button type="button" className="min-h-[44px] text-sm font-semibold text-foreground-700" onClick={() => setReport({ kind: "topic", id: t.id })} data-testid="board-topic-report"><i className="ri-flag-line" aria-hidden /> Report</button> : null}
               {t.mine ? <TapTwice label="Delete my question" onConfirm={() => void run(async () => { await board("board_delete_mine", { p_kind: "topic", p_id: t.id }, true); onClose(); })} testId="board-topic-delete" /> : null}
@@ -79,10 +80,10 @@ export function TopicDrawer({ id, onClose, onEdit, staff }: { id: string; onClos
           <ul className="space-y-2" data-testid="board-replies">
             {t.replyList?.length ? t.replyList.map((r) => <li key={r.id} className={`rounded-2xl border p-3 ${r.correct ? "border-emerald-300 bg-emerald-50" : r.slit ? "border-[#23282D]/20 bg-background-50" : "border-background-200 bg-white"}`} data-testid="board-reply">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className={`font-semibold ${r.slit ? "text-[#23282D]" : ""}`}>{r.slit ? <><i className="ri-shield-star-line" aria-hidden /> SLIT</> : r.who}</span>
+                <span className={`font-semibold ${r.slit ? "text-[#23282D]" : ""}`}>{r.slit ? <><i className="ri-shield-star-line" aria-hidden /> {brandText("SLIT")}</> : r.who}</span>
                 <span className="text-foreground-500">{dayTime(r.at)}</span>
                 {r.correct ? <span className="rounded-full bg-emerald-600 px-2 py-0.5 font-semibold text-white"><i className="ri-check-line" aria-hidden /> Correct answer</span> : null}
-                {r.status === "waiting" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">Waiting for a SLIT Admin</span> : null}
+                {r.status === "waiting" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">{brandText("Waiting for a SLIT Admin")}</span> : null}
                 {r.status === "removed" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">Removed</span> : null}
               </div>
               <p className="mt-1 whitespace-pre-wrap break-words text-[15px]">{r.body}</p>
@@ -92,17 +93,17 @@ export function TopicDrawer({ id, onClose, onEdit, staff }: { id: string; onClos
                   <i className={r.voted ? "ri-thumb-up-fill" : "ri-thumb-up-line"} aria-hidden />Helpful{r.helpful ? ` · ${r.helpful}` : ""}</button>
                   : r.helpful ? <span className="text-sm text-foreground-600"><i className="ri-thumb-up-line" aria-hidden /> {r.helpful} found it helpful</span> : null}
                 {staff && staff.admin && !r.correct && r.status !== "removed" ? <button type="button" className="min-h-[40px] text-sm font-semibold text-emerald-700" onClick={() => void run(() => board("board_topic_admin_action", { p_id: t.id, p_action: "correct", p_reply: r.id }, true))}>Mark correct answer</button> : null}
-                {staff && staff.admin && r.status !== "removed" ? <button type="button" className="min-h-[40px] text-sm font-semibold text-red-700" onClick={() => void run(() => board("board_decide", { p: { kind: "reply", id: r.id, action: "remove", note: "Removed by SLIT" } }, true))}>Remove reply</button> : null}
+                {staff && staff.admin && r.status !== "removed" ? <button type="button" className="min-h-[40px] text-sm font-semibold text-red-700" onClick={() => void run(() => board("board_decide", { p: { kind: "reply", id: r.id, action: "remove", note: brandText("Removed by SLIT") } }, true))}>Remove reply</button> : null}
                 {!staff && !r.mine && !r.slit ? <button type="button" className="min-h-[40px] text-sm text-foreground-600" onClick={() => setReport({ kind: "reply", id: r.id })}><i className="ri-flag-line" aria-hidden /> Report</button> : null}
                 {!staff && r.mine ? <TapTwice label="Delete" onConfirm={() => void run(() => board("board_delete_mine", { p_kind: "reply", p_id: r.id }, true))} /> : null}
               </div>
             </li>) : <li className="rounded-2xl border border-dashed border-background-300 p-4 text-center text-sm text-foreground-500">No replies yet.</li>}
           </ul>
           {note?.unsafe ? <SafetyBox /> : null}
-          {note ? <p className="rounded-xl bg-background-50 p-2 text-sm" data-testid="board-reply-note">{note.waiting ? "Thank you. A SLIT Admin checks your reply before others see it." : "Your reply is on the board."}</p> : null}
+          {note ? <p className="rounded-xl bg-background-50 p-2 text-sm" data-testid="board-reply-note">{note.waiting ? brandText("Thank you. A SLIT Admin checks your reply before others see it.") : "Your reply is on the board."}</p> : null}
           {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
           {t.open && t.status === "live" ? <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-            <label className="block text-sm font-semibold">{staff ? "Reply as SLIT" : "Your reply"}
+            <label className="block text-sm font-semibold">{staff ? brandText("Reply as SLIT") : "Your reply"}
               <textarea value={draft.body} maxLength={2000} rows={3} onChange={(e) => setDraft((p) => ({ ...p, body: e.target.value }))} className="mt-1 w-full rounded-xl border border-background-300 p-3 text-[16px]" data-testid="board-reply-input" /></label>
             <Big type="submit" disabled={busy || draft.body.trim().length < 2} testId="board-reply-send">{busy ? "Sending…" : "Reply"}</Big>
           </form> : t.status === "live" ? <p className="rounded-xl bg-background-50 p-3 text-sm">This discussion is closed.</p> : null}
@@ -133,7 +134,7 @@ export function AskDrawer({ id, onClose, onDone, staff }: { id: string | null; o
     <div className="py-3">{done ? <div className="space-y-4 py-4 text-center" data-testid="board-ask-done">
       {done.unsafe ? <SafetyBox /> : null}
       <p className="font-heading text-xl font-bold">Sent</p>
-      <p className="text-[16px]">{done.status === "live" ? "Your discussion is on the board." : "A SLIT Admin must approve it first."}</p>
+      <p className="text-[16px]">{done.status === "live" ? "Your discussion is on the board." : brandText("A SLIT Admin must approve it first.")}</p>
       <Big onClick={onDone}>{staff ? "Done" : "Back to Talk"}</Big></div>
       : <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <fieldset><legend className="text-sm font-semibold">Topic</legend>
@@ -145,10 +146,10 @@ export function AskDrawer({ id, onClose, onDone, staff }: { id: string | null; o
         {mentionsVisa(`${f.question} ${f.details}`) ? <p className="rounded-2xl bg-sky-50 p-3 text-sm text-sky-900">{VISA_NOTICE}</p> : null}
         {!staff ? <label className="flex min-h-[48px] items-start gap-3 rounded-xl border border-background-200 p-3 text-[15px]">
           <input type="checkbox" checked={f.hideName} onChange={(e) => setF((p) => ({ ...p, hideName: e.target.checked }))} className="mt-0.5 h-5 w-5 accent-[#F58220]" data-testid="board-ask-hide" />
-          <span>Hide my name from students. SLIT staff can still see it.</span></label> : null}
+          <span>{brandText("Hide my name from students. SLIT staff can still see it.")}</span></label> : null}
         {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
         <Big type="submit" disabled={busy || !f.topic || f.question.trim().length < 5} testId="board-ask-send">{busy ? "Sending…" : "Send"}</Big>
-        {!staff ? <p className="text-sm text-foreground-600">A SLIT Admin checks every new discussion first.</p> : null}
+        {!staff ? <p className="text-sm text-foreground-600">{brandText("A SLIT Admin checks every new discussion first.")}</p> : null}
       </form>}</div>
   </Drawer>;
 }

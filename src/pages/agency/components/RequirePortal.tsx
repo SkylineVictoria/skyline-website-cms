@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { hadSession, loginUrl } from "@/lib/loginRouting";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -88,9 +89,7 @@ export default function RequirePortal() {
           </span>
           <h1 className="mt-4 font-heading text-lg font-bold text-foreground-950">Access not granted</h1>
           <p className="mt-2 text-sm text-foreground-600">
-            You are signed in as <strong>{authUser.email}</strong>, but this account is not linked to an active agency.
-            Access to the Agency Portal is provisioned by SLIT Administration — please contact them to have your account
-            activated.
+            You are signed in as <strong>{authUser.email}</strong>{brandText(", but this account is not linked to an active agency. Access to the Agency Portal is provisioned by SLIT Administration — please contact them to have your account activated.")}
           </p>
           <div className="mt-5 flex justify-center gap-3">
             <button

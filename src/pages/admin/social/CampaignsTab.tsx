@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -28,7 +29,7 @@ export default function CampaignsTab() {
   return <div className="space-y-4" data-testid="campaigns">{error ? <Problem message={error} retry={() => void load()} /> : null}
     {rows.length ? <><div>{add}</div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{rows.map((c) => <button key={c.id} type="button" data-testid={`campaign-${c.id}`} onClick={() => go({ open: c.id })} className="min-w-0 rounded-[20px] bg-white p-4 text-left hover:outline hover:outline-2 hover:outline-[#F58220]">
       <span className="flex items-start gap-2"><i className={`${KINDS.find((k) => k.id === c.kind)?.icon} text-xl`} aria-hidden="true" /><b className="min-w-0 flex-1 break-words">{c.name}</b><Tag c={c} /></span><span className="my-2 block text-sm">{dayName(c.startsOn)} to {dayName(c.endsOn)}{c.owner ? ` · ${c.owner}` : ""}</span><Counts c={c} /></button>)}</div></>
-      : <Empty icon="ri-flag-line" title="No campaigns yet" note="Answer a few questions and Skyline writes the drafts." action={add} />}
+      : <Empty icon="ri-flag-line" title="No campaigns yet" note={brandText("Answer a few questions and Skyline writes the drafts.")} action={add} />}
     {openId ? <Details key={openId} id={openId} onClose={() => go({ open: null })} onPlan={(p) => go({ tab: "planner", open: p.id, week: p.day })} /> : null}</div>;
 }
 

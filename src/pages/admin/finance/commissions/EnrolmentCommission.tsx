@@ -2,6 +2,7 @@
 // history, previous Australian study facts (Standard 4), the documented decisions, the Standard 7 transfer decision (a separate record),
 // eligibility and the commission transactions. Facts are recorded with evidence; a fact alone never clears a hold while the rule is unverified.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM-009, Q10): display and forms; every rule is checked by the acm_* functions.
+import { brandText } from "@/lib/brandText";
 import { COMPONENT, ELIGIBILITY, REG_OUTCOME, acmDo, aud, say } from "@/lib/acm";
 import { ActionForm, Box, Details, ErrorBox, Grid, Note, Pill, day, str, useAcm } from "./kit";
 import { RegulatoryDecide } from "./ComplianceViews";
@@ -32,7 +33,7 @@ export default function EnrolmentCommission({ enrolmentId }: { enrolmentId: stri
       fields={[{ key: "previousAuStudy", label: "Studied with an Australian registered provider before", type: "select", options: YESNO, initial: prior?.previous_au_study ?? "unknown" },
         { key: "studyEvidence", label: "Evidence", required: true }, { key: "previousProvider", label: "Previous provider" }, { key: "previousCourse", label: "Previous (principal) course" },
         { key: "principalCommencedOn", label: "Principal course commenced", type: "date" }, { key: "principalCompleted", label: "Principal course completed", type: "select", options: YESNO, initial: prior?.principal_completed ?? "unknown" },
-        { key: "principalCompletedOn", label: "Completed on", type: "date" }, { key: "originalCoes", label: "Original CoE number(s)" }, { key: "slitAcceptedOn", label: "SLIT accepted the student on", type: "date" },
+        { key: "principalCompletedOn", label: "Completed on", type: "date" }, { key: "originalCoes", label: "Original CoE number(s)" }, { key: "slitAcceptedOn", label: brandText("SLIT accepted the student on"), type: "date" },
         { key: "exceptionClaimed", label: "Exception claimed (e.g. provider closure)" }, { key: "exceptionEvidence", label: "Exception evidence" }]}
       onRun={(v) => acmDo("acm_prior_study_save", { p_enrolment: enrolmentId, p_data: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === "string" ? x.trim() || null : x])) })} />}>
       <Details items={[["Commission restriction", reg.result === "prohibited" ? "Prohibited (NC01)" : reg.result === "pending" ? "On hold (not established, or the rule is unverified)" : "Clear"],

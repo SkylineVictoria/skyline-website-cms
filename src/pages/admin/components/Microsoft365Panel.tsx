@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { m365Checklist, m365Label, useMicrosoft365, type CheckState } from "@/pages/admin/lib/microsoft365";
 import { institutionTimeZone } from "@/lib/timeZone";
 
@@ -40,7 +41,7 @@ export default function Microsoft365Panel({ compact = false }: { compact?: boole
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h2 className="text-lg font-semibold">Microsoft 365</h2>
-        <p className="text-sm text-foreground-600">{status?.tenant ? <>Tenant <strong>{status.tenant.name}</strong> · </> : null}Skyline's Entra app, app-only (used by Email Management and student emails).</p>
+        <p className="text-sm text-foreground-600">{status?.tenant ? <>Tenant <strong>{status.tenant.name}</strong> · </> : null}{brandText("Skyline's Entra app, app-only (used by Email Management and student emails).")}</p>
       </div>
       <div className="flex items-center gap-2"><Microsoft365Badge />
         <button type="button" onClick={() => void refresh()} disabled={loading} className="cursor-pointer rounded-lg border border-background-300 px-3 py-1.5 text-sm font-medium hover:bg-background-100 disabled:opacity-50" data-testid="m365-recheck">

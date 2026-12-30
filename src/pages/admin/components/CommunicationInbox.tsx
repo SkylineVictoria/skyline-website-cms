@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -32,7 +33,7 @@ const STATUS_LABELS: Record<Item["status"], { label: string; tone: "primary" | "
   not_sent: { label: "Not sent (opted out)", tone: "muted" }, not_connected: { label: "Recorded only (channel was not connected)", tone: "muted" },
   recorded: { label: "Note", tone: "muted" }, received: { label: "Reply", tone: "secondary" },
 };
-const INSTITUTION = "Skyline Institute of Technology";
+const INSTITUTION = brandText("Skyline Institute of Technology");
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 

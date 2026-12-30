@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { Link } from "react-router-dom";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
@@ -7,8 +8,8 @@ export default function EnrollPage() {
   return (
     <>
       <Seo
-        title="Enrolment | Skyline Institute Of Technology"
-        description="How to apply to Skyline Institute Of Technology — international students enrol themselves in a few minutes, and education agents register their agency for the Agency Portal."
+        title={brandText("Enrolment | Skyline Institute Of Technology")}
+        description={brandText("How to apply to Skyline Institute Of Technology — international students enrol themselves in a few minutes, and education agents register their agency for the Agency Portal.")}
         path="/enroll-now"
         jsonLd={[
           breadcrumbSchema([
@@ -76,7 +77,7 @@ export default function EnrollPage() {
               </Link>
             </div>
             <p className="mt-3 text-xs text-foreground-500">
-              Agencies are registered by SLIT. Contact us, or send the full application form:{" "}
+              {brandText("Agencies are registered by SLIT. Contact us, or send the full application form:")}{" "}
               <Link to="/become-an-agent" className="font-medium text-primary-700 hover:text-primary-800">
                 Become an agent
               </Link>

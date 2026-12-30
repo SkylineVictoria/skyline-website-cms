@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "../ui";
 import LetterPreview, { VariableCheck } from "@/components/shared/offer-letter/LetterPreview";
@@ -52,7 +53,7 @@ export function UnmappedTokens({ template, registry, onChange, askStaff }: { tem
                 {registry.map((v) => <option key={v.key} value={v.key}>{v.group} · {v.label}</option>)}
               </SearchableSelect>
               <Button size="sm" variant="outline" disabled={!key} onClick={() => convert([[t.token, key]])} data-testid="unmapped-convert">Map to variable</Button>
-              {askStaff && t.kind !== "modifier" ? <Button size="sm" variant="outline" onClick={() => convert([[t.token, questionKey(t.token, all)]])} data-testid="unmapped-ask" title="Skyline does not have this value: staff answer it before each letter is made">Ask staff before sending</Button> : null}
+              {askStaff && t.kind !== "modifier" ? <Button size="sm" variant="outline" onClick={() => convert([[t.token, questionKey(t.token, all)]])} data-testid="unmapped-ask" title={brandText("Skyline does not have this value: staff answer it before each letter is made")}>Ask staff before sending</Button> : null}
             </li>
           );
         })}

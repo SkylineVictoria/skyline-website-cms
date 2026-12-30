@@ -916,6 +916,7 @@ test("INDUCTION-OSHC: the dialog's checks (required values, member = student, ex
 // INTEGRATION-OWN-KEYS (owner 2026-12-28): the real integrations-admin and payments handlers, bundled with a pretend database and a pretend
 // provider. Every value below is made up; nothing leaves this process.
 const OWN = { id: "own-client-id-1234", secret: "OWN-SECRET-never-shown" }, EF = { id: "skyline-client-id", secret: "SKYLINE-SECRET-never-shown" };
+const FIRST_RTO = "33333333-3333-4333-8333-333333333333"; // the organisation every request below is made at
 const CONN = "11111111-1111-4111-8111-111111111111", TENANT_B = "22222222-2222-4222-8222-222222222222";
 const CRM = "https://crm.example/admin/integrations/credentials";
 const handlers = new Map<string, Promise<(env: Record<string, string>, client: unknown, request: typeof fetch) => Promise<(req: Request) => Promise<Response>>>>();
@@ -925,15 +926,20 @@ function handlerOf(name: string) {
     const { build } = await import("vite");
     const { fileURLToPath } = await import("node:url");
     const out = await build({ configFile: false, logLevel: "error", ssr: { noExternal: true },
-      build: { ssr: fileURLToPath(new URL(`../supabase/functions/${name}/index.ts`, import.meta.url)), write: false, minify: false, rollupOptions: { output: { format: "iife", name: "edge" } } },
+      build: { ssr: fileURLToPath(new URL(`../supabase/functions/${name}/index.ts`, import.meta.url)), write: false, minify: false, rollupOptions: { output: { format: "iife", name: "edge", globals: { "node:async_hooks": "asyncHooks" } } } },
       plugins: [{ name: "pretend-supabase", enforce: "pre", resolveId: (id: string) => /supabase-js/.test(id) ? "\0pretend-supabase" : undefined,
         load: (id: string) => id === "\0pretend-supabase" ? "export const createClient = (...a) => pretendClient(...a);" : undefined }] }) as unknown;
     const code = (Array.isArray(out) ? out[0] : out as { output: { code: string }[] }).output[0].code as string;
-    return async (env: Record<string, string>, client: unknown, request: typeof fetch) => {
+    // MULTI-TENANT: every request says its web address and the server answers whose it is; these tests run as the first organisation.
+    const asyncHooks = await import("node:async_hooks");
+    const first = { id: FIRST_RTO, founding: true, name: "Skyline Institute of Technology", short: "SLIT", prefix: "SLIT", emailDomain: "slit.edu.au", website: "https://slit.edu.au", mainHost: "crm.example", hosts: ["crm.example"], env: {} };
+    return async (env: Record<string, string>, client: unknown, asked: typeof fetch) => {
+      const request = (async (...a: Parameters<typeof fetch>) => /\/rpc\/tenant_open$/.test(String(a[0] instanceof Request ? a[0].url : a[0])) ? Response.json(first) : asked(...a)) as typeof fetch;
       let serve: ((req: Request) => Promise<Response>) | undefined;
       const Deno = { env: { get: (k: string) => env[k] }, serve: (f: typeof serve) => { serve = f; } };
-      new Function("Deno", "pretendClient", "fetch", code)(Deno, client, request);
-      return serve!;
+      const world = Object.create(globalThis, { fetch: { value: request, writable: true } });
+      new Function("Deno", "pretendClient", "fetch", "asyncHooks", "globalThis", code)(Deno, client, (...a: Parameters<typeof fetch>) => world.fetch(...a), asyncHooks, world);
+      return (req: Request) => { if (!req.headers.has("x-tenant-domain") && !req.headers.has("origin")) req.headers.set("x-tenant-domain", "crm.example"); return serve!(req); };
     };
   })());
   return handlers.get(name)!;
@@ -941,7 +947,7 @@ function handlerOf(name: string) {
 /** One connection, its Vault entry, its log, and the same version checks the database makes. */
 async function integrationWorld(connector: string, options: { env?: Record<string, string>; vault?: string; admin?: boolean; tenant?: string | null; status?: string; storeDown?: boolean } = {}) {
   let tick = 0; const stamp = () => `2026-12-28T00:00:00.${String(++tick).padStart(6, "0")}Z`;
-  const row = { id: CONN, tenant_id: options.tenant ?? null as string | null, connector_id: connector, status: options.status ?? "not_connected", credential_configured: !!options.vault, webhook_configured: false, updated_at: stamp() };
+  const row = { id: CONN, tenant_id: options.tenant ?? FIRST_RTO as string | null, connector_id: connector, status: options.status ?? "not_connected", credential_configured: !!options.vault, webhook_configured: false, updated_at: stamp() };
   const vault: Record<string, string> = options.vault ? { api_key: options.vault } : {}, logs: Record<string, unknown>[] = [], hits: { url: string; body: string; auth: string }[] = [];
   let state = "", lease = "";
   const table = (name: string) => {
@@ -960,7 +966,7 @@ async function integrationWorld(connector: string, options: { env?: Record<strin
   };
   const rpc = async (name: string, a: Record<string, unknown> = {}) => {
     const bad = (message: string) => ({ data: null, error: { message } });
-    if (name === "integration_can_manage") return { data: options.admin !== false && a.p_tenant === (options.tenant ?? null), error: null };
+    if (name === "integration_can_manage") return { data: options.admin !== false && a.p_tenant === (options.tenant ?? FIRST_RTO), error: null };
     if (name === "integration_module_access" || name === "integration_access") return { data: true, error: null };
     if (name === "integration_credential_read") return options.storeDown ? bad("down") : { data: vault[String(a.p_kind)] ?? null, error: null };
     if (name === "integration_credential_write") {
@@ -1046,9 +1052,9 @@ test("INTEGRATION-OWN-KEYS: DocuSign's demo and live hosts follow the environmen
 });
 test("INTEGRATION-OWN-KEYS: refused for a non-Admin, another organisation, a disabled connection, Social, a wrong value and a changed connection", async () => {
   const outsider = await integrationWorld("xero", { admin: false }); assert.equal((await outsider.call("oauth_app_save", ownKeys)).status, 403); assert.equal((await outsider.call("oauth_app_remove")).status, 403);
-  const other = await integrationWorld("xero", { tenant: TENANT_B, vault: ownVault() }); other.row.tenant_id = null; // the caller manages B, the connection is not B's
+  const other = await integrationWorld("xero", { vault: ownVault() }); other.row.tenant_id = TENANT_B; // the caller manages the organisation of this address, the connection is B's
   for (const action of ["oauth_app_save", "oauth_app_remove", "oauth_setup"]) assert.equal((await other.call(action, ownKeys)).status, 404, action);
-  assert.equal((await other.call("oauth_app_save", { ...ownKeys, tenantId: null })).status, 403, "naming the other organisation does not help"); assert.equal(other.vault.api_key, ownVault());
+  assert.equal((await other.call("oauth_app_save", { ...ownKeys, tenantId: TENANT_B })).status, 404, "naming the other organisation does not help"); assert.equal(other.vault.api_key, ownVault());
   const off = await integrationWorld("xero", { status: "disabled" }); assert.equal((await off.call("oauth_app_save", ownKeys)).status, 409);
   const social = await integrationWorld("social_google"); assert.equal((await social.call("oauth_app_save", ownKeys)).status, 409);
   const w = await integrationWorld("xero");

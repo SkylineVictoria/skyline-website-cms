@@ -1,6 +1,7 @@
 // BOARD-STAFF-POSTS (owner 2026-12-24: "allow admin to post the things also"): SLIT writes an ordinary ad, on one screen with a live preview.
 // An Admin's goes live when posted; other staff's waits. Students see it as "SLIT" and tap "I am interested".
 // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): the form of a SLIT ad; no configurable value.
+import { brandText } from "@/lib/brandText";
 import { useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Button, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -42,7 +43,7 @@ export default function StaffAdDrawer({ value, admin, onClose, onSaved }: { valu
   };
   // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value.
   const price = priceWords({ kind: f.kind, priceKind: f.priceKind, price: f.price ? Math.round(Number(f.price) * 100) : null });
-  return <Drawer title={value.id ? "Edit ad" : "New ad from SLIT"} onClose={onClose} testId="board-staff-ad"
+  return <Drawer title={value.id ? "Edit ad" : brandText("New ad from SLIT")} onClose={onClose} testId="board-staff-ad"
     // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value.
     actions={<Button disabled={busy || !f.category || f.title.trim().length < 3} onClick={() => void save()} data-testid="board-staff-ad-save">{busy ? "Saving…" : !admin ? "Send for approval" : value.id ? "Save" : "Post"}</Button>}>
     <div className="grid gap-6 py-4 lg:grid-cols-2">
@@ -73,7 +74,7 @@ export default function StaffAdDrawer({ value, admin, onClose, onSaved }: { valu
             : <div className="flex aspect-[5/2] items-center justify-center rounded-2xl bg-background-100">{f.category ? <CategoryIcon id={f.category} size="h-16 w-16" /> : <i className="ri-image-line text-3xl text-foreground-400" aria-hidden />}</div>}
           <div><p className="font-heading text-lg font-bold text-[#23282D]">{f.title || "Title"}</p>
             {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
-            <p className="text-sm text-foreground-600">{["SLIT", f.kind === "need" ? "Looking for" : "Offering", price, f.suburb].filter(Boolean).join(" · ")}</p></div>
+            <p className="text-sm text-foreground-600">{[brandText("SLIT"), f.kind === "need" ? "Looking for" : "Offering", price, f.suburb].filter(Boolean).join(" · ")}</p></div>
           {f.details ? <p className="whitespace-pre-wrap break-words text-[15px]">{f.details}</p> : null}
           {f.category ? <p className="rounded-2xl bg-[#FFF4EA] p-3 text-xs text-[#7A3D05]">{SAFETY_TIPS[f.category]}</p> : null}
           <span className="flex min-h-[44px] items-center justify-center rounded-xl bg-[#FDECDC] px-4 font-semibold text-[#9A4A06]">{interestWords({ kind: f.kind, category: f.category || "books" })}</span>

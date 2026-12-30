@@ -2,6 +2,7 @@
 // under the Forms table, every form the policy catalogue names, by department: in Document Studio, already handled by an existing SLIT
 // screen (never offered again), or not found. A form is created one at a time after a person checks it is really missing; no bulk creation.
 // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs; creating one makes a single draft the server checks; display only.
+import { brandText } from "@/lib/brandText";
 import { useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import type { StudioItem } from "@/lib/studioApi";
@@ -37,7 +38,7 @@ export default function FormsNeeded({ items, connections, query, audience = "", 
   return <div className="mt-5 space-y-3 border-t border-background-200 pt-4" data-testid="forms-needed">
     <div>
       <h3 className="text-sm font-semibold text-foreground-900">Forms the college needs</h3>
-      <p className="text-sm text-foreground-700" data-testid="forms-needed-count"><strong>{count("studio")}</strong> in Document Studio · <strong>{count("handled")}</strong> already handled by an existing SLIT screen · <strong>{count("missing")}</strong> not found.</p>
+      <p className="text-sm text-foreground-700" data-testid="forms-needed-count"><strong>{count("studio")}</strong> in Document Studio · <strong>{count("handled")}</strong> {brandText("already handled by an existing SLIT screen ·")} <strong>{count("missing")}</strong> not found.</p>
     </div>
     {groups.map((g) => <section key={g.code} className="rounded-md border border-background-200">
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-semibold text-foreground-900" onClick={() => setOpen(open === g.code ? null : g.code)} aria-expanded={open === g.code || !!q} data-testid="forms-needed-dept">
@@ -47,11 +48,11 @@ export default function FormsNeeded({ items, connections, query, audience = "", 
         <i className={s === "studio" ? "ri-file-list-3-line text-primary-600" : s === "handled" ? "ri-checkbox-circle-line text-green-700" : "ri-question-line text-amber-600"} aria-hidden="true" />
         <span className="min-w-0 flex-1"><span className="font-medium">{f.name}</span>
           {/* // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): Document Studio screens for forms, workflows and publishing; display only. */}
-          <span className="block text-xs text-foreground-500">{s === "studio" ? `In Document Studio · for the ${f.policy}` : s === "handled" ? `Already in SLIT: ${f.handled}` : `For the ${f.policy}${f.sends ? ` · can send a ${f.sends.toLowerCase()}` : ""}`}</span></span>
+          <span className="block text-xs text-foreground-500">{s === "studio" ? `In Document Studio · for the ${f.policy}` : s === "handled" ? brandText(`Already in SLIT: ${f.handled}`) : `For the ${f.policy}${f.sends ? ` · can send a ${f.sends.toLowerCase()}` : ""}`}</span></span>
         {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): one form at a time: a form in Studio opens in its Form Builder, any other is made as a single draft; display only. */}
         {(() => { const it = itemOf(f), keep = it ? keepOf(it) : "";
           return <span className="flex shrink-0 gap-1.5">
-            <Button size="sm" variant="outline" icon={it ? "ri-edit-line" : "ri-add-line"} disabled={!!making || !!busy} title={it ? "Opens it in its Form Builder." : s === "handled" ? "A SLIT screen already does this: creates a Studio draft of it with suggested questions." : "Creates it as a draft with suggested questions and opens its Form Builder."}
+            <Button size="sm" variant="outline" icon={it ? "ri-edit-line" : "ri-add-line"} disabled={!!making || !!busy} title={it ? "Opens it in its Form Builder." : s === "handled" ? brandText("A SLIT screen already does this: creates a Studio draft of it with suggested questions.") : "Creates it as a draft with suggested questions and opens its Form Builder."}
               onClick={() => (it ? onEdit(it.id) : onCreate(f))} data-testid="form-make">{making === f.name ? "Suggesting questions…" : it ? "Edit" : "Create form"}</Button>
             {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): a form is deleted only when nothing uses it, else greyed with the reason; display only. */}
             {it ? <Button size="sm" variant="outline" icon="ri-delete-bin-line" className="border-red-300 text-red-700 hover:bg-red-50" disabled={!!keep || !!busy || !!making} title={keep || "Nothing uses it: deletes it (its history is kept)."}

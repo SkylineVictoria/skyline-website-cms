@@ -161,6 +161,8 @@ export default function BackupsPage() {
       actions={<button type="button" disabled={busy || !s.enabled} title={s.enabled ? undefined : "Switch the backup on first"} onClick={() => void backUpNow()} data-testid="backup-now"
         /* // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP) */
         className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Back up now</button>} />
+    {/* // rule-policy: technical tasks-removed 2026-12-30 owner (TASKS-REMOVED): the timed job was removed, to be defined again; display only. */}
+    <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="backup-timer-off">The daily run and the warning emails are not running for now: their timed job was removed on 30 Dec 2026 until the flow is defined again. Press Back up now to make a copy.</p>
     {message ? <p className="rounded-md border border-background-300 bg-white px-3 py-2 text-sm" role="status">{message}</p> : null}
 
     <section className="grid gap-3 sm:grid-cols-4">

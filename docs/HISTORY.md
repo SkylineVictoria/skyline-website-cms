@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 TASKS-REMOVED: twenty timed jobs are off the scheduler until their flows are defined again (migration 20261230230000, no Edge Function)
+Owner: "We will define this flow later, delete it", picked task by task; then "Remove from scheduler, keep code".
+- Removed from the scheduler's list and from public.system_tick(): initial-fees-pending, queue-retry, course-enrolment-reopen, tga-lookups, document-backup, social, compliance-calendar, finance-reports-daily, attendance-purge, hr-pay-periods-topup, hr-retention-purge, qualification-daily, axcelerate-calendars-extend, payments-settlement, student-board, payment-plans-daily, later-material-fees, bring-a-friend, acm-daily, asm-due-sweep.
+- Still running: class-delivery-auto, prereq-runs-later, integration-token-refresh, unit-status-auto, cron-http-health, cron-history-purge, hr-holiday-sync, regulatory-watch, staff-last-day. The one cron job (system-tick) is unchanged.
+- Nothing else is deleted: the code each task ran stays, with its tests. Back up now and the payment plan screens still run theirs by hand.
+- What no longer happens by itself: stalled queues are not retried (email, document reading, USI, class placement), instalment invoices and fee reminders are not issued on their day, overdue cases do not advance, assessment due notices, PRISMS no-show and resume tasks, commission reminders and retries, social posts, the daily backup and its warning emails, compliance emails, finance report emails, and every timed clean-up.
+- Screens: Backups and the Compliance calendar email settings say the timed run is not running. Rules: one fixed rule added (TASKS-REMOVED, topic System) and 18 existing rules say "Not running for now". The registered settings of these tasks (reminder days, schedules) are kept for when the flows return.
+- A first build that also dropped the 18 starting functions was discarded: several hundred test cases depend on them.
+- rules-register: TASKS-REMOVED
+
 ## 2026-12-30 HR-JOB-FORM-TIDY: department, job title and manager picked on the Job form, one place to edit a person, and a last working day (migration, frontend, browser tests)
 Owner task "HR-JOB-FORM-TIDY". rules-register: HR-JOB-FORM-TIDY (seven entries added in fixedRules.ts). Migration 20261230220000, no Edge Function changed.
 - Department: one list, the departments of HR settings (attendance uses the same). Search or add in the box (SearchPick); capitals and extra spaces never make a second one; with more than one division it asks which. Required when a Job form is saved (employee, onboarding, offer details), nowhere else. A division can be linked to a work location in HR settings, which the department then fills in. The attendance department follows from that day.

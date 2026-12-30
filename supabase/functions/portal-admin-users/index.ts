@@ -12,6 +12,7 @@
 // the notification-delivery outbox, so migration 84 activation rules do not apply.
 // =====================================================================
 import { forTenant, ownAddress } from "../_shared/tenant.ts";
+import "../_shared/rto-auth-mail.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { lookupAgencyAbn, validateAbn, normalizeAbn, type AgencyAbnDetails } from "../_shared/validation/abn.ts";
 import { cleanEmail, cleanName } from "../_shared/user-input.ts";

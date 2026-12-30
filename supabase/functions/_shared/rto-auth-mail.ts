@@ -1,24 +1,16 @@
 /**
- * MULTI-TENANT: sign-in accounts are shared by every RTO, so what one RTO's server work may do to them is checked here, on the way out.
- *
- * - A link, a new password, a new sign-in email or a deletion is refused for a person who also signs in at another RTO (or runs the platform).
- *   Only the person can do that, after proving it is them (provenPerson in tenant.ts).
- * - Supabase's own invitation and reset emails carry the first RTO's name. Another RTO's go out as that RTO's own email, from its own sender.
- *   With no sender set up nothing is sent, and the caller hears that.
+ * MULTI-TENANT: Supabase's own invitation and reset emails carry the first RTO's name. Another RTO's go out as that RTO's own email, from its own
+ * sender (with no sender set up nothing is sent, and the caller hears that). Imported by the functions that invite people or send a reset or a
+ * code; tenant.ts checks who may be touched and asks here for the email. Kept apart because the email layout needs a function's own import map.
  */
 import { sendAccountEmail } from "./activation-mail.ts";
 import { rtoEnvAll, rtoSite } from "./per-rto.ts";
+import { type AuthMail, setAuthMailer } from "./tenant.ts";
 
 const answer = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const refused = () => answer(403, { code: 403, error_code: "used_elsewhere", msg: "This person also signs in at another organisation, so only they can change their sign-in." });
-export interface AuthCall { url: URL; method: string; body: Record<string, unknown>; headers: Headers; founding: boolean; proven: boolean; hosts: string[]; send: typeof fetch; elsewhere: (user: string | null, email: string | null) => Promise<boolean> }
 
-/** The answer to give instead of making the call, or null to make it as it is. */
-export async function authCall(c: AuthCall): Promise<Response | null> {
-  const path = c.url.pathname.replace(/^\/auth\/v1/, ""), email = String(c.body.email ?? "").trim().toLowerCase() || null;
-  const user = /^\/admin\/users\/([0-9a-f-]{36})$/i.exec(path)?.[1] ?? null;
-  if (!c.proven && ((user && ["PUT", "DELETE"].includes(c.method)) || path === "/admin/generate_link") && await c.elsewhere(user, user ? null : email)) return refused();
-  if (c.founding || !email || !["/invite", "/recover", "/otp"].includes(path)) return null;
+setAuthMailer(async (c: AuthMail) => {
+  const { path, email } = c;
 
   const base = `${c.url.origin}/auth/v1`, key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", site = rtoSite();
   const headers = { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
@@ -42,4 +34,4 @@ export async function authCall(c: AuthCall): Promise<Response | null> {
     : { to: email, subject: "Choose a new password", heading: "Choose a new password", paragraphs: ["Hello,", "Use the button below to choose a new password."], button: { label: "Choose a new password", url: made.action_link }, note: "If you did not ask for this, you can ignore this email. Your password stays the same." });
   if ("error" in sent) { console.error("rto-auth-mail:", sent.error); return answer(503, { code: 503, msg: "Email is not set up for this organisation yet." }); }
   return answer(200, path === "/invite" ? { id: made.id, email, user_metadata: c.body.data ?? {} } : {});
-}
+});

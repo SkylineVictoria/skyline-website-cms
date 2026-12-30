@@ -4,6 +4,7 @@
 // password-setup mail. Nothing it returns identifies other people: existing records only ever surface as the same
 // error text the database raises for the caller's own email.
 import { forTenant, ownAddress } from "../_shared/tenant.ts";
+import "../_shared/rto-auth-mail.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";

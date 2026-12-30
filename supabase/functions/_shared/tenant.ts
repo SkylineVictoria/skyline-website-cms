@@ -15,7 +15,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isServiceCaller } from "./service-role.ts";
 import { sayFor, setRtoHook } from "./per-rto.ts";
-import { authCall } from "./rto-auth-mail.ts";
 
 export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; hosts: string[]; env: Record<string, string>; inactive?: boolean }
 type Store = { rto: Rto | null; host: string | null; site: string | null; platform: boolean; proven?: boolean };
@@ -100,6 +99,12 @@ export const loginsShownHere = async (users: string[]) => new Set(currentTenant(
 /** Which RTOs own these social accounts. */
 export const socialOwners = async (external: string[]) => await platformRpc("tenant_social_owners", { p_external: external }) as { external_id: string; tenant_id: string }[];
 
+/** Sign-in emails of an RTO other than the first (rto-auth-mail.ts). */
+export interface AuthMail { url: URL; path: string; email: string; body: Record<string, unknown>; hosts: string[]; send: typeof fetch }
+let authMailer: ((mail: AuthMail) => Promise<Response>) | null = null;
+export const setAuthMailer = (mailer: (mail: AuthMail) => Promise<Response>) => { authMailer = mailer; };
+const authAnswer = (status: number, msg: string) => new Response(JSON.stringify({ code: status, msg }), { status, headers: { "Content-Type": "application/json" } });
+
 /** Bucket and paths a Storage call touches, or null when it touches no file (reading a bucket's settings). */
 async function filesOf(url: URL, method: string, init: RequestInit | undefined, input: RequestInfo | URL): Promise<{ bucket: string; paths: string[]; write: boolean } | null> {
   const body = async () => {
@@ -139,9 +144,13 @@ async function scopedFetch(input: RequestInfo | URL, init?: RequestInit): Promis
   if (area === "auth" && store.rto) {
     const rto = store.rto, raw = init?.body ?? (input instanceof Request ? await input.clone().text() : null);
     let body: Record<string, unknown> = {}; try { body = typeof raw === "string" && raw ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { /* not JSON */ }
-    const instead = await authCall({ url, method: (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), body, headers, founding: rto.founding, proven: store.proven === true, hosts: rto.hosts, send: realFetch,
-      elsewhere: async (user, email) => await platformRpc("tenant_login_elsewhere", { p_tenant: rto.id, p_user: user, p_email: email }) !== false });
-    if (instead) return instead;
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(), path = url.pathname.replace(/^\/auth\/v1/, ""), email = String(body.email ?? "").trim().toLowerCase();
+    const user = /^\/admin\/users\/([0-9a-f-]{36})$/i.exec(path)?.[1] ?? null;
+    // A link, a new password, a new sign-in email or a deletion, for a person who also signs in at another RTO (or runs the platform): only that person.
+    if (!store.proven && ((user && ["PUT", "DELETE"].includes(method)) || path === "/admin/generate_link") && await platformRpc("tenant_login_elsewhere", { p_tenant: rto.id, p_user: user, p_email: user ? null : email }) !== false) {
+      return authAnswer(403, "This person also signs in at another organisation, so only they can change their sign-in.");
+    }
+    if (!rto.founding && ["/invite", "/recover", "/otp"].includes(path)) return authMailer && email ? await authMailer({ url, path, email, body, hosts: rto.hosts, send: realFetch }) : authAnswer(503, "Email is not set up for this organisation yet.");
   }
   if (isServiceKey(headers)) {
     const rto = store.rto;

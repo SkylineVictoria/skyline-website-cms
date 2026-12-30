@@ -3,6 +3,7 @@
 // to /staff/welcome, or the existing confirmed login). hr_admin_* run with the caller's JWT (hr.require_admin decides); the service role is used
 // only to log email outcomes and to send queued mail. Rules and order live in core.ts.
 import { forTenant } from "../_shared/tenant.ts";
+import "../_shared/rto-auth-mail.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";

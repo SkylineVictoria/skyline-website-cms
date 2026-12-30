@@ -9,6 +9,7 @@
 // Caller must be a signed-in, Active Admin (checked against cms_users).
 // =====================================================================
 import { forTenant, loginsShownHere, ownAddress, provenPerson } from "../_shared/tenant.ts";
+import "../_shared/rto-auth-mail.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { cleanEmail, cleanName } from "../_shared/user-input.ts";
 import { backendConfiguration } from "../_shared/config.ts";

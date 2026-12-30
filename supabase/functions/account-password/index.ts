@@ -8,6 +8,7 @@
  * (account_password_guard). A password is never logged, stored or returned.
  */
 import { forTenant, ownAddress } from "../_shared/tenant.ts";
+import "../_shared/rto-auth-mail.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { activationSite, sendAccountEmail } from "../_shared/activation-mail.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";

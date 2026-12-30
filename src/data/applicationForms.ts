@@ -1,3 +1,4 @@
+import { rtoWords, rtoWordsIn } from "../../supabase/functions/_shared/per-rto";
 import { registeredAgentsPage } from "@/data/pages";
 import type { AddedField } from "../../supabase/functions/_shared/document-form";
 import { COUNTRY_OPTIONS } from "@/pages/agency/lib/countryOptions";
@@ -62,12 +63,13 @@ export const countries: string[] = [...COUNTRY_OPTIONS];
 
 const registeredAgentTable = registeredAgentsPage.blocks.find((block) => block.type === "table");
 
+// The first organisation's own published agents: another organisation's form never offers them.
 export const registeredAgentNames: string[] =
-  registeredAgentTable && registeredAgentTable.type === "table"
+  rtoWords("SLIT") === "SLIT" && registeredAgentTable && registeredAgentTable.type === "table"
     ? registeredAgentTable.rows.map((row) => row[0])
     : [];
 
-export const enrolSections: AppSection[] = [
+export const enrolSections: AppSection[] = rtoWordsIn<AppSection[]>([
   {
     title: "1. PERSONAL DETAILS & PASSPORT",
     description:
@@ -698,9 +700,9 @@ export const enrolSections: AppSection[] = [
       { name: "declaration_date", label: "Declaration Date", type: "date", required: true, full: true, defaultToday: true },
     ],
   },
-];
+]);
 
-export const agentSections: AppSection[] = [
+export const agentSections: AppSection[] = rtoWordsIn<AppSection[]>([
   {
     title: "COMPANY",
     fields: [
@@ -808,4 +810,4 @@ export const agentSections: AppSection[] = [
       { name: "declaration_date", label: "Date", type: "date", required: true, full: true },
     ],
   },
-];
+]);

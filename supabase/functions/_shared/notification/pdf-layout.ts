@@ -4,6 +4,7 @@
 // (HRMS > Templates) and the signature page added to a signed offer. Recovered from the live notification-delivery function (2 Nov 2026) and
 // extended for letters: flowing paragraphs with alignment, list markers, quotes, underline / strike, a header with free meta lines, and
 // opening an existing PDF to add pages to it.
+import { rtoShort } from "../per-rto.ts";
 import { PDFDocument, PDFFont, PDFPage, PDFString, rgb, StandardFonts, type PDFImage } from "pdf-lib";
 import { NOTO_SANS_BOLD, NOTO_SANS_REGULAR } from "./pdf-fonts.ts";
 import { boxOnBaseline, drawCheckbox } from "../pdf-checkbox.ts";
@@ -133,8 +134,8 @@ export class PdfWriter {
   static async create(title: string, palette: Palette, options: { text?: string } = {}): Promise<PdfWriter> {
     const pdf = await PDFDocument.create();
     pdf.setTitle(title);
-    pdf.setProducer("Skyline ERP");
-    pdf.setCreator("Skyline ERP");
+    pdf.setProducer(`${rtoShort()} ERP`);
+    pdf.setCreator(`${rtoShort()} ERP`);
     const [regular, bold] = await PdfWriter.fonts(pdf, options.text === undefined ? undefined : `${title}\n${options.text}`);
     const writer = new PdfWriter(pdf, regular, bold, palette, 0);
     writer.newPage();

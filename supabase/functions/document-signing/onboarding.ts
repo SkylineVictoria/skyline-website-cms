@@ -3,6 +3,7 @@
 // checks go out when the agent has signed the form; staff are told when both referees are back). Everything goes through the Sign
 // module: PDF templates installed from the blanks, the sender's values printed, the signer's fields placed, the emailed link. The
 // database decides the stages (public.agency_onboarding_*); this module makes the PDFs and the emails. Runtime-neutral (tests mock the ports).
+import { rtoShort } from "../_shared/per-rto.ts";
 import { AGENT_ONBOARDING_DOCS, AGENT_ONBOARDING_FIELDS, answerKey, composeRegistrationNumber, expiryDate, F04_RECORD_KEYS, groupOf, isPdfDate, normalizeOfficeAddress, printDate, resolveFields, signerRole, WITNESS_NAME_KEY,
   WITNESS_SIGNATURE_KEY, F04_ATTACHMENT_MAX, yesNoDefaults, optionalAnswerGroups, relaxAnswerGroups, REQUIRED_GROUP_LABELS, commissionText, isCommissionGst, type OnboardingDoc, type PlacedField } from "../_shared/agent-onboarding.ts";
 import { addedProblems, AGENT_ANSWER_MAX, AGENT_DOC_OF_KEY, applyAgentForm, layoutAdded, printAdded, readAgentForm, requestForm, resolveAdded, type AgentForm } from "../_shared/agent-form.ts";
@@ -1204,7 +1205,7 @@ export async function sendSetPasswordEmail(ports: SigningPorts, inv: { invitatio
     if (unlocked) {
       const login = `${config.siteUrl.replace(/\/+$/, "")}/agency/login`;
       const sent = outcomeState(await provider.send({ deliveryId: `onboarding-activation-${inv.invitationId}-signin`, from: config.from, to: inv.email,
-        subject: `${text(inv.agencyName, 100)} is active: sign in to the Skyline agent portal`,
+        subject: `${text(inv.agencyName, 100)} is active: sign in to the ${rtoShort()} agent portal`,
         textBody: `Hello ${text(inv.name, 80) || "there"},\n\nYour agent agreement with Skyline Institute of Technology is signed and ${text(inv.agencyName, 120)} is now active. `
           + `You are the business admin agent for it.\n\nSign in to the agent portal with your email (${inv.email}) and the password you created when you signed the application:\n${login}\n\n`
           + "Forgot it? Choose Forgot password on the sign-in page." + SIGN_OFF }));
@@ -1219,7 +1220,7 @@ export async function sendSetPasswordEmail(ports: SigningPorts, inv: { invitatio
   const until = inv.expiresAt && isoToday() <= inv.expiresAt.slice(0, 10) ? ` This link works until ${inv.expiresAt.slice(0, 10).split("-").reverse().join("/")}.` : "";
   const member = inv.kind === "member";
   const outcome = outcomeState(await provider.send({ deliveryId: `onboarding-activation-${inv.invitationId}-${hash.slice(0, 8)}`, from: config.from, to: inv.email,
-    subject: member ? `Your Skyline agent portal sign-in for ${text(inv.agencyName, 100)}` : "Set your password for the Skyline agent portal",
+    subject: member ? `Your ${rtoShort()} agent portal sign-in for ${text(inv.agencyName, 100)}` : `Set your password for the ${rtoShort()} agent portal`,
     textBody: `Hello ${text(inv.name, 80) || "there"},\n\n`
       + (member ? `You have been added as ${role} of ${text(inv.agencyName, 120)} in the Skyline Institute of Technology agent portal.\n\n`
         : `Your agent agreement with Skyline Institute of Technology is signed and ${text(inv.agencyName, 120)} is now active. You are ${role} for it.\n\n`)

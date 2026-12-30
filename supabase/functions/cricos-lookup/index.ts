@@ -1,5 +1,6 @@
 import { forTenant } from "../_shared/tenant.ts";
 import { clean, CODE_PATTERN, mapCricos, RESOURCES, SITE_PROVIDER_CODE, toBoolean, toInteger, toMoney, toText, type RawCricos, type Row } from "./cricos.ts";
+import { perRto, rtoCricos } from "../_shared/per-rto.ts";
 import { SiteError, siteFind } from "./site.ts";
 
 // Reads the public CRICOS register for one course code. Never writes to the database; the CMS saves the reviewed
@@ -11,7 +12,8 @@ const corsHeaders = {
 };
 const API = "https://data.gov.au/data/api/3/action/datastore_search";
 const HOUR = 3_600_000;
-const cache = new Map<string, { expires: number; body: unknown }>();
+// Kept per organisation: an answer says whether the course is under the organisation's own provider code.
+const kept = perRto(() => new Map<string, { expires: number; body: unknown }>());
 
 function json(body: unknown, status = 200, cached = false) {
   return new Response(JSON.stringify(body), {
@@ -52,13 +54,13 @@ Deno.serve(forTenant(async req => {
     const provider = input.provider_code.trim().toUpperCase(), vet = input.vet_code.trim().toUpperCase();
     if (!PROVIDER.test(provider)) return json({ error: "A CRICOS provider code is five digits and a letter, e.g. 04114B." }, 400);
     if (!/^[A-Z0-9]{3,12}$/.test(vet)) return json({ error: "Give the qualification code, e.g. CPC30326." }, 400);
-    const key = `vet:${provider}:${vet}`, hit = cache.get(key);
+    const key = `vet:${provider}:${vet}`, hit = kept.value.get(key);
     if (hit && hit.expires > Date.now()) return json(hit.body, 200, true);
     try {
       const raw = await siteFind(provider, r => String(r.courses[0]?.["VET National Code"] ?? "").toUpperCase() === vet, typeof input.course_name === "string" ? input.course_name : null);
       if (!raw) return json({ error: `${vet} is not on the CRICOS register under provider ${provider}.` }, 404);
       const body = entry(raw, SITE_NAME);
-      cache.set(key, { expires: Date.now() + HOUR, body });
+      kept.value.set(key, { expires: Date.now() + HOUR, body });
       return json(body);
     } catch (error) {
       return json({ error: `The CRICOS register could not be read: ${error instanceof Error ? error.message : "error"}` }, 502);
@@ -82,7 +84,7 @@ Deno.serve(forTenant(async req => {
   const code = typeof input?.cricos_code === "string" ? input.cricos_code.trim().toUpperCase() : "";
   if (!CODE_PATTERN.test(code)) return json({ error: "A CRICOS course code is six digits and a letter, e.g. 112739C." }, 400);
 
-  const hit = cache.get(code);
+  const hit = kept.value.get(code);
   if (hit && hit.expires > Date.now()) return json(hit.body, 200, true);
   try {
     const courses = await search(RESOURCES.courses, { "CRICOS Course Code": code });
@@ -95,15 +97,15 @@ Deno.serve(forTenant(async req => {
     ]);
     const raw: RawCricos = { courses, courseLocations, institutions, locations };
     const body = entry(raw, "data.gov.au");
-    cache.set(code, { expires: Date.now() + HOUR, body });
+    kept.value.set(code, { expires: Date.now() + HOUR, body });
     return json(body);
   } catch (error) {
     if (error instanceof RegisterError) {
       // CRICOS-SITE: data.gov.au down (scheduled maintenance answers 503): read the CRICOS site for the provider's course with this code
-      const provider = typeof input?.provider_code === "string" && PROVIDER.test(input.provider_code.trim().toUpperCase()) ? input.provider_code.trim().toUpperCase() : SITE_PROVIDER_CODE;
+      const provider = typeof input?.provider_code === "string" && PROVIDER.test(input.provider_code.trim().toUpperCase()) ? input.provider_code.trim().toUpperCase() : rtoCricos(SITE_PROVIDER_CODE);
       try {
         const raw = await siteFind(provider, r => String(r.courses[0]?.["CRICOS Course Code"] ?? "").toUpperCase() === code);
-        if (raw) { const body = entry(raw, SITE_NAME); cache.set(code, { expires: Date.now() + HOUR, body }); return json(body); }
+        if (raw) { const body = entry(raw, SITE_NAME); kept.value.set(code, { expires: Date.now() + HOUR, body }); return json(body); }
         return json({ error: `${code} was not found on the CRICOS register under provider ${provider} (data.gov.au: ${error.message}).` }, 404);
       } catch (siteError) {
         return json({ error: `The CRICOS register could not be read: ${error.message} ${siteError instanceof SiteError ? siteError.message : ""}`.trim() }, 502);

@@ -4,6 +4,7 @@
 //   1. scrub: takes emails, phone numbers, addresses, links and the student's own name out of typed text before anything is sent to the AI.
 //   2. truthfulDraft: keeps a written line only when one thing the student said (or saved) supports every fact word in it. When unsure, the
 //      line is left out: a missing line can be added by the student, an invented one must never reach a resume.
+import { rtoWords, rtoZone } from "./per-rto.ts";
 import type { CareerAiContext, CareerAnswer, CareerDraft, CareerNewJob } from "./career-writer.ts";
 
 // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): word lists and limits of the truth check and the privacy clean-up; no configurable value.
@@ -201,7 +202,7 @@ const keepSentences = (text: string, ok: (s: string) => boolean, dropped: () => 
 
 const courseClauses = (ctx: CareerAiContext): Clause[] => ctx.courses.map((c) => ({ mood: "fact" as const, text: c.name, exact: true, // a course name has no spelling slips: "Carpentry" never supports "Carpenter"
   // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.
-  words: [...factWords(`${c.code} ${c.name} SLIT Skyline Institute Technology Melbourne vocational`), ...factWords(c.status === "completed" ? "completed graduate finished" : "student studying currently current progress")] }));
+  words: [...factWords(`${c.code} ${c.name} ${rtoWords("SLIT Skyline Institute Technology")} ${rtoZone().split("/").pop()?.replace(/_/g, " ")} vocational`), ...factWords(c.status === "completed" ? "completed graduate finished" : "student studying currently current progress")] }));
 const LEVELS: [string, RegExp][] = [["Native", /native|mother tongue|first language/], ["Fluent", /fluent/], ["Good", /\bgood\b|\bwell\b/], ["Basic", /basic|little|\bbit\b/]];
 const KINDS: Record<string, RegExp> = { full_time: /full.?time/, part_time: /part.?time/, casual: /casual/, overseas: /overseas|abroad|another country|\b(?:india|nepal|pakistan|bangladesh|sri lanka|china|vietnam|philippines|indonesia|dubai|uae|qatar|malaysia|singapore|fiji|kenya|colombia|brazil)\b/ };
 
@@ -220,13 +221,13 @@ export function plainAbout(ctx: CareerAiContext, answers: CareerAnswer[]): strin
   const c = ctx.courses[0];
   const want = shortAnswers(answers, ["want"]).map(lowerFirst), when = shortAnswers(answers, ["when"]).map(lowerFirst);
   // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.
-  return [c ? (c.status === "completed" ? `Completed ${c.name} at SLIT.` : `Currently studying ${c.name} at SLIT.`) : "",
+  return [c ? (c.status === "completed" ? rtoWords(`Completed ${c.name} at SLIT.`) : rtoWords(`Currently studying ${c.name} at SLIT.`)) : "",
     want.length ? `Looking for ${join(want)}.` : "", when.length ? `Available ${join(when)}.` : ""].filter(Boolean).join(" ");
 }
 const plainHeadline = (ctx: CareerAiContext, skills: string[]) => {
   const c = ctx.courses[0];
   // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.
-  return [c ? (c.status === "completed" ? `Completed ${c.name} at SLIT` : `Studying ${c.name} at SLIT`) : "SLIT student", ...skills.slice(0, 2)].join(" | ").slice(0, 220);
+  return [c ? (c.status === "completed" ? rtoWords(`Completed ${c.name} at SLIT`) : rtoWords(`Studying ${c.name} at SLIT`)) : rtoWords("SLIT student"), ...skills.slice(0, 2)].join(" | ").slice(0, 220);
 };
 const ownSkills = (p: CareerAiContext["profile"]) => (p.skills ?? []).filter((s) => !s.example && s.name.trim()).map((s) => s.name.trim());
 const ownProjects = (p: CareerAiContext["profile"]) => (p.projects ?? []).filter((x) => !x.example && x.title.trim());

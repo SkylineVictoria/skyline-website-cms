@@ -14,9 +14,9 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isServiceCaller } from "./service-role.ts";
-import { sayFor, setRtoHook } from "./per-rto.ts";
+import { sayBuiltIn, sayFor, setRtoHook } from "./per-rto.ts";
 
-export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; timezone?: string; hosts: string[]; env: Record<string, string>; modulesOff?: string[]; inactive?: boolean }
+export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; timezone?: string; cricos?: string; hosts: string[]; env: Record<string, string>; modulesOff?: string[]; inactive?: boolean }
 type Store = { rto: Rto | null; host: string | null; site: string | null; platform: boolean; proven?: boolean };
 export type PlatformRpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>;
 /** Answers what the database is asked: ["device", hash], ["connection", id], ["certificate_key", id], ["founding", ""]. */
@@ -56,6 +56,9 @@ setRtoHook({
     return env(name) || undefined;
   },
   words,
+  short: () => { const rto = currentRto(); return !rto || rto.founding ? "Skyline" : rto.short; },
+  cricos: () => { const rto = currentRto(); return !rto || rto.founding ? null : rto.cricos ?? ""; },
+  builtIn: (text) => { const store = scope.getStore(), rto = store?.rto; return !rto || rto.founding ? text : sayBuiltIn(text, { ...rto, site: siteOf(store), zone: rto.timezone }); },
   zone: () => { const rto = currentRto(); return !rto || rto.founding ? null : rto.timezone ?? null; },
   site: () => siteOf(scope.getStore()),
   path: () => { const rto = currentRto(); return !rto || rto.founding ? "" : `/rto/${rto.id}`; },
@@ -225,6 +228,8 @@ export function forTenant(handler: (request: Request) => Response | Promise<Resp
     const answer = await scope.run(store, async () => await handler(request));
     if (!rto || rto.founding || !answer.body || !/^(application\/json|text\/(plain|html))/i.test(answer.headers.get("Content-Type") ?? "")) return answer;
     const headers = new Headers(answer.headers); headers.delete("Content-Length");
-    return new Response(sayFor(await answer.text(), { ...rto, site: siteOf(store) }), { status: answer.status, headers });
+    const to = { ...rto, site: siteOf(store), zone: rto.timezone }, said = sayFor(await answer.text(), to);
+    // An error is always the code's own sentence, so "Skyline" in it is the organisation's system.
+    return new Response(answer.ok ? said : said.replace(/"error"\s*:\s*"(?:[^"\\]|\\.)*"/g, (part) => sayBuiltIn(part, to)), { status: answer.status, headers });
   };
 }

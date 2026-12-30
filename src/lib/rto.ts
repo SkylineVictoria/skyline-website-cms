@@ -25,7 +25,8 @@ const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string | undefined, key 
 const site = (r: Rto) => (typeof window === "undefined" ? r.website : window.location.origin);
 const say = (r: Rto, text: string) => (r.founding ? text : sayBuiltIn(text, { name: r.name, short: r.short, prefix: r.prefix, emailDomain: r.emailDomain, website: r.website, site: site(r), zone: r.timezone }));
 setRtoHook({
-  key: () => current?.id ?? "none", env: () => undefined, words: (text) => (current ? say(current, text) : text),
+  key: () => current?.id ?? "none", env: () => undefined, words: (text) => (current ? say(current, text) : text), builtIn: (text) => (current ? say(current, text) : text),
+  short: () => (current && !current.founding ? current.short : "Skyline"), cricos: () => (current && !current.founding ? current.cricos : null),
   off: () => current?.modulesOff ?? [],
   zone: () => (current && !current.founding ? current.timezone : null),
   site: () => (current ? site(current) : null), path: () => (current && !current.founding ? `/rto/${current.id}` : ""),

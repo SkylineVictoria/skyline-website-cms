@@ -1,6 +1,7 @@
 // INV-LINK: the "Activate access" email for an invitation to an email that already has a confirmed login. Small on purpose: it
 // sends through Postmark with the same switches as the other mail (EF_NOTIFICATION_EMAIL_ENABLED = "true", EF_POSTMARK_SERVER_TOKEN,
 // EF_HR_EMAIL_FROM, EF_HR_PUBLIC_SITE_URL) without importing the notification module (which pulls the PDF libraries).
+import { rtoShort } from "./per-rto.ts";
 import { simpleEmailHtml } from "./email-html.ts";
 import { institutionTimeZone } from "./time-zone.ts";
 import { isLocalSupabaseUrl } from "./captcha.ts";
@@ -19,7 +20,7 @@ export function activationFrom(env: Env): { name: string; email: string } | null
   const raw = (env.EF_HR_EMAIL_FROM ?? "").trim();
   const named = raw.match(/^(.*)<([^<>]+)>$/);
   const address = (named ? named[2] : raw).trim().toLowerCase();
-  return EMAIL.test(address) ? { name: (named?.[1] ?? "").replace(/"/g, "").trim() || "Skyline", email: address } : null;
+  return EMAIL.test(address) ? { name: (named?.[1] ?? "").replace(/"/g, "").trim() || rtoShort(), email: address } : null;
 }
 
 /** EF_HR_PUBLIC_SITE_URL (https), else the https origin of the address the administrator is working on. */
@@ -74,9 +75,9 @@ export async function sendActivationEmail(env: Env, mail: { to: string; name: st
   const where = mail.agencyName ? ` for ${mail.agencyName}` : "";
   const expires = mail.expiresAt ? new Date(mail.expiresAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: institutionTimeZone() }) : "";
   const intro = `Hello ${mail.name || "there"},`;
-  const body = `You have been invited to the Skyline portal as ${role}${where}. Open the link below to activate your access and create your password. Until you do, the portal stays locked for this invitation.`;
+  const body = `You have been invited to the ${rtoShort()} portal as ${role}${where}. Open the link below to activate your access and create your password. Until you do, the portal stays locked for this invitation.`;
   const note = `${expires ? `This link works until ${expires}. ` : ""}If you did not expect this email, you can ignore it; nothing changes unless you open the link.`;
-  const subject = "Activate your Skyline portal access";
+  const subject = `Activate your ${rtoShort()} portal access`;
   const text = `${intro}\n\n${body}\n\nActivate access: ${mail.link}\n\n${note}`;
   const html = simpleEmailHtml({ brand: from.name, heading: "Activate your portal access", paragraphs: [intro, body], button: { label: "Activate access and create password", url: mail.link }, note });
   const display = from.name.replace(/[\u0000-\u001f\u007f<>"\\]/g, " ").trim().slice(0, 100);

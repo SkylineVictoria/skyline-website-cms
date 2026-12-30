@@ -8,6 +8,7 @@
 // on the next page, borders closed on both). Tokens: [Page Number] / [Total Pages] are filled per page; registry variables from `values`;
 // [Student Initial] and every unknown [token] become fields: a blank in the PDF whose box (page, x, y, w, h as fractions of the page from
 // its top-left corner, the convention of hr.sign_fields) is returned so the signer's initials and answers are stamped there later.
+import { rtoShort } from "./per-rto.ts";
 import { PDFDocument, PDFFont, PDFPage, PDFString, rgb, type PDFImage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { ARIMO_BOLD, ARIMO_BOLD_ITALIC, ARIMO_ITALIC, ARIMO_REGULAR } from "./pdf-fonts-arimo.ts";
@@ -699,8 +700,8 @@ const isPng = (bytes: Uint8Array) => bytes[0] === 0x89 && bytes[1] === 0x50 && b
 export async function buildDocumentPdf(input: DocumentInput): Promise<DocumentResult> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(input.title.slice(0, 200));
-  pdf.setProducer("Skyline ERP");
-  pdf.setCreator("Skyline ERP");
+  pdf.setProducer(`${rtoShort()} ERP`);
+  pdf.setCreator(`${rtoShort()} ERP`);
   const header = sanitizeRichHtml(input.header ?? ""), body = sanitizeRichHtml(input.body ?? ""), footer = sanitizeRichHtml(input.footer ?? "");
   const headerLater = input.headerLater == null ? header : sanitizeRichHtml(input.headerLater);
   const fonts = await embedFonts(pdf, [header, headerLater, body, footer].some((h) => h.includes("font-family:serif")));

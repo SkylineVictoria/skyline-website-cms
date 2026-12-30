@@ -23,7 +23,7 @@ import { loadEmailBranding } from "../_shared/email-html.ts";
 import { loadInstitutionTimeZone } from "../_shared/time-zone.ts";
 import { contactCodeEmail, newCode, sendText } from "../_shared/contact-links.ts";
 import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
-import { rtoEnvAll } from "../_shared/per-rto.ts";
+import { rtoEnvAll, rtoShort } from "../_shared/per-rto.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -175,7 +175,7 @@ async function textInvitation(admin: any, invitationId: string, origin: string, 
     if (added !== true) return "not_ready";
     const hello = person.name ? `Hi ${person.name}, y` : "Y";
     const sent = await sendText(admin, { mobile: person.mobile, deliveryId: `portal-invite-${invitationId}-${Date.now()}`,
-      body: `SLIT: ${hello}ou are invited to the Skyline portal${agencyName ? ` for ${agencyName}` : ""}. We also emailed you; you will confirm your email with a code.
+      body: `SLIT: ${hello}ou are invited to the ${rtoShort()} portal${agencyName ? ` for ${agencyName}` : ""}. We also emailed you; you will confirm your email with a code.
 ${origin}/agency/text-invite#t=${textToken}` });
     return sent.state === "sent" ? "sent" : sent.code || sent.state;
   } catch {
@@ -401,10 +401,10 @@ Deno.serve(forTenant(async (req) => {
         const name = cleaned.ok && cleaned.value ? cleaned.value : "there";
         const masked = next.value.replace(/^(.{2})[^@]*/, "$1***");
         const env = rtoEnvAll();
-        const confirm = url ? await sendAccountEmail(env, { to: next.value, subject: "Confirm your new Skyline sign-in email", heading: "Confirm your new sign-in email",
+        const confirm = url ? await sendAccountEmail(env, { to: next.value, subject: `Confirm your new ${rtoShort()} sign-in email`, heading: "Confirm your new sign-in email",
           paragraphs: [`Hello ${name},`, "Skyline Institute of Technology changed the email on your student record to this address. Open the link below to use it to sign in to the student portal as well."],
           button: { label: "Confirm my new sign-in email", url }, note: "Until you confirm, you keep signing in with your previous email. If you did not expect this email, contact us." }) : { error: "no link" as const };
-        const notice = await sendAccountEmail(env, { to: current, subject: "Your Skyline sign-in email is being changed", heading: "Your sign-in email is being changed",
+        const notice = await sendAccountEmail(env, { to: current, subject: `Your ${rtoShort()} sign-in email is being changed`, heading: "Your sign-in email is being changed",
           paragraphs: [`Hello ${name},`, `Skyline Institute of Technology changed the email on your student record to ${masked}. A confirmation link was sent there; once it is opened, you sign in to the student portal with that address instead of this one.`],
           note: "If you did not ask for this change, contact us straight away." });
         return json({ ok: true, login: true, changed: true, pending: true, confirmationSent: "ok" in confirm, noticeSent: "ok" in notice,

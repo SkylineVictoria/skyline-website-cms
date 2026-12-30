@@ -1,4 +1,4 @@
-import { rtoWords } from "./per-rto.ts";
+import { rtoWords, rtoShort } from "./per-rto.ts";
 // CERT-BADGE (owner 2026-12-22): SLIT's digital badges, Open Badges 3.0 (1EdTech) credentials signed as a JSON Web Token (RS256) and kept
 // inside a PNG picture. A cancelled badge is found through a signed Bitstring Status List (W3C). No imports: the browser uses this file too
 // (it draws the picture, puts the badge in it, and checks a badge someone was given).
@@ -30,10 +30,12 @@ export const documentName = (kind: BadgeFacts["kind"]) => (kind === "certificate
 
 /** The badge picture (600 x 600). */
 export function badgeSvg(kind: BadgeFacts["kind"], courseCode: string, courseName: string, rto: string | null): string {
+  // The first RTO keeps its badge; another RTO's badge carries its own name.
+  const name = rtoWords("Skyline Institute of Technology"), first = name === "Skyline Institute of Technology", owner = badgeLines(name).slice(0, 2);
   const lines = badgeLines(courseName), top = 352 - (lines.length - 1) * 17;
   const line = (y: number, size: number, weight: number, fill: string, s: string) => `<text x="300" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}">${xml(s)}</text>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><path d="M300 12 549 156v288L300 588 51 444V156Z" fill="#ea6619"/><path d="M300 34 530 167v266L300 566 70 433V167Z" fill="#fff"/><path d="M70 167 300 34l230 133v46H70Z" fill="#1f2937"/><g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">${
-    line(140, 30, 700, "#fff", "SKYLINE")}${line(178, 17, 400, "#fff", "Institute of Technology")}${line(258, 34, 700, "#b64f13", courseCode)}${
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><path d="M300 12 549 156v288L300 588 51 444V156Z" fill="${first ? "#ea6619" : "#1f4e79"}"/><path d="M300 34 530 167v266L300 566 70 433V167Z" fill="#fff"/><path d="M70 167 300 34l230 133v46H70Z" fill="#1f2937"/><g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">${
+    first ? line(140, 30, 700, "#fff", "SKYLINE") + line(178, 17, 400, "#fff", "Institute of Technology") : owner.map((l, i) => line(146 + i * 30, 22, 700, "#fff", l)).join("")}${line(258, 34, 700, first ? "#b64f13" : "#1f4e79", courseCode)}${
     lines.map((l, i) => line(top + i * 34, 26, 700, "#1f2937", l)).join("")}${line(452, 21, 400, "#374151", documentName(kind))}${rto ? line(482, 17, 400, "#6b7280", `RTO ${rto}`) : ""}</g></svg>`;
 }
 
@@ -60,7 +62,7 @@ export function badgeCredential(base: string, issuer: BadgeIssuer, f: BadgeFacts
         image: { id: `data:image/svg+xml;base64,${btoa(String.fromCharCode(...utf8(badgeSvg(f.kind, f.courseCode, f.courseName, issuer.rto))))}`, type: "Image", caption: title },
       },
     },
-    evidence: [{ id: f.verifyUrl, type: ["Evidence"], name: "Check this document with Skyline", description: `Verification code ${f.verifyCode}` }],
+    evidence: [{ id: f.verifyUrl, type: ["Evidence"], name: `Check this document with ${rtoShort()}`, description: `Verification code ${f.verifyCode}` }],
     // rule-policy: technical cert-badge 2026-12-22 owner (CERT-BADGE): file format, request check or display; no configurable value.
     credentialStatus: { id: `${badgeAddress(base, "status")}#${f.statusIndex}`, type: "BitstringStatusListEntry", statusPurpose: "revocation", statusListIndex: String(f.statusIndex), statusListCredential: badgeAddress(base, "status") },
     credentialSchema: [{ id: "https://purl.imsglobal.org/spec/ob/v3p0/schema/json/ob_v3p0_achievementcredential_schema.json", type: "1EdTechJsonSchemaValidator2019" }],

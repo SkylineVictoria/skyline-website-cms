@@ -34,6 +34,14 @@ export async function loadLogo(logo: unknown, base: string | null, fetcher: type
   const fail = (reason: string) => { console.warn(`[pdf-logo] logo not embedded: ${reason} (host ${host})`); return null; };
   try {
     if (typeof logo !== "string" || !logo.trim()) return null;
+    // A logo kept in the settings themselves (chosen when the organisation was set up).
+    const kept = /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,([A-Za-z0-9+/]+=*)$/.exec(logo.trim());
+    if (kept) {
+      host = "settings";
+      const bytes = Uint8Array.from(atob(kept[1]), (c) => c.charCodeAt(0));
+      const image = bytes.length > MAX_LOGO_BYTES ? null : imageFromBytes(bytes), format = image ? null : sniffUnembeddable(bytes);
+      return image ?? (format && rasterise ? await rasterise(bytes, format) : null) ?? fail("the picture is not a PNG or JPEG");
+    }
     const url = new URL(logo.trim(), base ?? undefined);
     host = url.hostname;
     const local = allowRelativeHttp && url.protocol === "http:";

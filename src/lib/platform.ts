@@ -1,3 +1,4 @@
+import { functionUrl } from "@/lib/functionRegion";
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -36,9 +37,9 @@ export function useLoaded<T>(load: () => Promise<T>): { value: T | null; error: 
 
 /** Invites an administrator of another organisation. The request names that organisation's own address, so the login, the email and its link are its. */
 export async function inviteAdmin(host: string, name: string, email: string): Promise<{ joined: boolean; emailSent: boolean; link: string | null }> {
-  const { data } = await supabase.auth.getSession(), base = String(import.meta.env.VITE_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+  const { data } = await supabase.auth.getSession();
   const local = /(^|\.)localhost$/.test(host), site = local ? `${window.location.protocol}//${host}${window.location.port ? `:${window.location.port}` : ""}` : `https://${host}`;
-  const answer = await fetch(`${base}/functions/v1/cms-admin-users`, { method: "POST", body: JSON.stringify({ action: "invite", role: "Admin", name, email, redirectTo: `${site}/admin/set-password` }),
+  const answer = await fetch(functionUrl("cms-admin-users"), { method: "POST", body: JSON.stringify({ action: "invite", role: "Admin", name, email, redirectTo: `${site}/admin/set-password` }),
     headers: { "Content-Type": "application/json", apikey: String(import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY ?? ""), Authorization: `Bearer ${data.session?.access_token ?? ""}`, "x-tenant-domain": host } }).catch(() => null);
   const said = await answer?.json().catch(() => null) as { error?: string; joined?: boolean; emailSent?: boolean; inviteLink?: string | null } | null;
   if (!answer?.ok || !said) throw new Error(said?.error ?? "The administrator could not be invited. Please try again.");

@@ -67,8 +67,9 @@ export function changedEmail(name: string, at: Date, timeZone: string, site: str
   return {
     subject: "Your password was changed",
     heading: "Your password was changed",
-    paragraphs: [`Hello ${name.trim() || "there"},`, `The password of your Skyline login was changed on ${when}. Your other devices were signed out.`, "If this was you, there is nothing to do."],
+    paragraphs: [`Hello ${name.trim() || "there"},`, `The password of your ${rtoShort()} login was changed on ${when}. Your other devices were signed out.`, "If this was you, there is nothing to do."],
     ...(site ? { button: { label: "It was not me: reset my password", url: `${site}/forgot-password` } } : {}),
     note: "If it was not you, reset your password straight away and tell Skyline Institute of Technology. We never ask for your password by email.",
   };
 }
+import { rtoShort } from "../_shared/per-rto.ts";

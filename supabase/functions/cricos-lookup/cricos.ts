@@ -2,7 +2,9 @@
 // Pure functions only: no network, no database. Column names match public.cms_courses (migration 20261115130000).
 // Extension point: training.gov.au data (units, packaging rules, superseded status) belongs in tga-course-import.
 
+/** The first RTO's provider code; rtoCricos() gives the code of the organisation in hand. */
 export const SITE_PROVIDER_CODE = "04114B";
+import { rtoCricos, rtoShort } from "../_shared/per-rto.ts";
 export const RESOURCES = {
   courses: "48cacf69-2082-415e-9595-f17d0c3a4af0",
   courseLocations: "4cd2de02-8ba3-4eb2-bac2-fe272cae3f5f",
@@ -133,9 +135,9 @@ export function mapCricos(raw: RawCricos) {
   fields.institution_name ??= toText(course["Institution Name"]);
   if (typeof fields.cricos_course_code === "string") fields.cricos_course_code = fields.cricos_course_code.toUpperCase();
   const warnings: string[] = [];
-  const provider = fields.cricos_provider_code;
-  if (provider && String(provider).toUpperCase() !== SITE_PROVIDER_CODE) {
-    warnings.push(`This course belongs to CRICOS provider ${provider}${fields.institution_name ? ` (${fields.institution_name})` : ""}, not ${SITE_PROVIDER_CODE} (Skyline).`);
+  const provider = fields.cricos_provider_code, own = rtoCricos(SITE_PROVIDER_CODE);
+  if (provider && own && String(provider).toUpperCase() !== own) {
+    warnings.push(`This course belongs to CRICOS provider ${provider}${fields.institution_name ? ` (${fields.institution_name})` : ""}, not ${own} (${rtoShort()}).`);
   }
   if (fields.cricos_expired === true) warnings.push("The CRICOS register marks this course as expired.");
   if (!fields.cricos_vet_national_code) warnings.push("The course has no VET National Code on the CRICOS register.");

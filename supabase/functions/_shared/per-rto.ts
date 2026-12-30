@@ -8,6 +8,12 @@ export interface RtoHook {
   env(name: string): string | undefined;
   /** SLIT's name, short name and addresses in a built-in text, said for the RTO in hand. */
   words(text: string): string;
+  /** The short name an organisation is called by; "Skyline" for the first RTO. */
+  short?(): string;
+  /** The organisation's own CRICOS provider code; null for the first RTO. */
+  cricos?(): string | null;
+  /** words() for a text written in the code, where "Skyline" alone is the organisation as well. */
+  builtIn?(text: string): string;
   site(): string | null;
   /** "" for the first RTO, "/rto/<id>" for the others: public addresses that name the RTO. */
   path(): string;
@@ -31,6 +37,10 @@ export function perRto<T>(make: () => T): { value: T } {
 }
 /** The institution named in a built-in text: SLIT's own words for SLIT, the RTO's name for another RTO. */
 export const rtoWords = (text: string): string => hook()?.words(text) ?? text;
+/** The organisation's short name in a built-in sentence ("the Skyline portal"). */
+export const rtoShort = (): string => hook()?.short?.() ?? "Skyline";
+/** The CRICOS provider code of the organisation in hand; first is the first RTO's. "" when it has none yet. */
+export const rtoCricos = (first: string): string => { const own = hook()?.cricos?.(); return own === null || own === undefined ? first : own; };
 /** rtoWords for a whole built-in form or list. */
 export function rtoWordsIn<T>(value: T): T {
   if (typeof value === "string") return rtoWords(value) as T;
@@ -63,7 +73,8 @@ export function sayFor(text: string, to: { name: string; short: string; prefix?:
     .replace(/(?:https?:\/\/)(?:www\.)?slit\.edu\.au/g, web || "https://address-not-set.invalid")
     .replace(/@slit\.edu\.au/g, `@${to.emailDomain || "address-not-set.invalid"}`)
     .replace(/(?:www\.)?slit\.edu\.au/g, web.replace(/^https?:\/\//, "") || to.emailDomain || "address-not-set.invalid")
-    .replace(/Skyline Institute(?: [Oo]f Technology)?(?: Pty Ltd)?(?: \(SLIT\))?/g, to.name)
+    .replace(/(?:Skyline Institute|SKYLINE INSTITUTE)(?: [Oo]f Technology| OF TECHNOLOGY)?(?: Pty Ltd)?(?: \(SLIT\))?/g, to.name)
+    .replace(/\bhear about slit\b/g, `hear about ${to.short}`)
     .replace(/\bSLIT(?=-)/g, to.prefix || to.short)
     .replace(/\bSLIT\b/g, to.short);
 }

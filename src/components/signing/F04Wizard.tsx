@@ -973,7 +973,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
         {agreementSection}
         <section className="space-y-4 border-t border-background-200 pt-5">
           <h3 className="text-sm font-semibold text-foreground-900">Declaration</h3>
-          <p className="text-sm text-foreground-800">{F04_DECLARATION_INTRO}</p>
+          <p className="text-sm text-foreground-800">{brandText(F04_DECLARATION_INTRO)}</p>
           <AgreeAll state={agreed} onChange={(checked) => setState((s) => ({ ...s, declarations: allDeclarations(checked) }))} />
           <ul className="space-y-2">
             {F04_DECLARATIONS.map((d) => (
@@ -981,7 +981,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-background-200 p-3 text-sm text-foreground-800 hover:bg-background-100/60" data-testid={`f04-declaration-${d.key}`}>
                   <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer" checked={state.declarations[d.key] === true} aria-invalid={Boolean(shown[`declaration_${d.key}`])}
                     onChange={(e) => setState((s) => ({ ...s, declarations: { ...s.declarations, [d.key]: e.target.checked } }))} />
-                  <span>{d.text}<span className="text-primary-600"> *</span>
+                  <span>{brandText(d.text)}<span className="text-primary-600"> *</span>
                     {d.link ? <> <a href={d.link.href} target="_blank" rel="noreferrer" className="font-semibold text-primary-700 underline underline-offset-2" onClick={(e) => e.stopPropagation()} data-testid="f04-ethics-link">{d.link.label}</a></> : null}
                     <FieldError text={shown[`declaration_${d.key}`]} /></span>
                 </label>

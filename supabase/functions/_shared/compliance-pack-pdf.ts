@@ -2,6 +2,7 @@
 // checks as Compliance › Overview showed them). Pure: the same snapshot always gives the same pages, so the CEO's approved copy is the
 // ready copy plus the signature. Standard PDF fonts only (no font files). Never holds date of birth, passport, visa, USI, bank details
 // or student names: the source holds counts for anything about students.
+import { rtoShort } from "./per-rto.ts";
 import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
 
 export type PackState = "ok" | "fix" | "watch" | "todo";
@@ -126,7 +127,7 @@ export async function buildPackPdf(snapshot: PackSnapshot, logo?: Uint8Array | n
   // Fixed dates and producer, so the same snapshot gives the same file apart from the signature.
   const when = new Date(`${s.pack.builtOn}T00:00:00Z`);
   doc.setTitle(printable(`Self-assurance pack ${packDate(s.pack.from)} to ${packDate(s.pack.to)}`)); doc.setAuthor(printable(s.provider.name));
-  doc.setProducer("Skyline"); doc.setCreator("Skyline"); doc.setCreationDate(when); doc.setModificationDate(when);
+  doc.setProducer(rtoShort()); doc.setCreator(rtoShort()); doc.setCreationDate(when); doc.setModificationDate(when);
   const w = new Writer(doc, await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold));
   const score = packScore(checks);
 
@@ -144,7 +145,7 @@ export async function buildPackPdf(snapshot: PackSnapshot, logo?: Uint8Array | n
   if (s.provider.tradingName && s.provider.tradingName !== s.provider.name) w.text(`Trading as ${s.provider.tradingName}`, { size: 11, colour: SOFT });
   w.text([s.provider.rto ? `RTO ${s.provider.rto}` : "", s.provider.cricos ? `CRICOS ${s.provider.cricos}` : "", s.provider.abn ? `ABN ${s.provider.abn}` : ""].filter(Boolean).join("   ·   ") || " ", { size: 11, gap: 24 });
   const facts: [string, string][] = [
-    ["Period", `${packDate(s.pack.from)} to ${packDate(s.pack.to)}`], ["Built by", s.pack.builtBy ?? "Skyline"], ["Built on", packDate(s.pack.builtOn)],
+    ["Period", `${packDate(s.pack.from)} to ${packDate(s.pack.to)}`], ["Built by", s.pack.builtBy ?? rtoShort()], ["Built on", packDate(s.pack.builtOn)],
     ["Score", `${score.pct}% (${score.ok} of ${score.total} checks OK)`],
     ["Includes", [...PACK_AREAS.filter((a) => areas.has(a.id)).map((a) => a.name), areas.has("registers") ? "Registers" : "", areas.has("validation") ? "Validation plan" : "", areas.has("policies") ? "Policies" : ""].filter(Boolean).join(", ")],
     ["Closed items", s.pack.includeClosed ? "Included" : "Left out"],
@@ -152,7 +153,7 @@ export async function buildPackPdf(snapshot: PackSnapshot, logo?: Uint8Array | n
   ];
   for (const [k, v] of facts) { const top = w.y; w.text(k, { size: 10, bold: true, colour: SOFT, width: 110 }); const after = w.y; w.y = top; w.text(v, { size: 10, x: M + 120 }); w.y = Math.min(after, w.y); }
   if (s.pack.notes) { w.y -= 12; w.text("Notes", { size: 10, bold: true, colour: SOFT }); w.text(s.pack.notes, { size: 10 }); }
-  w.y = M + 40; w.text("Built from Skyline's own records. Student details appear only as counts.", { size: 8, colour: SOFT });
+  w.y = M + 40; w.text(`Built from ${rtoShort()}'s own records. Student details appear only as counts.`, { size: 8, colour: SOFT });
 
   const contents: { title: string; page: number }[] = [];
   const section = (title: string, what?: string) => { w.add(); contents.push({ title, page: w.pages.length }); w.heading(title, what); };
@@ -233,7 +234,7 @@ export async function buildPackPdf(snapshot: PackSnapshot, logo?: Uint8Array | n
 
   // Sign-off
   section("Sign-off", "Chief Executive Officer");
-  w.text(`I have reviewed this self-assurance pack for ${packDate(s.pack.from)} to ${packDate(s.pack.to)}, built from Skyline's records on ${packDate(s.pack.builtOn)}.`, { size: 11, gap: 30 });
+  w.text(`I have reviewed this self-assurance pack for ${packDate(s.pack.from)} to ${packDate(s.pack.to)}, built from ${rtoShort()}'s records on ${packDate(s.pack.builtOn)}.`, { size: 11, gap: 30 });
   if (signOff) {
     try {
       const img = await doc.embedPng(signOff.png), d = img.scaleToFit(200, 70);

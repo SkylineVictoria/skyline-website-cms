@@ -15,7 +15,7 @@ import { POSTMARK_API, selectEmailProvider, type EmailProvider, type SendOutcome
 import { isLocalSupabaseUrl } from "./captcha.ts";
 import { emailHtmlDocument, type RenderedMessage, type TemplateType } from "./hr-template.ts";
 import { setEmailBranding } from "./email-html.ts";
-import { perRto, rtoWords } from "./per-rto.ts";
+import { perRto, rtoWords, rtoShort } from "./per-rto.ts";
 
 export type HrEmailKind = "application_received" | "already_applied" | "admin_new_application" | "document_invite" | "reupload_invite"
   | "admin_documents_submitted" | "offer" | "signed_offer" | "admin_offer_signed" | "admin_offer_declined" | "rejected" | "access_ready" | "login_link";
@@ -35,7 +35,7 @@ export function readHrMailConfig(env: Record<string, string | undefined>): HrMai
   const rawFrom = (env.EF_HR_EMAIL_FROM ?? "").trim();
   const named = rawFrom.match(/^(.*)<([^<>]+)>$/);
   const address = (named ? named[2] : rawFrom).trim().toLowerCase();
-  if (EMAIL.test(address)) from = { name: (named?.[1] ?? "").replace(/"/g, "").trim() || "Skyline", email: address };
+  if (EMAIL.test(address)) from = { name: (named?.[1] ?? "").replace(/"/g, "").trim() || rtoShort(), email: address };
   else problems.push("EF_HR_EMAIL_FROM");
   const adminTo = [...new Set((env.EF_HR_ADMIN_NOTIFY_TO ?? "").split(",").map((a) => a.trim().toLowerCase()).filter(Boolean))];
   if (!adminTo.length || adminTo.length > 10 || adminTo.some((a) => !EMAIL.test(a))) problems.push("EF_HR_ADMIN_NOTIFY_TO");
@@ -92,7 +92,7 @@ export function documentInviteHtml(name: string, link: string, until: string): s
     // rule-policy: technical email-wording Shows the existing invite expiry; no new rule.
     `<p style="margin:0 0 6px;font-size:13px;color:#7b8794">It takes about 10 minutes. The link works until ${esc(until)} and is just for you, so please do not forward it.</p>` +
     `<p style="margin:0 0 20px;font-size:13px;color:#7b8794">Button not working? Copy this address into your browser:<br><span style="word-break:break-all;color:#c2510f">${url}</span></p>` +
-    `<p style="margin:0;color:#1f2933">We look forward to working with you.<br><strong>The Skyline team</strong></p>` +
+    `<p style="margin:0;color:#1f2933">We look forward to working with you.<br><strong>The ${esc(rtoShort())} team</strong></p>` +
     `<p style="margin:18px 0 0;font-size:12px;color:#9aa5b1">This is an automated message from Skyline Institute of Technology.</p>`;
 }
 
@@ -123,8 +123,8 @@ export function renderHrEmail(kind: HrEmailKind, payload: Record<string, unknown
         text: `Hello ${name},\n\nThank you for your interest in working with us. After reviewing your application we will not be continuing with it at this time.\n\nWe wish you all the best.${signOff()}` };
     case "access_ready": {
       const role = payload.role === "admin" ? "an Admin" : payload.role === "trainer" ? "a Trainer" : "a staff member";
-      return { subject: "Your Skyline staff access is ready",
-        text: `Hello ${name},\n\nYour staff access is ready. You have been set up as ${role}.\n\nSign in on the Skyline website with the email address and password you already use (${oneLine(payload.email, 254)}). You do not need a new account. Your staff details, documents and signed offer are under My HR.${signOff()}` };
+      return { subject: `Your ${rtoShort()} staff access is ready`,
+        text: `Hello ${name},\n\nYour staff access is ready. You have been set up as ${role}.\n\nSign in on the ${rtoShort()} website with the email address and password you already use (${oneLine(payload.email, 254)}). You do not need a new account. Your staff details, documents and signed offer are under My HR.${signOff()}` };
     }
     case "signed_offer":
       return { subject: "Your signed offer letter",
@@ -140,7 +140,7 @@ export function renderHrEmail(kind: HrEmailKind, payload: Record<string, unknown
     }
     case "offer":
       if (!ctx.link) return null;
-      return { subject: "Your offer letter from Skyline",
+      return { subject: `Your offer letter from ${rtoShort()}`,
         text: `Hello ${name},\n\nWe are pleased to offer you a position. Please read your offer letter and, if you accept it, sign it on the page using this private link:\n\n${ctx.link}\n\nThe link works until ${until}. It is personal: please do not forward it. You do not need an account or a password.${signOff()}` };
     case "document_invite":
       if (!ctx.link) return null;
@@ -239,6 +239,6 @@ export function builtInLoginEmail(kind: "offer" | "login_link", values: Record<s
   const hello = `Hello ${values.first_name || "there"},`;
   const tail = `\n\n${values.signing_link}\n\n${values.link_expiry ? `The link works until ${values.link_expiry}. ` : ""}It is personal: please do not forward it.${signOff()}`;
   return kind === "offer"
-    ? { subject: "Your offer letter from Skyline", text: `${hello}\n\nWe are pleased to offer you a position. Your offer letter is ready to read and sign. Use your personal link to sign in (the first time it asks you to choose a password):${tail}` }
-    : { subject: "Your Skyline staff sign-in", text: `${hello}\n\nHere is a new personal link to sign in to your staff account. It asks you to choose your own password and can be used once:${tail}` };
+    ? { subject: `Your offer letter from ${rtoShort()}`, text: `${hello}\n\nWe are pleased to offer you a position. Your offer letter is ready to read and sign. Use your personal link to sign in (the first time it asks you to choose a password):${tail}` }
+    : { subject: `Your ${rtoShort()} staff sign-in`, text: `${hello}\n\nHere is a new personal link to sign in to your staff account. It asks you to choose your own password and can be used once:${tail}` };
 }

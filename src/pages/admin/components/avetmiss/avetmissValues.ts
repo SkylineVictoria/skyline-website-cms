@@ -5,7 +5,7 @@
  *   prior_education   JSON array of { code, recognition, name }
  *   english_proficiency_code  one english_proficiency code
  */
-import { rtoZone } from "@/lib/brandText";
+import { rtoZone } from "../../../../lib/brandText";
 export interface PriorEducationRow { code: string; recognition: string; name: string }
 
 export const parseCodeList = (value: unknown): string[] =>

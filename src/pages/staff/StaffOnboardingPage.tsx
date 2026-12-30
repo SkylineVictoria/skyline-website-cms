@@ -709,7 +709,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     <div data-testid="staff-address-from-licence">
       <p className="mb-1 font-heading text-sm font-semibold text-foreground-950">Home address</p>
       <p className="text-sm text-foreground-800">
-        {[details.address_street, details.address_line2, details.address_suburb, details.address_state, details.address_postcode].filter(Boolean).join(", ")}
+        {[details.address_line2, details.address_street, details.address_suburb, details.address_state, details.address_postcode].filter(Boolean).join(", ")}
         <span className="ml-2 text-xs text-foreground-500">From your driving licence</span>
         <button type="button" className="ml-3 text-xs font-medium text-primary-700 underline" onClick={() => setChangingAddress(true)} data-testid="staff-address-change">Change</button>
       </p>
@@ -975,7 +975,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
             <dl className="mt-3 space-y-2">
               {row("Mobile", formatPhone(details.phone))}
               {row("Email", view.profile.email)}
-              {row("Address", [details.address_street, details.address_line2, details.address_suburb, details.address_state, details.address_postcode, details.address_country].filter(Boolean).join(", "))}
+              {row("Address", [details.address_line2, details.address_street, details.address_suburb, details.address_state, details.address_postcode, details.address_country].filter(Boolean).join(", "))}
             </dl>
           </ReviewCard>
           <ReviewCard icon="ri-phone-line" title="Emergency contact" edit={edits("personal", "Emergency contact")}>

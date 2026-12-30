@@ -34,4 +34,6 @@ export async function searchAddress(q: string, signal: AbortSignal, country = ""
 export const searchAddressIn = (country: string): AddressSearchFn => (q, signal) => searchAddress(q, signal, country);
 
 /** An address as one line: unit, street, suburb state postcode. */
+/** The unit and the street of a pick on one line, for a form with one street box (agency offices and branches, referees): "Unit 801, 200 Spencer St". */
+export const streetOfPick = (pick: Pick<AddressPick, "line" | "line2">) => [pick.line2, pick.line].filter(Boolean).join(", ");
 export const formatAddress = (pick: AddressPick) => [pick.line2, pick.line, `${pick.suburb} ${pick.state} ${pick.postcode}`].filter(Boolean).join(", ");

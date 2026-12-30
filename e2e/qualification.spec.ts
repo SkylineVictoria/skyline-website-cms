@@ -613,7 +613,7 @@ test.describe("Fields of a document", () => {
     const declared = Object.fromEntries(["dha_policies", "education_policies", "national_code", "conflicts_of_interest", "code_of_ethics"].map((k) => [k, true]));
     const ref = (i: number) => ({ [`ref${i}_contact_name`]: `Zz Referee ${i}`, [`ref${i}_organisation`]: `Zz Org ${i}`, [`ref${i}_position`]: "Manager", [`ref${i}_email`]: `zz.ref${i}.${n}@blackhole.postmarkapp.com`, [`ref${i}_phone`]: `+6139000123${i}`, [`ref${i}_address`]: "1 Zz St" });
     const typed = { agent_legal_entity: `ZZ Dyn Agents ${n}`, agent_trading_name: `ZZ Dyn Agents ${n}`, agent_agency_name: `ZZ Dyn Agents ${n}`, agent_abn: "51824753556", agent_year_founded: "2015", contact_title: "Mr", contact_given_name: "Zz", contact_family_name: "Contact", contact_position: "Director", contact_email: mail, contact_phone: "+61390001234",
-      office_street_address: "1 Zz Street", office_suburb: "Melbourne", office_state: "VIC", office_postcode: "3000", office_country: "Australia", services_provided: "Course counselling", popular_courses: "Automotive", promotion_plan: "Open days", agent_years_as_education_agent: "5", students_recruited_per_year: "10", number_of_offices: "1", staff_count: "7", slit_recruitment_target: "5",
+       services_provided: "Course counselling", popular_courses: "Automotive", promotion_plan: "Open days", agent_years_as_education_agent: "5", students_recruited_per_year: "10", number_of_offices: "1", staff_count: "7", slit_recruitment_target: "5",
       org_chart_attached: "NO", business_profile_attached: "NO", litigation_involved: "NO", eatc_completed: "NO", works_with_sub_agents: "NO", gst_registered: "YES", declarant_name: "Zz Contact", declarant_role: "Director", ...ref(1), ...ref(2) };
     sql(`insert into public.agency_onboarding_drafts(request_id, recipient_id, draft) select '${first}', id, '${JSON.stringify({ answers: typed, acn: "", marn: "", declarations: declared, step: 0, stepId: "business" })}' from hr.sign_recipients where request_id = '${first}' on conflict (request_id) do update set draft = excluded.draft`);
     const oldToken = link(first);
@@ -654,6 +654,11 @@ test.describe("Fields of a document", () => {
     const token = link(second);
     await p.goto("about:blank"); await p.goto(`/sign#t=${token}`); await expect(p.getByTestId("f04-next")).toBeVisible({ timeout: 60_000 });
     for (let i = 0; i < 6 && !(await p.getByTestId("f04-submit").count()); i++) {
+      const office = p.locator("#f04-office-search");
+      if (await office.count() && !(await p.getByTestId("f04-office-summary").count())) { // ADDRESS-UNIT-EVERYWHERE: through the signing link, by the real function against the lab's pretend service
+        await office.fill("12 Smith St Carlton"); await p.locator("#f04-office-search-results").getByRole("option").nth(1).click();
+        await expect(p.getByTestId("f04-office-summary")).toContainText("Unit 3, 12 Smith St"); await snap(p, "agent-office-unit");
+      }
       const box = p.getByTestId("added-fields");
       if (await box.count()) {
         await expect(p.getByTestId("f04-next")).toBeDisabled(); await expect(box).not.toContainText("SLIT region");

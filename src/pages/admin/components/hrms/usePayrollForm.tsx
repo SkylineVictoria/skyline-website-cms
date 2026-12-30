@@ -11,7 +11,6 @@ import { Steps } from "@/pages/admin/components/cohorts-simple/batchKit";
 import LoadingState from "@/components/ui/LoadingState";
 import ReasonBox from "@/components/ui/ReasonBox";
 import AddressFields from "@/components/shared/wizard/AddressFields";
-import { withUnit } from "@/lib/addressUnit";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { getPayroll, previewPayroll, savePayroll, xeroCall, xeroMap, type Payroll, type PayrollInput, type TaxForm, type XeroAddResult, type XeroArrived, type XeroStaff } from "@/lib/hrmsApi";
@@ -230,7 +229,7 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
     {/* rule-policy: technical payroll-address-tfn 2026-12-29 owner (PAYROLL-ADDRESS-TFN): the address is searched and picked, as in the application form; typed only when the search is unavailable; the rules are in fixedRules.ts; no configurable value. */}
     <fieldset disabled={off} className="min-w-0"><AddressFields key={`address-${phoneKey}`} idPrefix="payroll-address-" testIdPrefix="payroll-" searchOnly australiaOnly searchLabel="Home address" value={{ street: form.address.line1, line2: form.address.line2, suburb: form.address.suburb, state: form.address.state, postcode: form.address.postcode, country: "Australia" }}
       errors={{ street: problems.line1, line2: problems.line2, suburb: problems.suburb, state: problems.state, postcode: problems.postcode }} onChange={(field, value) => { if (field !== "country") home({ [field === "street" ? "line1" : field]: value }); }}
-      onPick={(found) => { const pick = withUnit(found); home({ line1: pick.line, line2: pick.line2, suburb: pick.suburb, state: pick.state.toUpperCase(), postcode: pick.postcode }); }} /></fieldset>
+      onPick={(pick) => home({ line1: pick.line, line2: pick.line2, suburb: pick.suburb, state: pick.state.toUpperCase(), postcode: pick.postcode })} /></fieldset>
     {h.address.line1 && form.address.line1 === h.address.line1 && !(form.address.suburb && form.address.state && form.address.postcode) ? <p className="mt-1 text-xs text-foreground-700" data-testid="payroll-address-part">Saved now, not complete: {[h.address.line2, h.address.line1, h.address.suburb, h.address.state, h.address.postcode].filter(Boolean).join(", ")}</p> : null}
     {there("address", now?.address ? () => { setPhoneKey((n) => n + 1); home({ line1: now.address!.line1 ?? "", line2: now.address!.line2 ?? "", suburb: now.address!.suburb ?? "", state: now.address!.state ?? "", postcode: now.address!.postcode ?? "" }); } : undefined)}</div>;
   const inXeroTick = contractor ? null : <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-500" checked={form.inXero} disabled={off} onChange={(e) => patch({ inXero: e.target.checked })} data-testid="payroll-in-xero" /><span><b className="font-semibold">Paid through Xero payroll</b><span className="block text-foreground-600">Off: everything is saved in Skyline and nothing goes to Xero.</span></span></label>;

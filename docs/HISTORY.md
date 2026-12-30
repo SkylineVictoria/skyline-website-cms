@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 ADDRESS-UNIT-EVERYWHERE commit B: the forms keep the unit and the street in their own fields (frontend, browser tests, docs)
+rules-register: none the rule is in fixedRules.ts since commit A; this push only brings the screens in step
+- src/lib/addressUnit.ts (Payroll only) is gone: the shared reader does it. Agency offices, branches and referees have one street box: "Unit 801, 200 Spencer St" (streetOfPick). Logi's new application saves the unit apart. The student profile shows and edits line 2 (the older Building / Unit boxes only while filled). Staff screens print the unit before the street.
+- Browser tests answer the search as the real service writes it, read by the real reader (playAddressSearch): student wizard and full form, Logi, induction form, staff onboarding on a phone, agency form through its signing link, branches, Payroll.
+- Known stale browser tests, not caused by this change and not repaired here: INT-01 (the intake follows the course) stops at the Documents step, which now asks email, mobile and country of birth, and its second half expects a course without published intakes to be offered; the long induction test stops at the menu place of Hours delivered.
+
 ## 2026-12-30 ADDRESS-UNIT-EVERYWHERE commit A: the unit of a searched address goes to its own line, in every form (functions, migration, tests)
 Owner task "ADDRESS-UNIT-EVERYWHERE". rules-register: ADDRESS-UNIT-EVERYWHERE (fixedRules.ts)
 - _shared/validation/address.ts splitUnit: "Unit 801 200 Spencer St", "Unit 801, 200 Spencer St" and "801/200 Spencer St" give unit "Unit 801" and street "200 Spencer St" (Unit, U, Flat, Apartment, Apt, Suite, Shop, Level, alone or together; ranges; letters). Not certain (no street number after it, a unit range, two numbers left over, a building on its own line, another word such as Office): exactly as the service wrote it. address-search, document-signing and staff-onboarding use it.

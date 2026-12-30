@@ -305,7 +305,7 @@ export function StaffDocumentsPage() {
 export function StaffProfilePage() {
   const { me } = useStaff();
   const p = me.profile;
-  const address = [p.address_street, p.address_line2, p.address_suburb, p.address_state, p.address_postcode, p.address_country].filter(Boolean).join(", ");
+  const address = [p.address_line2, p.address_street, p.address_suburb, p.address_state, p.address_postcode, p.address_country].filter(Boolean).join(", ");
   return (
     <div className="mx-auto max-w-5xl">
       <StaffPageTitle title="My profile" intro="To change your details, contact HR." />

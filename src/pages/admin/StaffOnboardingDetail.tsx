@@ -351,7 +351,7 @@ function StaffOnboardingDetailScreen() {
   const joining = employment?.joiningDate ?? null;
   // REVIEW-AFTER-OFFER (owner 2026-12-09): the offer now goes first, so documents are reviewed at any stage once submitted (the database checks the same).
   const canReview = !["applied", "invited", "rejected", "inactive"].includes(profile.status);
-  const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, /^(australia|au)?$/i.test((profile.address_country ?? "").trim()) ? "" : profile.address_country].filter(Boolean).join(", ");
+  const address = [profile.address_line2, profile.address_street, profile.address_suburb, profile.address_state, profile.address_postcode, /^(australia|au)?$/i.test((profile.address_country ?? "").trim()) ? "" : profile.address_country].filter(Boolean).join(", ");
   const checklist = staffChecklist(detail.documents, profile.is_australian_citizen);
   // STAFF-TIDY (owner 2026-12-22, "don't show garbage"): emails stay in the Emails list; uploads made together read as one line.
   type HistoryLine = { key: string; type: string; action: string; text: string; note?: string; at: string; actor: string; files?: string[] };

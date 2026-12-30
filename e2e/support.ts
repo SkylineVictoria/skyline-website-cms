@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PDFDocument } from "pdf-lib";
+import { parseGeoscapeResponse } from "../supabase/functions/_shared/validation/address";
 import { E2E_ANON_KEY, E2E_API_URL, E2E_DB_CONTAINER, E2E_MAIL_URL, E2E_POSTMARK_MOCK_URL, E2E_SERVICE_KEY, assertLocalOnly } from "./env";
 
 assertLocalOnly();
@@ -19,6 +20,12 @@ export const NEUTRAL_PHONE = "This number can't be used. Sign in or contact the 
 
 let counter = 0;
 const run = `${Date.now().toString(36)}`;
+/** The address-search function answers these addresses, written as the real service writes them ("UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000"), read by the shared reader (ADDRESS-UNIT-EVERYWHERE). */
+export async function playAddressSearch(page: Page, ...formatted: string[]) {
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  await page.route("**/functions/v1/address-search*", (route) => route.request().method() === "OPTIONS" ? route.fulfill({ status: 200, headers, body: "" })
+    : route.fulfill({ status: 200, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ ok: true, suggestions: parseGeoscapeResponse({ results: formatted.map((x) => ({ formatted: x })) }) }) }));
+}
 /** A unique address and a unique Australian mobile (local form 04xxxxxxxx and E.164 +614xxxxxxxx) for every call. */
 export function person(label: string) {
   counter += 1;

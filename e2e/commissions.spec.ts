@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createAuthUser, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, sql } from "./support";
+import { createAuthUser, person, playAddressSearch, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, sql } from "./support";
 
 // ACM (client 2026-12-10, SLIT-ACM-001..009): the screens of Agent Commission Management. The rules and the worked numbers are proved by
 // supabase/tests/acm.sql; these tests prove the screens: SLIT's Commissions page, the agency administrator's batch approval (lock), the
@@ -237,6 +237,17 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await page.getByTestId("acm-rate-new-confirm").click();
   await expect(page.getByTestId("acm-rates")).toContainText("Not GST registered");
   expect(sql(`select status || ':' || source || ':' || treatment from public.acm_tax_profiles where agency_id = '${seed.ended}' order by version desc limit 1`)).toBe("verified:ceo:na");
+});
+
+test("ADDRESS-UNIT-EVERYWHERE: an agency branch keeps the unit before the street, once", async ({ page }) => {
+  await signIn(page, seed.acctEmail); await expect(page).toHaveURL(/\/admin/);
+  await playAddressSearch(page, "SHOP 5 200-210 SPENCER ST, MELBOURNE VIC 3000");
+  await page.goto(`/admin/agencies/${seed.agency}?tab=agents`); const drawer = page.getByTestId("branch-drawer");
+  await page.getByTestId("branch-add").click(); await page.getByTestId("branch-name").fill(`ZZ Unit ${tag}`);
+  await page.locator("#branch-address").fill("200 Spencer St"); await page.locator("#branch-address-results").getByRole("option").first().click();
+  await expect(page.locator("#branch-address")).toHaveValue("Shop 5, 200-210 Spencer St"); await shot(page, "branch-address-unit");
+  await page.getByTestId("branch-save").click(); await expect(drawer).toHaveCount(0);
+  expect(sql(`select street || '|' || address from public.agency_branches where agency_id = '${seed.agency}' and name = 'ZZ Unit ${tag}'`)).toBe("Shop 5, 200-210 Spencer St|Shop 5, 200-210 Spencer St, Melbourne VIC 3000");
 });
 
 test("agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks)", async ({ page }) => {

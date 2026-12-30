@@ -4,6 +4,7 @@ import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardNotice } fro
 import WizardStepper from "@/components/shared/wizard/WizardStepper";
 import { FieldError, WIZARD_INPUT, WizardLabel, WizardTextField } from "@/components/shared/wizard/fields";
 import AddressAutocomplete, { type AddressPick } from "@/components/shared/application-form/AddressAutocomplete";
+import { streetOfPick as streetOf } from "@/lib/addressSearch";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import SignaturePad from "@/components/signing/SignaturePad";
 import SigningDone, { type NextStep } from "@/components/signing/SigningDone";
@@ -193,7 +194,6 @@ function AgreeAll({ state, onChange }: { state: "all" | "some" | "none"; onChang
 }
 
 /** One line of an address picked from the search. */
-const streetOf = (pick: AddressPick) => [pick.line2, pick.line].filter(Boolean).join(", ");
 const searchFor = (token: string) => async (q: string) => signingAddressSearch(token, q);
 const Hint = ({ children, testId }: { children: ReactNode; testId?: string }) => <p className="mt-1 flex items-start gap-1 text-xs text-foreground-500" data-testid={testId}><i className="ri-information-line mt-px" aria-hidden="true" />{children}</p>;
 

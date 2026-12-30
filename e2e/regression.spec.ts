@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
-import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
+import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
@@ -519,20 +519,18 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   await expect(address).toHaveAttribute("data-expanded", "true");
   // Address search: the suggestions open above the sticky footer (what is under their last row is the list), Enter picks the first.
   // The lab does not serve the signed-in address-search function, so its answer is given here (the page's request is unchanged).
-  await page.route("**/functions/v1/address-search", (route) => route.request().method() === "OPTIONS"
-    ? route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" })
-    : route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: true, suggestions: [{ line: "12 Smith St", line2: "", suburb: "Melbourne", state: "VIC", postcode: "3000" }, { line: "12 Smith St", line2: "", suburb: "Collingwood", state: "VIC", postcode: "3066" }] }) }));
-  await page.locator("#address-search").fill("12 Smith St Mel");
-  await expect(page.locator("#address-search-results").getByRole("option").first()).toContainText("12 Smith St, Melbourne VIC 3000");
+  await playAddressSearch(page, "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000", "12 SMITH ST, COLLINGWOOD VIC 3066");
+  await page.locator("#address-search").fill("200 Spencer St Mel");
+  await expect(page.locator("#address-search-results").getByRole("option").first()).toContainText("Unit 801, 200 Spencer St, Melbourne VIC 3000");
   expect(await page.evaluate(() => { const list = document.getElementById("address-search-results")!.getBoundingClientRect(); return Boolean(document.elementFromPoint(list.left + 24, list.bottom - 6)?.closest("#address-search-results")); })).toBe(true);
   await shot(page, "student-form-address-search");
   await page.locator("#address-search").press("Enter");
-  await expect(page.locator('[name="au_street"]')).not.toHaveValue("");
+  await expect(page.locator('[name="au_street"]')).toHaveValue("200 Spencer St");
+  await expect(page.locator('[name="au_line2"]'), "ADDRESS-UNIT-EVERYWHERE: the unit has its own field").toHaveValue("Unit 801");
   await expect(page.locator("#address-search-results")).toHaveCount(0);
   // The pick completed the step: it closes to one line with the address.
   await expect(address).toHaveAttribute("data-expanded", "false");
-  await expect(address).toContainText("12 Smith St");
+  await expect(address).toContainText("200 Spencer St");
   // Replace keeps the old file when the new one is refused. (This test's documents were recorded without their files, so the
   // server's passport check refuses any new upload here; the wizard test covers a replacement that is accepted.)
   await page.getByRole("button", { name: "All steps" }).click();
@@ -678,13 +676,10 @@ const PUBLIC_IN_USE = "An account with this email already exists. Sign in or res
 
 // DRAFT-RESUME (owner 2026-12-18): documents in, Personal details and Address answered; closing and reopening the draft lands on the next
 // step (Language) after the wizard's loading skeleton, never step 1 with empty fields, and Back shows every answer as saved.
-test("DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everything filled", async ({ page }) => {
+test("DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everything filled", async ({ page, browser }) => {
   test.setTimeout(240_000);
   const student = person("draft-resume");
-  await page.route("**/functions/v1/address-search**", (route) => route.request().method() === "OPTIONS"
-    ? route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" })
-    : route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: true, suggestions: [{ line: "12 Smith St", line2: "", suburb: "Melbourne", state: "VIC", postcode: "3000" }] }) }));
+  await playAddressSearch(page, "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000");
   await page.goto("/login?mode=enroll&as=student");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByTestId("enrol-first-name").fill("Rhea");
@@ -730,18 +725,16 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   // PERSONAL-SKIP: the passport and the Documents step answered everything Personal details asks, so the wizard goes on to the address.
   await expect(wizard.getByText("Address in Australia", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
   // The lab does not serve the signed-in address-search function, so its answer is given here (the page's request is unchanged).
-  await page.route("**/functions/v1/address-search", (route) => route.request().method() === "OPTIONS"
-    ? route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" })
-    : route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
-      body: JSON.stringify({ ok: true, suggestions: [{ line: "12 Smith St", line2: "", suburb: "Melbourne", state: "VIC", postcode: "3000" }] }) }));
+  await playAddressSearch(page, "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000");
   // HOME-ADDRESS-SEARCH (2026-12-21): the home country address has its own search below; the first is the Australian address.
   const search = wizard.getByRole("combobox", { name: /Search the address/ }).first();
-  await search.fill("12 Smith St Mel");
-  await expect(page.getByRole("option").first()).toContainText("12 Smith St, Melbourne VIC 3000");
+  await search.fill("200 Spencer St Mel");
+  await expect(page.getByRole("option").first()).toContainText("Unit 801, 200 Spencer St, Melbourne VIC 3000");
   await search.press("Enter");
   await next.click();
   await expect(wizard.getByText("Language spoken at home", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => sql(`select (data->'wizard'->>'furthestStep') || '/' || coalesce((data->'wizard'->>'activeStep'), '') from public.enrollment_applications where id = '${applicationId}'`), { timeout: 15_000 }).toBe("language/language");
+  expect(sql(`select concat_ws('|', s.details->>'au_line2', s.details->>'au_street', s.details->>'au_suburb', s.details->>'au_zip') from public.enrollment_students s join public.enrollment_applications a on a.student_id = s.id where a.id = '${applicationId}'`), "ADDRESS-UNIT-EVERYWHERE: unit and street apart").toBe("Unit 801|200 Spencer St|Melbourne|3000");
   // Close (the page goes away) and reopen the draft from the list.
   await page.goto("/agency");
   await page.reload();
@@ -755,7 +748,7 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await expect(shown.getByText("Personal details", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: "test-results/draft-resume-landed.png", fullPage: true });
   await shown.getByRole("button", { name: /^Back/ }).click();
-  await expect(shown.getByText("12 Smith St").first()).toBeVisible({ timeout: 15_000 });
+  await expect(shown.getByText("Unit 801, 200 Spencer St").first()).toBeVisible({ timeout: 15_000 });
   await shown.getByRole("button", { name: /^Back/ }).click();
   // Personal details: every answer is in (the mobile is answered, so not asked again); the title comes from the passport gender.
   await expect(shown.getByText("Nothing else is needed here. Press Next.")).toBeVisible({ timeout: 15_000 });
@@ -764,6 +757,16 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await page.screenshot({ path: "test-results/draft-resume-personal.png", fullPage: true });
   expect(sql(`select s.details->>'mobile' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toMatch(/9125 ?1661/);
   expect(sql(`select s.details->>'title' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("Miss");
+  // ADDRESS-UNIT-EVERYWHERE: the full form (staff, once the application is sent in) shows the unit and the street apart
+  sql(`set session_replication_role = replica; update public.enrollment_applications set status = 'submitted' where id = '${applicationId}'`);
+  const admin = await createAdmin(`unit-form-${Date.now()}`);
+  const staff = await (await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
+  await staff.goto("/login"); await signInThroughTheForm(staff, admin.email); await expect(staff).toHaveURL(/\/admin/, { timeout: 60_000 });
+  await staff.goto(`/admin/applications/${applicationId}?stage=1`);
+  await expect(staff.locator('[name="au_street"]')).toHaveValue("200 Spencer St", { timeout: 60_000 });
+  await expect(staff.locator('[name="au_line2"]')).toHaveValue("Unit 801");
+  await shot(staff, "staff-form-address-unit");
+  await staff.context().close();
 });
 
 test("SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is listed apart with Retry / Replace file", async ({ page }) => {
@@ -1089,12 +1092,11 @@ test("logi new application: the agent uploads every document first, Logi reads t
   for (const answer of ["Logi", "Student"]) { await page.getByTestId("assistant-input").fill(answer); await page.getByTestId("assistant-send").click(); }
   // each upload is held a moment so the scanner can be seen
   await page.route("**/functions/v1/validated-document-upload", async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
-  // 1. every document at once (the names say nothing: each is scanned)
-  await page.getByTestId("assistant-file-input").setInputFiles(["Passport", "English", "Academic"].map((cat, i) => ({ name: `doc-${i}-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor(cat) })));
-  await expect(page.getByTestId("assistant-files")).toContainText(`doc-0-${student.local}.pdf`);
-  // 2. the email (no document has it): the student and the draft are made, the files go in
+  // 1. the email comes next (LOGI-EMAIL-FIRST): the student and the draft are made
   await page.getByTestId("assistant-input").fill(student.email);
   await page.getByTestId("assistant-send").click();
+  // 2. every document at once (the names say nothing: each is scanned)
+  await page.getByTestId("assistant-file-input").setInputFiles(["Passport", "English", "Academic"].map((cat, i) => ({ name: `doc-${i}-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor(cat) })));
   await expect(page.getByTestId("assistant-scanning")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("assistant-scanning")).toContainText(/File \d of 3/);
   await shot(page, "logi-scanning");
@@ -1114,9 +1116,13 @@ test("logi new application: the agent uploads every document first, Logi reads t
   await page.getByTestId("assistant-send").click();
   await page.getByTestId("assistant-choices").getByRole("button", { name: /same as nationality/ }).click();
   await page.getByTestId("assistant-opt-address_type").filter({ hasText: "In Australia" }).click();
-  // the lab has no address-search key: the one-line address is read as typed
+  // the address is looked up and picked (written as the real service writes it)
+  await playAddressSearch(page, "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000");
   await expect(page.getByTestId("assistant-bot").last()).toContainText("home address in Australia");
-  for (const answer of ["12 Smith St, Melbourne VIC 3000", "Ravi Student +91 98765 43210"]) { await page.getByTestId("assistant-input").fill(answer); await page.getByTestId("assistant-send").click(); }
+  await page.getByTestId("assistant-input").fill("200 Spencer St Melbourne"); await page.getByTestId("assistant-send").click();
+  await expect(page.getByTestId("assistant-address-pick").first()).toHaveText("Unit 801, 200 Spencer St, Melbourne VIC 3000"); await page.getByTestId("assistant-address-pick").first().click();
+  await expect(page.getByTestId("assistant-bot").last()).toContainText("in an emergency", { timeout: 30_000 });
+  await page.getByTestId("assistant-input").fill("Ravi Student +91 98765 43210"); await page.getByTestId("assistant-send").click();
   // after the documents were read, nothing they gave is asked again, and the address / contact are not asked in parts
   const asked = (await page.getByTestId("assistant-bot").allTextContents()).join(" ").split("I’ve read the documents")[1] ?? "";
   expect(asked).toContain("quick questions");
@@ -1160,13 +1166,13 @@ test("logi new application: the agent uploads every document first, Logi reads t
   await shot(page, "logi-new-application");
   expect(sql(`select concat_ws('|', s.details->>'first_name', s.details->>'gender', s.details->>'mobile', s.details->>'au_state', s.details->>'ec_name') from public.enrollment_students s where s.email = '${student.email}'`))
     .toBe("Logi|Female|+61412345678|VIC|Ravi Student");
-  expect(sql(`select concat_ws('|', s.details->>'au_street', s.details->>'au_suburb', s.details->>'au_zip', s.details->>'ec_phone') from public.enrollment_students s where s.email = '${student.email}'`))
-    .toBe("12 Smith St|Melbourne|3000|+919876543210");
+  expect(sql(`select concat_ws('|', s.details->>'au_line2', s.details->>'au_street', s.details->>'au_suburb', s.details->>'au_zip', s.details->>'ec_phone') from public.enrollment_students s where s.email = '${student.email}'`))
+    .toBe("Unit 801|200 Spencer St|Melbourne|3000|+919876543210");
   expect(sql(`select count(*) from public.enrollment_application_courses where application_id = '${app}'`)).toBe("1");
   // The lab has no published invitation settings (hosted has; application_student_signs.sql stands them in too) and tests send no email,
   // so the invite function's reply is stood in; the request Logi makes is checked.
   let inviteBody: { applicationId?: string; channels?: string[] } = {};
-  await page.route("**/functions/v1/student-application-invite", (route) => {
+  await page.route("**/functions/v1/student-application-invite*", (route) => {
     inviteBody = route.request().postDataJSON() ?? {};
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, sms: "sent" }) });
   });
@@ -1180,7 +1186,6 @@ test("logi new application: the agent uploads every document first, Logi reads t
   await page.getByTestId("assistant-input").fill("start a new application"); await page.getByTestId("assistant-send").click();
   await page.getByTestId("assistant-new-with-student").last().click();
   for (const answer of ["Logi", "Student"]) { await page.getByTestId("assistant-input").fill(answer); await page.getByTestId("assistant-send").click(); }
-  await page.getByTestId("assistant-file-input").setInputFiles([{ name: `again-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor("Passport") }]);
   await page.getByTestId("assistant-input").fill(student.email.toUpperCase()); await page.getByTestId("assistant-send").click();
   await expect(page.getByTestId("assistant-email-on-file")).toContainText("is already on record with 1 application", { timeout: 30_000 });
   await shot(page, "logi-email-on-file");
@@ -1686,6 +1691,16 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(studentPage).toHaveURL(new RegExp(`induction=${id}`), { timeout: 30_000 });
   await expect(studentPage.getByTestId("induction-code")).toHaveCount(0);
   await shot(studentPage, "induction-student-no-code");
+  // ADDRESS-UNIT-EVERYWHERE: a new address picked on the induction form keeps the unit apart, and the reported address parts follow
+  await playAddressSearch(studentPage, "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000");
+  await studentPage.getByTestId("induction-contact-edit").click();
+  const picked = studentPage.getByTestId("induction-address_picked"), lookup = studentPage.getByTestId("induction-address_search");
+  await expect(picked.or(lookup).first()).toBeVisible(); if (await picked.count()) await picked.getByText("Change", { exact: true }).click();
+  await lookup.fill("200 Spencer St Mel"); await studentPage.locator("#induction-address-street-results").getByRole("option").first().click();
+  await expect(picked).toContainText("Unit 801, 200 Spencer St, Melbourne VIC 3000"); await shot(studentPage, "induction-address-unit");
+  if (!(await studentPage.getByTestId("induction-mobile").inputValue())) await studentPage.getByTestId("induction-mobile").fill(`0481${String(Date.now()).slice(-6)}`);
+  await studentPage.getByTestId("induction-contact-save").click(); await expect(studentPage.getByTestId("induction-contact-edit")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select concat_ws('|', details->>'au_line2', details->>'au_street', details->>'au_suburb', address_flat, address_street_number, address_street_name, address_building) from public.enrollment_students where id = '${studentId}'`)).toBe("Unit 801|200 Spencer St|Melbourne|Unit 801|200|Spencer St");
   await studentPage.context().close();
   // the student signs (the form itself is covered by qualification_brief): with the pass of the automatic join
   const learnerAuth = sql(`select auth_user_id from public.portal_profiles where id = '${learner.profile}'`);
@@ -1699,12 +1714,13 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
       jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\\n%oshc\\n%%EOF\\n', 'UTF8'), 'base64')), null,
       jsonb_build_object('sessionId', j->>'sessionId', 'pass', j->>'pass'), null) r
       from (select public.induction_session_join() j) x) y; commit;`).split("\n").pop();
-  // INDUCTION-SIGN-COMPLETES (owner 2026-12-17): signing during the session inducts the student at once (no staff confirmation):
-  // Enrollment Form Completed, Qualification In Progress
-  expect(sql(`select status from public.enrollment_applications where id = '${id}'`), `the signature completes the Enrollment Form (${signed})`).toBe("completed");
+  // INDUCTION-SIGN-COMPLETES (owner 2026-12-17): signing during the session inducts the student at once (no staff confirmation);
+  // INDUCTION-SETUP-COMPLETE (owner 2026-12-21): it is Signed, setup pending until the payment and training plans are done (own test)
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`), `signed, setup pending (${signed})`).toBe("awaiting_induction");
+  expect(sql(`select (completed_at is null)::text from public.application_inductions where application_id = '${id}'`)).toBe("true");
   await page.getByTestId("induction-open-session").first().click();
   await expect.poll(() => sql(`select a.status || '|' || e.status from public.enrollment_applications a join public.intake_enrolments e on e.application_id = a.id where a.id = '${id}'`), { timeout: 30_000 })
-    .toBe("completed|active");
+    .toBe("awaiting_induction|tentative");
   expect(sql(`select method || '|' || (campus is null)::text from public.application_inductions where application_id = '${id}'`)).toBe("session|true");
   await shot(page, "induction-confirmed-in-session");
   await page.getByTestId("session-end").click();

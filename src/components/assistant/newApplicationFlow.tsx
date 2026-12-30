@@ -238,20 +238,20 @@ export function startNewApplicationFlow(bot: Bot, profileId: string | null, appP
         try { await save(parts); } catch (e) { bot.say(<p>{e instanceof Error ? e.message : String(e)}</p>); manual.add("au"); }
         await askNext();
       };
-      const fromPick = (p: AddressPick) => ({ au_street: [p.line2, p.line].filter(Boolean).join(", "), au_suburb: p.suburb, au_state: p.state, au_zip: p.postcode });
+      const fromPick = (p: AddressPick) => ({ au_street: p.line, au_line2: p.line2, au_suburb: p.suburb, au_state: p.state, au_zip: p.postcode });
       if (picks.length) {
         bot.ask({ prompt: <p>Which one is it?</p>, input: "none", skippable: false,
           chips: [...picks.map((p, i) => ({ label: formatAddress(p), value: String(i), testid: "assistant-address-pick" })), { label: "None of these", value: "none", testid: "assistant-address-none" }],
           onAnswer: async (i) => {
             if (i !== "none") { await keep(fromPick(picks[Number(i)])); return; }
             const bad = auAddressProblem(typed);
-            if (!bad && parsed) { await keep(parsed); return; }
+            if (!bad && parsed) { await keep({ ...parsed, au_line2: "" }); return; }
             bot.say(<p data-testid="assistant-address-problem">{bad}</p>); askAuAddress(values);
           } });
         return;
       }
       const bad = auAddressProblem(typed);
-      if (!bad && parsed) { await keep(parsed); return; }
+      if (!bad && parsed) { await keep({ ...parsed, au_line2: "" }); return; }
       bot.say(<p data-testid="assistant-address-problem">{bad}</p>); askAuAddress(values);
     },
   });

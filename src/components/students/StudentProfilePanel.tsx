@@ -23,7 +23,7 @@ const GROUPS: Group[] = [
   { part: "profile", title: "Personal", icon: "ri-user-3-line", fields: [["title", "Title"], ["first_name", "First name"], ["middle_name", "Middle name"], ["last_name", "Last name"], ["preferred_name", "Preferred name"],
     ["gender", "Gender"], ["dob", "Date of birth"], ["birth_city", "City of birth"], ["birth_country", "Country of birth"], ["nationality", "Nationality"], ["citizenship", "Citizenship"]] },
   { part: "profile", title: "Contact", icon: "ri-contacts-line", fields: [["email", "Email"], ["alternative_email", "Alternative email"], ["mobile", "Mobile"], ["phone", "Phone"]] },
-  { part: "profile", title: "Address in Australia", icon: "ri-home-4-line", fields: [["address_type", "Address type"], ["au_building", "Building"], ["au_unit", "Unit"], ["au_street", "Street"], ["au_suburb", "Suburb"], ["au_state", "State"], ["au_zip", "Postcode"]] },
+  { part: "profile", title: "Address in Australia", icon: "ri-home-4-line", fields: [["address_type", "Address type"], ["au_line2", "Unit, level or building"], ["au_building", "Building"], ["au_unit", "Unit"], ["au_street", "Street"], ["au_suburb", "Suburb"], ["au_state", "State"], ["au_zip", "Postcode"]] },
   { part: "application", title: "Visa and identity", icon: "ri-passport-line", fields: [["holds_visa", "Holds a visa"], ["visa_type", "Visa"], ["visa_subclass", "Visa subclass"], ["visa_expiry", "Visa expiry"], ["passport_number", "Passport number"], ["passport_expiry", "Passport expiry"], ["usi_number", "USI"]] },
   { part: "profile", title: "Emergency contact", icon: "ri-first-aid-kit-line", fields: [["ec_name", "Name"], ["ec_relationship", "Relationship"], ["ec_phone", "Phone"], ["ec_email", "Email"]] },
   { part: "application", title: "Language and study background", icon: "ri-book-open-line", fields: [["language_home", "Language at home"], ["language_other", "Other language"], ["english_proficiency_code", "English proficiency"],
@@ -38,12 +38,14 @@ const HIDDEN = new Set(["confirm_email"]);
 /** STUDENT-PROFILE-EDIT: the student's own details staff, the agent and the student may change (public.student_profile_save takes only
  * these); the sign-in email is changed by SLIT only. Fields with a list get a select (the application form's options). */
 const EDITABLE = new Set(["title", "first_name", "middle_name", "last_name", "preferred_name", "gender", "dob", "birth_city", "birth_country", "nationality",
-  "citizenship", "alternative_email", "mobile", "phone", "address_type", "au_building", "au_unit", "au_street", "au_suburb", "au_state", "au_zip",
+  "citizenship", "alternative_email", "mobile", "phone", "address_type", "au_line2", "au_building", "au_unit", "au_street", "au_suburb", "au_state", "au_zip",
   "ec_name", "ec_relationship", "ec_phone", "ec_email"]);
 const CHOICES: Record<string, readonly string[]> = { title: ["Mr", "Mrs", "Ms", "Miss", "Mx", "Dr", "Prof", "Rev", "Hon", "Other"], gender: ["Male", "Female", "Prefer not to say"],
   address_type: ["Australian Address", "Overseas Address"], au_state: AU_STATES, birth_country: countries, nationality: countries, citizenship: countries };
 /** AVETMISS proficiency in spoken English. */
 const ENGLISH: Record<string, string> = { "1": "Very well", "2": "Well", "3": "Not well", "4": "Not at all", "@": "Not stated (ask the student)" };
+/** ADDRESS-UNIT-EVERYWHERE (owner 2026-12-30): the unit is line 2 of the address, as in the application form, the letters and NAT00080. The two older boxes show only while they hold something. */
+const OLDER = new Set(["au_building", "au_unit"]);
 const LABELLED = new Set(GROUPS.flatMap((g) => g.fields.map(([k]) => k)));
 
 const INPUT = "mt-1 w-full rounded-md border border-background-300 bg-background-50 px-2.5 py-1.5 text-sm font-normal text-foreground-950 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40";
@@ -75,7 +77,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
   // rule-policy: technical student-profile-lock 2026-12-22 owner (STUDENT-PROFILE-LOCK): identity details a student may not change themselves; fixed, no configurable value.
   // APPLICATION-IDENTITY-LOCK (owner 2026-12-22): an agent / agency admin loses them too once the student has a signed application or a Qualification.
   const [agentLocked, setAgentLocked] = useState(false);
-  const canEdit = (k: string) => EDITABLE.has(k) && profileFieldEditable(k, mode, agentLocked);
+  const canEdit = (k: string) => EDITABLE.has(k) && !(OLDER.has(k) && show(data?.details[k]) === "") && profileFieldEditable(k, mode, agentLocked);
   const lockShown = self || (mode === "agent" && agentLocked);
   const [editing, setEditing] = useState<{ key: string; values: Record<string, string> } | null>(null);
   const [saveError, setSaveError] = useState("");

@@ -4844,6 +4844,9 @@ test("ADDRESS-UNIT-EVERYWHERE: the unit the address service writes before the st
   const found = await searchAddresses("200 Spencer", "key", (async () => Response.json({ results: [{ formatted: "UNIT 801 200 SPENCER ST, MELBOURNE VIC 3000" }] })) as typeof fetch);
   assert.ok(found.kind === "ok" && found.suggestions[0].line2 === "Unit 801" && found.suggestions[0].line === "200 Spencer St");
   for (const fn of ["address-search", "document-signing", "staff-onboarding"]) assert.match(readFileSync(`supabase/functions/${fn}/index.ts`, "utf8"), /searchAddresses[^;]*_shared\/validation\/address\.ts/, fn);
+  // a form with one street box (agency offices, branches, referees) keeps both on one line, once
+  for (const form of ["src/components/signing/F04Wizard.tsx", "src/pages/agency/components/AgencyBranches.tsx"]) assert.match(readFileSync(form, "utf8"), /import \{ streetOfPick/, form);
+  assert.match(readFileSync("src/lib/addressSearch.ts", "utf8"), /streetOfPick = .*\[pick\.line2, pick\.line\]\.filter\(Boolean\)\.join\(", "\)/);
 });
 
 test("onboarding address_search: the student form's Geoscape lookup through the private link, typing as the fallback", async () => {

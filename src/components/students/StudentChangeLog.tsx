@@ -19,7 +19,7 @@ const LABELS: Record<string, string> = {
   title: "Title", first_name: "First name", middle_name: "Middle name", last_name: "Last name", preferred_name: "Preferred name", gender: "Gender",
   dob: "Date of birth", birth_city: "City of birth", place_of_birth: "City of birth", birth_country: "Country of birth", nationality: "Nationality",
   citizenship: "Citizenship", alternative_email: "Alternative email", mobile: "Mobile", phone: "Phone", address_type: "Address type", au_building: "Building",
-  au_unit: "Unit", au_street: "Street", au_suburb: "Suburb", au_state: "State", au_zip: "Postcode", ec_name: "Emergency contact", ec_relationship: "Emergency contact relationship",
+  au_unit: "Unit", au_line2: "Unit, level or building", au_street: "Street", au_suburb: "Suburb", au_state: "State", au_zip: "Postcode", ec_name: "Emergency contact", ec_relationship: "Emergency contact relationship",
   ec_phone: "Emergency contact phone", ec_email: "Emergency contact email",
 };
 const ROLES: Record<string, string> = { staff: "SLIT staff", student: "Student", agent: "Agent", agency_admin: "Agency admin", system: "System" };

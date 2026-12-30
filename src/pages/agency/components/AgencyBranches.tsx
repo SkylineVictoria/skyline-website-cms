@@ -5,6 +5,7 @@ import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import AddressSearch from "@/components/shared/wizard/AddressSearch";
+import { streetOfPick } from "@/lib/addressSearch";
 import { branchAddress, saveBranch, useAgencyBranches, useApplicationBranch, type AgencyBranch } from "@/pages/agency/lib/agencyBranches";
 
 const input = "w-full rounded-md border border-background-300 bg-background-50 px-3.5 py-2.5 text-sm text-foreground-950 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/30";
@@ -80,7 +81,7 @@ export default function AgencyBranches({ agencyId, canManage, counts, ownBranchI
               <input className={input} value={form.name} maxLength={120} onChange={(e) => set("name", e.target.value)} data-testid="branch-name" /></label>
             <div><span className={label}>Address</span>
               <AddressSearch inputId="branch-address" label="Search address" value={form.street} onType={(t) => set("street", t)}
-                onPick={(p) => setForm((f) => ({ ...f, street: [p.line2, p.line].filter(Boolean).join(", "), suburb: p.suburb, state: p.state.toUpperCase(), postcode: p.postcode, country: "Australia" }))} />
+                onPick={(p) => setForm((f) => ({ ...f, street: streetOfPick(p), suburb: p.suburb, state: p.state.toUpperCase(), postcode: p.postcode, country: "Australia" }))} />
               <div className="mt-2 grid grid-cols-3 gap-2">
                 <input className={input} placeholder="Suburb" value={form.suburb} onChange={(e) => set("suburb", e.target.value)} aria-label="Suburb" />
                 <input className={input} placeholder="State" value={form.state} onChange={(e) => set("state", e.target.value)} aria-label="State" />

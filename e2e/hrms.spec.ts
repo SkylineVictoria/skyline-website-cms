@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseGeoscapeResponse } from "../supabase/functions/_shared/validation/address";
 import { createAdmin, resetRateLimits, setHrMailMode, signInAsAdmin, signInThroughTheForm, signOutEverywhere, signedInClient, sql, staffAt, choose, selectOf, applyAsStaff, inDays, linkToken, onboard, pdfFor, staffAction, staffActions, staffAdmin, staffTab, waitForHrMail } from "./support";
 
 /**
@@ -525,7 +526,7 @@ const unlinkXero = (before: string, people: string, sid: string) => sql(`set ses
 async function playAddresses(page: Page) {
   const world = { down: false, asked: [] as string[] };
   await page.route("**/functions/v1/address-search*", (route) => { if (route.request().method() === "OPTIONS") return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" } }); world.asked.push((route.request().postDataJSON() as { q: string }).q);
-    return route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(world.down ? { ok: false } : { ok: true, suggestions: [{ line: "9 New St", line2: "", suburb: "Coburg", state: "VIC", postcode: "3058" }, { line: "Unit 4 9 New St", line2: "", suburb: "Coburg", state: "VIC", postcode: "3058" }] }) }); });
+    return route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(world.down ? { ok: false } : { ok: true, suggestions: parseGeoscapeResponse({ results: [{ formatted: "9 NEW ST, COBURG VIC 3058" }, { formatted: "UNIT 4 9 NEW ST, COBURG VIC 3058" }] }) }) }); });
   const pick = async (text: string, n: number) => { await page.getByTestId("payroll-address_search").fill(text); await page.locator("#payroll-address-street-results").getByRole("option").nth(n).click(); };
   return { world, pick };
 }

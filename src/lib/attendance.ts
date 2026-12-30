@@ -57,7 +57,7 @@ type Next = { startsOn: string; rules: AttRules } | null;
 export interface AttSettings { attendance_on: boolean; agent_on: boolean; shots_on: boolean; download_on: boolean; shot_seconds: number; idle_minutes: number; start_minutes: number; shot_days: number; idle_days: number }
 export interface AttConfig {
   settings: AttSettings; notice: { version: number; lines: NoticeLine[]; date: string; accepted: number } | null;
-  divisions: { id: string; name: string; address: string; state: string; active: boolean; today: string; rules: AttRules; next: Next; holidays: number }[];
+  divisions: { id: string; name: string; address: string; state: string; /** Filled in on a Job form with a department of this division. */ locationId: string | null; active: boolean; today: string; rules: AttRules; next: Next; holidays: number }[];
   departments: { id: string; divisionId: string; name: string; managerId: string | null; manager: string | null; active: boolean; rules: AttRules; next: Next }[];
   people: { id: string; name: string; manager: string | null; divisionId: string; departmentId: string | null; allowed: string[]; anywhere: boolean; accepted: boolean; rules: AttRules; next: Next; nextPlace: { startsOn: string; divisionId: string } | null }[];
   devices: { id: string; person: string; name: string; os: string; version: string; autoStart?: "on" | "off" | "blocked" | null; linkedAt: string; lastSeenAt: string | null; online: boolean; cancelledAt: string | null; why: string; byAdmin: boolean }[];

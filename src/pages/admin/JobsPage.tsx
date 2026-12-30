@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Modal } from "@/components/hr/HrDrawer";
+import FinalButton, { LastStepButtons } from "@/components/hr/FinalButton";
 import { Badge, LINK, PageHeader, Saved, SectionTabs, Toolbar } from "@/components/hr/HrUi";
 import HrTable from "@/components/hr/HrTable";
 import { SearchBox } from "@/pages/admin/components/ListControls";
@@ -165,12 +166,10 @@ function JobWizard({ id, initial, onClose, onSaved }: { id: string | null; initi
 
   return (
     <Modal closable={!busy} open title={id ? "Edit job post" : "New job post"} onClose={() => { if (!busy) onClose(); }}
-      footer={<>
-        <Button variant="outline" disabled={busy} onClick={step === 0 ? onClose : () => setStep((s) => s - 1)}>{step === 0 ? "Cancel" : "Back"}</Button>
-        {step < STEPS.length - 1
-          ? <Button onClick={next} data-testid="job-next">Next</Button>
-          : <Button onClick={() => void save()} disabled={busy} data-testid="job-save">{busy ? "Saving…" : form.status === "open" ? "Save and publish" : form.status === "draft" ? "Save draft" : "Save closed job"}</Button>}
-      </>}>
+      footer={step < STEPS.length - 1
+        ? <><Button variant="outline" disabled={busy} onClick={step === 0 ? onClose : () => setStep((s) => s - 1)}>{step === 0 ? "Cancel" : "Back"}</Button>
+          <Button onClick={next} data-testid="job-next">Next</Button></>
+        : <LastStepButtons final={<FinalButton onPress={() => void save()} disabled={busy} data-testid="job-save">{busy ? "Saving…" : form.status === "open" ? "Save and publish" : form.status === "draft" ? "Save draft" : "Save closed job"}</FinalButton>}><Button variant="outline" disabled={busy} onClick={() => setStep((s) => s - 1)}>Back</Button></LastStepButtons>}>
       <WizardSteps steps={STEPS} current={step} />
       {step === 0 ? (
         <div className="space-y-4">

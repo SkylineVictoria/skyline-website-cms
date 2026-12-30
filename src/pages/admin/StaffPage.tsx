@@ -4,10 +4,10 @@
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
-import { PhoneInput } from "@/components/feature/applicationInputs";
-import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
+import { ConfirmDialog } from "@/components/hr/HrDrawer";
 import { ALERT, Badge, PageHeader, Saved } from "@/components/hr/HrUi";
 import { EmailText } from "@/components/hr/InfoCard";
+import LeavingLine from "@/components/staff/LeavingLine";
 import PersonFace from "@/components/staff/PersonFace";
 import LoadingState from "@/components/ui/LoadingState";
 import { openPersonMessages } from "@/lib/commPopup";
@@ -15,7 +15,7 @@ import { xeroLinkState } from "@/lib/hrmsApi";
 import { useDataChanged } from "@/lib/liveData";
 import { peopleList, type People } from "@/lib/people";
 import { showName } from "@/lib/personName";
-import { adminDeleteStaff, adminEditStaff, adminListStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
+import { adminDeleteStaff, adminListStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
 import { linkActionFor, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, type StaffStatus } from "@/lib/staffStatus";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import { SearchBox } from "@/pages/admin/components/ListControls";
@@ -24,7 +24,7 @@ import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
 import { StaffStatusChange } from "@/pages/admin/components/hrms/StaffStatusPick";
 import { JobDrawer, JOB_TYPE_NEEDED } from "@/pages/admin/components/hrms/JobType";
 import { MoreMenu, type MenuItem } from "@/pages/admin/components/rto/overlay";
-import { Button, Card, DangerDialog, EmptyState, Field, SidePopups, TextInput } from "@/pages/admin/components/ui";
+import { Button, Card, DangerDialog, EmptyState, SidePopups } from "@/pages/admin/components/ui";
 import { staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import { thingsLeft } from "@/pages/admin/components/hrms/xeroText";
@@ -84,7 +84,7 @@ function payrollOf(x: Awaited<ReturnType<typeof xeroLinkState>>): Record<string,
 export default function StaffPage() { return <SidePopups><StaffPageScreen /></SidePopups>; }
 
 type Sort = "name" | "job" | "payroll" | "documents" | "status";
-type Asked = { row: StaffListRow; what: "edit" | "status" | "signin" | "documents" | "job" };
+type Asked = { row: StaffListRow; what: "status" | "signin" | "documents" | "job" };
 function StaffPageScreen() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<StaffListRow[] | null>(null), [people, setPeople] = useState<People | null>(null), [payroll, setPayroll] = useState<Record<string, Pay> | null>(null);
@@ -122,11 +122,10 @@ function StaffPageScreen() {
     const login = faces.get(r.id)?.login, link = linkActionFor(r.status);
     return [{ label: "Open", icon: "ri-eye-line", onClick: () => open(r) },
       { label: "Message", icon: "ri-chat-3-line", testId: `staff-message-${r.id}`, onClick: () => void openPersonMessages("staff", r.id).then((problem) => { if (problem) setError(`Could not open messages with ${nameOf(r)}: ${problem}`); }) },
-      { label: "Edit", icon: "ri-edit-line", testId: `staff-edit-${r.id}`, onClick: () => setAsked({ row: r, what: "edit" }) },
       // EMPLOYEE-SIGNIN (2026-11-24, owner): somebody active without a password gets one personal link to choose it
       ...(r.status === "active" && login && login !== "active" ? [{ label: login === "invited" ? "Resend sign-in link" : "Send sign-in link", icon: "ri-login-circle-line", testId: `employee-signin-send-${r.id}`, onClick: () => setAsked({ row: r, what: "signin" }) }] : []),
       ...(link ? [{ label: link === "send" ? "Send document link" : "Resend document link", icon: "ri-mail-send-line", testId: `resend-link-${r.id}`, onClick: () => setAsked({ row: r, what: "documents" }) }] : []),
-      ...(r.status === "active" || r.status === "inactive" ? [{ label: r.status === "active" ? "Make inactive" : "Make active", icon: r.status === "active" ? "ri-user-unfollow-line" : "ri-user-follow-line", testId: `staff-status-${r.id}`, onClick: () => setAsked({ row: r, what: "status" }) }] : []),
+      ...(r.status === "active" || r.status === "inactive" ? [{ label: r.status !== "active" ? "Make active" : r.leaving ? "Change last day" : "Make inactive", icon: r.status === "active" ? "ri-user-unfollow-line" : "ri-user-follow-line", testId: `staff-status-${r.id}`, onClick: () => setAsked({ row: r, what: "status" }) }] : []),
       // Owner 2026-11-24: any staff record can be deleted with everything tied to it, after one confirmation (not your own).
       { label: "Delete", icon: "ri-delete-bin-line", danger: true, testId: `staff-delete-${r.id}`, onClick: () => { setDeleteError(""); setDeleting(r); } }];
   };
@@ -157,11 +156,10 @@ function StaffPageScreen() {
           {cell("Payroll", <span title={p?.title} data-testid={`employee-payroll-${r.id}`}>{!p ? <Wait /> : p.ready ? <span className="inline-flex items-center gap-1 text-foreground-900"><i className="ri-check-line" aria-hidden="true" />{p.text}</span> : p.order < 2 ? <span className="font-medium text-foreground-950">{p.text}</span> : quiet(p.text)}</span>)}
           {/* rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */}
           {cell("Documents", <span data-testid="staff-doc-files" title={`${d.files ?? d.uploaded} file${(d.files ?? d.uploaded) === 1 ? "" : "s"} in all`}>{d.uploaded} of {d.required}{d.rejected ? <span className="block text-xs text-foreground-600">{d.rejected} rejected</span> : null}</span>, "extra")}
-          {cell("Status", <><Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>{r.emailFailed ? <span className="mt-1 block" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</>, "cell-status")}
+          {cell("Status", <><Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>{r.emailFailed ? <span className="mt-1 block" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}{r.leaving && r.status === "active" ? <LeavingLine className="mt-1" id={r.id} name={nameOf(r)} isTrainer={r.role === "trainer"} leaving={r.leaving} onDone={done} onError={setError} /> : null}</>, "cell-status")}
           <td data-label="" className="cell-menu py-2 pr-2 text-right"><MoreMenu label={`Actions for ${nameOf(r)}`} items={menu(r)} /></td></tr>; })}</tbody></table>
         : <EmptyState icon="ri-team-line" title={q ? "Nobody matches your search" : chosen.none} description={q ? (filter === "all" ? "Try another name, email or mobile." : "Try another search, or look under All.") : chosen.hint} />}</Card>}
 
-    {asked?.what === "edit" ? <StaffEditDialog row={asked.row} onClose={() => setAsked(null)} onSaved={() => { setAsked(null); done("Details saved."); }} /> : null}
     {asked?.what === "signin" ? <SignInLink row={asked.row} again={faces.get(asked.row.id)?.login === "invited"} onClose={() => setAsked(null)} onDone={done} onError={setError} /> : null}
     {asked?.what === "documents" ? <ResendLinkButton asked row={asked.row} onClose={() => setAsked(null)} onDone={done} /> : null}
     {asked?.what === "job" ? <JobDrawer profileId={asked.row.id} onClose={() => setAsked(null)} onDone={(m) => { setAsked(null); done(m); }} /> : null}
@@ -191,37 +189,4 @@ function SignInLink({ row, again, onClose, onDone, onError }: { row: StaffListRo
     } catch (e) { onError(e instanceof Error ? e.message : "The sign-in link could not be sent."); }
   };
   return <ConfirmDialog open tone="primary" title={`${again ? "Resend" : "Send"} the sign-in link?`} message={`It goes to ${row.email}. They choose their own password from it, then sign in to their workspace.`} confirmLabel={again ? "Resend" : "Send"} onCancel={onClose} onConfirm={() => void send()} />;
-}
-
-function StaffEditDialog({ row, onClose, onSaved }: { row: StaffListRow; onClose: () => void; onSaved: () => void }) {
-  const [first, ...rest] = (row.name || "").trim().split(/\s+/);
-  const [firstName, setFirstName] = useState(first ?? "");
-  const [lastName, setLastName] = useState(rest.join(" "));
-  const [email, setEmail] = useState(row.email);
-  const [phone, setPhone] = useState(row.phone ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const save = () => {
-    setBusy(true); setError("");
-    // rule-policy: technical form-submit Trims the typed values; the server checks them.
-    adminEditStaff(row.id, firstName.trim(), lastName.trim(), email.trim(), phone.trim()).then(onSaved, (e: Error) => setError(e.message)).finally(() => setBusy(false));
-  };
-  return (
-    <Modal open title="Edit staff details" onClose={onClose} footer={<>
-      <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
-      <Button onClick={save} disabled={busy || !firstName.trim() || !lastName.trim() || !email.trim()} data-testid="staff-edit-save">{busy ? "Saving…" : "Save"}</Button>
-    </>}>
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {/* // rule-policy: technical form-field Name fields of the edit form. */}
-          <Field label="First name" required><TextInput value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="off" /></Field>
-          <Field label="Last name" required><TextInput value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="off" /></Field>
-        </div>
-        {/* // rule-policy: technical form-field Email field; the server refuses a change once the person has a login. */}
-        <Field label="Email" required hint="Cannot be changed once the person has signed in."><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></Field>
-        <Field label="Mobile" hint="Optional."><PhoneInput id="staff-edit-phone" name="staff_edit_phone" kind="mobile" value={phone} onChange={setPhone} /></Field>
-        {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
-      </div>
-    </Modal>
-  );
 }

@@ -235,7 +235,7 @@ export default function ResourcesTrainersPage() {
         <AxcelerateResourceImport kind="trainers" onDone={() => void load()} />
         <button type="button" onClick={() => setAdding(true)} className={primaryBtn}>
         <i className="ri-user-add-line" aria-hidden="true" />Add trainer</button></> : undefined} />
-    {adding ? <EmployeeFormDialog defaultRole="Trainer" noMobile onClose={() => setAdding(false)} onSaved={(id, result) => { setAdding(false); navigate(staffEmployeePath(id), { state: { message: `${result?.message ?? "Trainer added."} Pick the courses they teach under Courses.`, offerDetails: result?.mode === "onboard" } }); }} /> : null}
+    {adding ? <EmployeeFormDialog defaultRole="Trainer" onClose={() => setAdding(false)} onSaved={(id, result) => { setAdding(false); navigate(staffEmployeePath(id), { state: { message: `${result?.message ?? "Trainer added."} Pick the courses they teach under Courses.`, offerDetails: result?.mode === "onboard" } }); }} /> : null}
 
     <Toolbar>
       <SearchBox value={search} onChange={setSearch} placeholder="Search trainers" />

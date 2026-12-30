@@ -4,6 +4,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import EmailField from "@/components/identity/EmailField";
+import DeactivateStaff from "@/components/staff/DeactivateStaff";
+import LeavingLine from "@/components/staff/LeavingLine";
 import PersonFace from "@/components/staff/PersonFace";
 import FinanceRoleToggles from "@/components/finance/staff/FinanceRoleToggles";
 import StudentSupportToggle from "@/components/finance/staff/StudentSupportToggle";
@@ -34,7 +36,7 @@ export default function PersonPanel({ person: p, people, duplicates, busy: sendi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [log, setLog] = useState<AccessChange[] | null>(null);
-  const [adding, setAdding] = useState(false), [jobType, setJobType] = useState("");
+  const [leaving, setLeaving] = useState(false), [adding, setAdding] = useState(false), [jobType, setJobType] = useState("");
   const [first, setFirst] = useState(words[0] ?? "");
   const [last, setLast] = useState(words.slice(1).join(" "));
   const [name, setName] = useState(p.name);
@@ -69,7 +71,10 @@ export default function PersonPanel({ person: p, people, duplicates, busy: sendi
 
     <Part title="Staff" testId="person-staff">{p.staffId ? <>
       <p>{roleLabel(p)}{p.staffNumber ? ` · ${p.staffNumber}` : ""} · {p.staffStatus === "active" ? "Active" : "Inactive"}</p>
-      <HrLink to={staffEmployeePath(p.staffId)}>Open the staff record</HrLink>
+      {p.staffStatus === "active" && p.leaving ? <LeavingLine id={p.staffId} name={p.name} isTrainer={p.staffRole === "trainer"} leaving={p.leaving} onDone={onChanged} onError={setError} /> : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><HrLink to={staffEmployeePath(p.staffId)}>Open the staff record</HrLink>
+        {p.staffStatus === "active" && !p.leaving && !p.me ? <Button size="sm" variant="outline" icon="ri-user-unfollow-line" disabled={busy} onClick={() => setLeaving(true)} data-testid="person-inactive">Make inactive</Button> : null}</div>
+      {leaving ? <DeactivateStaff id={p.staffId} name={p.name} isTrainer={p.staffRole === "trainer"} onClose={() => setLeaving(false)} onDone={(m) => { setLeaving(false); onChanged(m); }} /> : null}
       {p.matchedBy === "email" && !p.staffLinked ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950"><p>Their staff record has the same email as their login but is not joined to it, so they cannot use the Staff Portal or punch in yet.</p>
         <Button size="sm" className="mt-2" disabled={busy} onClick={() => void act(() => joinStaffRecord(p.staffId as string), "The staff record is joined to their login.")} data-testid="join-staff">Join it to their login</Button></div> : null}
     </> : p.staffStage ? <p>Their staff record is being set up under HR, Employees.</p> : <>

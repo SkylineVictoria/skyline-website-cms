@@ -28,8 +28,6 @@ export const getEmployee = (id: string) => rpc<EmployeeDetail>("hr_admin_emp_get
 // COURSE-TRAINERS-ONLY (owner 2026-12-09): courseIds = the courses a new Trainer teaches, saved in the same save (the database needs one).
 export const saveEmployee = (id: string | null, form: EmployeeForm, roleType?: string | null, courseIds?: string[], /** Needed for a new employee, who is Active at once (HR-CASUAL-LEAVE). */ employmentType?: string) =>
   rpc<string>("hr_admin_emp_save", { p_id: id, p_person: { firstName: form.firstName.trim(), lastName: form.lastName.trim(), email: form.email.trim().toLowerCase(), phone: form.phone.trim(), ...(roleType ? { roleType } : {}), ...(courseIds ? { courseIds } : {}), ...(employmentType ? { employmentType } : {}) } }, "The employee could not be saved.");
-export const setEmployeeStatus = (id: string, status: EmployeeStatus) =>
-  rpc<void>("hr_admin_emp_set_status", { p_id: id, p_status: status }, "The status could not be changed.");
 
 /** Bank details for pay (Admin only), MASKED: BSB 06••••, account •••• 4321. null when none are saved. */
 export const getEmployeeBank = (id: string) => rpc<EmployeeBank | null>("hr_admin_emp_bank_get", { p_id: id }, "The bank details could not be loaded.");

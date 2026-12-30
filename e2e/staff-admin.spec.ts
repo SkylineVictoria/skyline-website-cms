@@ -106,6 +106,7 @@ test("deactivate and reactivate an Admin: asked about the admin access, which on
   await expect(page.getByTestId("staff-detail-status")).toContainText(/^Active/);
   await choose(page.getByTestId(`staff-status-${p.id}`), { value: "inactive" });
   await expect(page.getByTestId("also-admin")).toBeVisible();
+  await page.getByTestId("last-day").fill(sql("select hr.local_date(now())")); // today: at once
   await page.getByTestId("staff-decision-note").fill("Left the company");
   await expect(page.getByTestId("deactivate-confirm")).toBeDisabled(); // the admin access must be decided first
   await page.getByTestId("also-admin-remove").click();

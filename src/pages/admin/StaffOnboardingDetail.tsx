@@ -9,7 +9,7 @@ import { Button, Card, Field, Select, TextArea, TextInput, SidePopups } from "@/
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import {
-  StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl, staffSignedUrl, renameStaffDocument,
+  StaffAdminError, adminStaffSigning, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl, staffSignedUrl, renameStaffDocument,
   type OnboardingExtras, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
 } from "@/lib/staffApi";
 import SubjectSigningPanel from "@/pages/admin/components/signing/SubjectSigningPanel";
@@ -34,7 +34,7 @@ import { money, fmtDate, fmtDay, fmtDateTime } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import { usePayrollForm } from "@/pages/admin/components/hrms/usePayrollForm";
-import PayrollCard, { PayrollNote } from "@/pages/admin/components/hrms/PayrollCard";
+import PayrollCard, { PayrollNote, PayrollPartForm } from "@/pages/admin/components/hrms/PayrollCard";
 import PersonLeave from "@/pages/admin/components/hrms/PersonLeave";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, useHeldQualifications, heldStatusText, type HeldCode } from "@/pages/admin/lib/courseTrainers";
@@ -196,7 +196,7 @@ function StaffOnboardingDetailScreen() {
   const [docNote, setDocNote] = useState("");
   const [docBusy, setDocBusy] = useState("");
   const [retrying, setRetrying] = useState(0);
-  const [editingEmployment, setEditingEmployment] = useState(false);
+  const [editingEmployment, setEditingEmployment] = useState(false), [editingWho, setEditingWho] = useState<"" | "personal" | "contact">("");
   const [payFor, setPayFor] = useState<string | null>(null);
   const payroll = usePayrollForm({ profileId: payFor, added: true, onClose: () => { setAction(null); setPayFor(null); }, onDone: setNotice });
 
@@ -244,7 +244,6 @@ function StaffOnboardingDetailScreen() {
         return staffAdminActions.activate(pid, role, joiningDate, confirmAdmin);
       case "resend_activation": return staffAdminActions.resendActivation(pid);
       case "reject": return staffAdminActions.reject(pid, note.trim(), notify);
-      case "deactivate": return adminDeactivateStaff(pid, note.trim());
       case "reactivate":
         if (needsCourses && actCourses.length) { await staffCoursesSet(pid, actCourses, "manual"); forgetCourseTrainers(); }
         return adminReactivateStaff(pid, note.trim());
@@ -325,6 +324,9 @@ function StaffOnboardingDetailScreen() {
   if (error && !detail) return <div><PageHeader title="Staff member" /><p role="alert" className={ALERT}>{error}</p></div>;
   if (!detail) return <LoadingState variant="page" label="Loading staff member" />;
   const { profile, application, summary } = detail;
+  // HR-JOB-FORM-TIDY (owner 2026-12-30): name, email and mobile are edited here, with the same form as on the employee page
+  const payPerson = { firstName: profile.first_name, lastName: profile.last_name, email: profile.email, phone: profile.phone_e164 ?? "", hasLogin: detail.hasAccount };
+  const whoSaved = (message: string) => { setEditingWho(""); setError(""); setNotice(message); void load(); };
   const activeRole = detail.roles.find((r) => !r.revokedAt)?.role;
   const openOffer = detail.offers.find((o) => !o.withdrawnAt && !o.signedAt) ?? null;
   const signedOffer = detail.offers.find((o) => o.signedAt) ?? null;
@@ -478,10 +480,10 @@ function StaffOnboardingDetailScreen() {
       {tab === "details" ? (<>
         <div className="space-y-4">
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2"><div className="min-w-0 space-y-4">
-          <InfoCard title="Personal" testId="staff-personal" rows={has([{ label: "Name", value: name }, { label: "Date of birth", value: profile.date_of_birth ? fmtDate(profile.date_of_birth) : "" },
+          <InfoCard title="Personal" testId="staff-personal" onEdit={() => setEditingWho("personal")} editing={editingWho === "personal" ? <PayrollPartForm profileId={profile.id} part="personal" person={payPerson} onClose={() => setEditingWho("")} onDone={whoSaved} /> : null} rows={has([{ label: "Name", value: name }, { label: "Date of birth", value: profile.date_of_birth ? fmtDate(profile.date_of_birth) : "" },
             { label: "Australian citizen", value: profile.is_australian_citizen === null ? "" : profile.is_australian_citizen ? "Yes" : "No" }, { label: "Nationality", value: profile.nationality }, { label: "Passport number", value: profile.passport_number },
             { label: "Visa", value: [profile.visa_subclass, profile.visa_conditions].filter(Boolean).join(" · ") }])} />
-          <InfoCard title="Contact and address" testId="staff-contact" rows={has([{ label: "Email", value: <EmailText value={profile.email ?? ""} /> }, { label: "Mobile", value: formatPhone(profile.phone_e164) }, { label: "Home address", value: address },
+          <InfoCard title="Contact and address" testId="staff-contact" onEdit={() => setEditingWho("contact")} editing={editingWho === "contact" ? <PayrollPartForm profileId={profile.id} part="contact" person={payPerson} onClose={() => setEditingWho("")} onDone={whoSaved} /> : null} rows={has([{ label: "Email", value: <EmailText value={profile.email ?? ""} /> }, { label: "Mobile", value: formatPhone(profile.phone_e164) }, { label: "Home address", value: address },
             { label: "Login", value: flow ? accountText(flow.account, when) : detail.hasAccount ? "Yes" : "None yet", testId: "staff-login-state" }, { label: "Admin console access", value: detail.hasCmsAccess ? "Yes (Admin)" : "No" }])} />
           {profile.emergency_name || profile.emergency_phone_e164 ? <InfoCard title="Emergency contact" testId="staff-emergency" rows={has([{ label: "Name", value: profile.emergency_name }, { label: "Phone", value: profile.emergency_phone_e164 ? formatPhone(profile.emergency_phone_e164) : "" }, { label: "Relationship", value: profile.emergency_relationship }])} /> : null}
         </div><div className="min-w-0 space-y-4">

@@ -175,12 +175,40 @@ export function markStudentDocumentRead(applicationId: string, category: string,
     where application_id = '${applicationId}' and category = ${q(category)} and is_current`);
 }
 
+/** NEXT-NEVER-SAVES (owner 2026-12-30): three quick presses on Next on a slowed-down page, the last one while Save (or Send) is already shown; then held keys and the second click of a repeat on Save itself. Nothing may be saved: the caller looks in the database, and then really presses Save. */
+export async function pressNextTooOften(page: Page, next: Locator, final: Locator, shot?: string): Promise<void> {
+  const cdp = await page.context().newCDPSession(page); await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  try {
+    await expect(next).toBeEnabled(); await next.scrollIntoViewIfNeeded(); await page.waitForTimeout(400); const was = (await next.boundingBox())!, x = was.x + was.width / 2, y = was.y + was.height / 2;
+    await page.mouse.click(x, y); await page.mouse.click(x, y); await expect(final).toBeVisible({ timeout: 30_000 }); await expect(final).toBeEnabled();
+    const apart = async (what: string) => { const b = (await final.boundingBox())!; expect(b.x + b.width <= was.x || b.x >= was.x + was.width || b.y + b.height <= was.y || b.y >= was.y + was.height, `${what}: ${JSON.stringify([was, b])}`).toBe(true); };
+    await apart("never where Next stood"); await page.mouse.click(x, y); await page.waitForTimeout(1200); await page.mouse.click(x, y); await page.mouse.click(x, y, { clickCount: 3 }); await apart("nor later"); if (shot) await page.screenshot({ path: shot });
+    // a key that was already down when Save got the focus
+    for (const key of ["Enter", " "]) { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.down(key); await final.focus(); for (let i = 0; i < 4; i++) await page.keyboard.down(key); await page.keyboard.up(key); }
+    // the second and third click of a repeat, on Save itself
+    await final.scrollIntoViewIfNeeded(); const at = (await final.boundingBox())!; await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); for (const clickCount of [2, 3]) { await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); }
+    await page.waitForTimeout(1500); await expect(final).toBeVisible(); await expect(final).toBeEnabled();
+  } finally { await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }); await cdp.detach(); }
+}
+
+/** A box that is searched and picked (HR-JOB-FORM-TIDY: job title, department, manager): the row with this text, or the last row that adds it. */
+export async function pick(scope: Page | Locator, testId: string, text: string): Promise<void> {
+  const box = scope.getByTestId(testId), change = scope.getByTestId(`${testId}-change`); await expect(change.or(box).first()).toBeEnabled();
+  if (await change.count()) await change.click();
+  await box.fill(text); await scope.getByTestId(`${testId}-box`).getByRole("option").filter({ hasText: text }).first().click();
+  // a lab with more than one division asks which one
+  const division = scope.getByTestId(`${testId}-new-division`), value = scope.getByTestId(`${testId}-value`); await expect(value.or(division).first()).toBeAttached(); if (await division.count()) { await choose(division, { index: 1 }); await scope.getByTestId(`${testId}-new-save`).click(); }
+  await expect(value).toContainText(text, { ignoreCase: true }); // the spelling already in use is kept
+}
+/** A department of HR settings for forms that are sent without a screen. */
+export const labDepartment = (): string => sql("insert into hr.att_departments(division_id, name) select id, 'E2E Department' from hr.att_divisions where is_active order by created_at, id limit 1 on conflict do nothing; select id from hr.att_departments where name = 'E2E Department' limit 1").split("\n").at(-1)!;
+
 /** The pay details an offer needs (hr_admin_onboarding_pay_save), as the admin form sends them. */
 export async function payDetails(adminClient: SupabaseClient, profileId: string, over: Record<string, string> = {}): Promise<void> {
   const schedule = sql("select id from hr.pay_schedules where is_active order by name limit 1");
   const location = sql("with l as (insert into hr.locations(name) values ('E2E Campus') on conflict (lower(btrim(name))) do update set name = excluded.name returning id) select id from l");
   const { error } = await adminClient.rpc("hr_admin_onboarding_pay_save", { p_id: profileId, p_details: { jobTitle: "Trainer", employmentType: "full_time", startDate: inDays(21), payBasis: "hourly", rate: "42.50",
-    payScheduleId: schedule, hoursPerWeek: "38", locationId: location, ...over } });
+    payScheduleId: schedule, hoursPerWeek: "38", locationId: location, departmentId: labDepartment(), ...over } });
   if (error) throw new Error(`pay details: ${error.message}`);
 }
 
@@ -473,7 +501,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   // Pay details: required before the offer, every field checked.
   await staffAction(office, "add_pay_details");
   await expect(office.getByTestId("pay-details-dialog")).toBeVisible();
-  await office.getByTestId("pay-job-title").fill(who.jobTitle ?? "Trainer");
+  await pick(office, "pay-job-title", who.jobTitle ?? "Trainer"); await pick(office, "pay-department", "E2E Department");
   await choose(office.getByTestId("pay-employment-type"), "full_time");
   await office.getByTestId("pay-start-date").fill(inDays(21));
   await choose(office.getByTestId("pay-basis"), "hourly");

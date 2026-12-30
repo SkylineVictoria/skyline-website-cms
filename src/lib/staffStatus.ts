@@ -278,13 +278,14 @@ export const ONBOARDING_STAGE_HINT: Record<OnboardingStage, string> = {
 
 /** Problems with the pay details form, by field (the database checks the same rules in hr_admin_onboarding_pay_save). */
 export interface PayDetailsInput {
-  jobTitle: string; employmentType: string; startDate: string; payBasis: string; rate: string; payScheduleId: string; hoursPerWeek: string; locationId: string;
+  jobTitle: string; departmentId: string; employmentType: string; startDate: string; payBasis: string; rate: string; payScheduleId: string; hoursPerWeek: string; locationId: string;
 }
 export function payDetailsProblems(input: PayDetailsInput, today = todayIso()): Partial<Record<keyof PayDetailsInput, string>> {
   const problems: Partial<Record<keyof PayDetailsInput, string>> = {};
   if (!input.jobTitle.trim()) problems.jobTitle = "Enter the position (job title).";
   else if (input.jobTitle.trim().length > 150) problems.jobTitle = "Keep the position under 150 characters.";
   if (!(OFFER_EMPLOYMENT_TYPES as string[]).includes(input.employmentType)) problems.employmentType = "Choose the employment type.";
+  if (!input.departmentId) problems.departmentId = "Choose their department.";
   if (!input.locationId) problems.locationId = "Choose the work location.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate) || Number.isNaN(Date.parse(`${input.startDate}T00:00:00Z`))) problems.startDate = "Enter the start date.";
   else {

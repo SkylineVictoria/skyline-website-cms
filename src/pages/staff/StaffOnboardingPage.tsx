@@ -13,6 +13,7 @@ import { DocumentChecklist, DocumentWizard, type DocumentAdapter, type WizardDoc
 import EmergencyContactFields from "@/components/shared/wizard/EmergencyContactFields";
 import { FieldError, WIZARD_INPUT, WizardLabel, WizardTextField } from "@/components/shared/wizard/fields";
 import { EditSectionButton, ReviewCard, ReviewMissing } from "@/components/shared/wizard/ReviewParts";
+import FinalButton from "@/components/hr/FinalButton";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardNotice } from "@/components/shared/wizard/WizardShell";
 import WizardStepper from "@/components/shared/wizard/WizardStepper";
 import { STAFF_WIZARD_STEPS, type WizardExtractionState } from "@/pages/agency/lib/wizardConfig";
@@ -1053,11 +1054,13 @@ function Wizard({ view, token, onChange, onError }: Props) {
         }
         footerEnd={
           isLast ? (
-            <button type="button" onClick={() => void submit()} disabled={submitting || problems.length > 0} className={WIZARD_PRIMARY_CLASS} data-testid="staff-submit">
+            // Submit is apart on the left; the place of Continue on the right stays empty (FinalButton.tsx)
+            <div className="flex min-w-0 items-center justify-between gap-3 sm:flex-1"><FinalButton plain onPress={() => void submit()} disabled={submitting || problems.length > 0} className={`${WIZARD_PRIMARY_CLASS} min-w-0 text-left max-sm:whitespace-normal`} data-testid="staff-submit">
               {submitting ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Sending&hellip;</> : <>{signsOffer ? "Sign the offer and submit" : "Send my details and documents"} <i className="ri-send-plane-line" aria-hidden="true" /></>}
-            </button>
+            </FinalButton>
+              <span aria-hidden="true" className={`${WIZARD_PRIMARY_CLASS} invisible shrink-0`} data-testid="next-place">Continue <i className="ri-arrow-right-line" /></span></div>
           ) : (
-            <button type="button" onClick={next} disabled={savingBank || docsBusy} className={WIZARD_PRIMARY_CLASS} data-testid="staff-next">
+            <button type="button" onClick={next} disabled={savingBank || docsBusy} className={`${WIZARD_PRIMARY_CLASS} max-sm:self-end`} data-testid="staff-next">
               {savingBank ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : docsBusy ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> {nextLabel}</> : <>{nextLabel} <i className="ri-arrow-right-line" aria-hidden="true" /></>}
             </button>
           )

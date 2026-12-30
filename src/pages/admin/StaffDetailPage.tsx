@@ -3,6 +3,7 @@ import { showName } from "@/lib/personName";
 import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
 import { ALERT, Badge, Saved } from "@/components/hr/HrUi";
 import { PersonHeader, PersonTabs } from "@/components/hr/PersonPage";
+import LeavingLine from "@/components/staff/LeavingLine";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { hrNumber } from "@/lib/hrRules";
@@ -13,7 +14,6 @@ import PersonDetails from "@/pages/admin/components/hrms/PersonDetails";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, SidePopups } from "@/pages/admin/components/ui";
-import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import PersonLeave from "@/pages/admin/components/hrms/PersonLeave";
 import PayrollCard, { PayrollNote } from "@/pages/admin/components/hrms/PayrollCard";
 import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
@@ -56,7 +56,6 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState((location.state as { message?: string } | null)?.message ?? "");
-  const [editing, setEditing] = useState(false);
   const [confirmStatus, setConfirmStatus] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmLink, setConfirmLink] = useState(false);
@@ -97,9 +96,8 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   const canSignIn = employee.hasLogin && !!employee.passwordSet, asks = active && !canSignIn, name = fullName(employee), start = employee.employment?.joiningDate;
   const menu: MenuItem[] = [
     ...(asks ? [{ label: "Message", icon: "ri-chat-3-line", onClick: () => { void openPersonMessages("staff", employee.id).then((problem) => { if (problem) setError(`Could not open messages with ${name}: ${problem}`); }); }, testId: "employee-message" }] : []),
-    { label: "Edit employee", icon: "ri-pencil-line", onClick: () => setEditing(true), testId: "employee-edit" },
     { label: "Onboarding and offer", icon: "ri-file-paper-2-line", onClick: () => setParams({ view: "onboarding" }), testId: "employee-onboarding" },
-    { label: active ? "Make inactive" : "Make active", icon: active ? "ri-user-unfollow-line" : "ri-user-follow-line", onClick: () => setConfirmStatus(true), testId: "employee-status" },
+    { label: !active ? "Make active" : employee.leaving ? "Change last day" : "Make inactive", icon: active ? "ri-user-unfollow-line" : "ri-user-follow-line", onClick: () => setConfirmStatus(true), testId: "employee-status" },
   ];
   const tabs: Array<{ id: string; label: string; count?: number }> = [
     { id: "details", label: "Details" },
@@ -114,6 +112,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       <PersonHeader id={employee.id} name={name} testId="employee-header" status={<Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge>} menu={menu}
         line={`${employee.employment?.jobTitle || "No job title yet"} · ${start ? `Started ${date(`${start}T00:00:00`)}` : "No start date yet"}`}
         main={asks ? <Button variant={tab === "pay" || tab === "leave" ? "outline" : "primary"} onClick={() => setConfirmLink(true)} icon="ri-login-circle-line" data-testid="employee-login-link">{employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"}</Button> : <MessagePersonButton kind="staff" refId={employee.id} name={name} />} />
+      {employee.leaving ? <LeavingLine className="mb-4 text-sm" id={employee.id} name={name} leaving={employee.leaving} onDone={(m) => { setNotice(m); setError(""); void load(); }} onError={setError} /> : null}
       <Saved text={notice} onDone={() => setNotice("")} />
       <ConfirmDialog open={!!removing} title="Remove this document?" message={removing ? `${removing.category} (${removing.filename}) is taken off this employee.` : ""} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         onConfirm={() => { const d = removing; setRemoving(null); if (d) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }} />
@@ -180,8 +179,6 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
           <code className="block break-all rounded-md border border-background-300 bg-background-50 p-3 text-xs" data-testid="employee-login-link-value">{shownLink.link}</code>
         </Modal>
       ) : null}
-      {editing ? <EmployeeFormDialog id={employee.id} initial={{ firstName: employee.firstName, lastName: employee.lastName, email: employee.email, phone: employee.phone }}
-        onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice("Details saved."); void load(); }} /> : null}
       {/* one way to change the status, the same as in the Employees list: inactive asks what happens to their work, active asks for a missing job type */}
       {confirmStatus ? <StaffStatusChange id={employee.id} name={name} status={employee.status} onClose={() => setConfirmStatus(false)} onDone={(m) => { setConfirmStatus(false); setNotice(m); setError(""); void load(); }} onError={setError} /> : null}
     </div>

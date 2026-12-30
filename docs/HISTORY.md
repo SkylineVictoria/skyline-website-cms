@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 HR-JOB-FORM-TIDY: department, job title and manager picked on the Job form, one place to edit a person, and a last working day (migration, frontend, browser tests)
+Owner task "HR-JOB-FORM-TIDY". rules-register: HR-JOB-FORM-TIDY (seven entries added in fixedRules.ts). Migration 20261230220000, no Edge Function changed.
+- Department: one list, the departments of HR settings (attendance uses the same). Search or add in the box (SearchPick); capitals and extra spaces never make a second one; with more than one division it asks which. Required when a Job form is saved (employee, onboarding, offer details), nowhere else. A division can be linked to a work location in HR settings, which the department then fills in. The attendance department follows from that day.
+- Job title: the same box over the titles in use. Manager: one box over all active employees, by name or email; "Find a manager" is gone.
+- "Edit employee" and its drawer are gone from the page and the list. Name, email and mobile are edited on Details, now also while somebody is being onboarded.
+- Make inactive asks the last working day (today or later, Melbourne) from the list, the employee page and Users & Permissions, and shows their later classes and the leave and hours that wait. Today is at once. A later day: "Leaving 15 Jan 2027" with Change date and Keep active; the tick task staff-last-day makes them inactive after that day, with what was chosen. If it cannot be done (last Admin, only trainer of a course) they stay active and the reason shows.
+- After the last day: no leave, no punch in, no expected hours, no accrual. Payroll keeps them in the period of the last day and says "Final pay is done in Xero".
+- Next never saves: found while testing, a third quick press on Next saved the Payroll form on a slow computer (the guard was a 500 ms timer, now gone). Save and Send are one button (src/components/hr/FinalButton.tsx) that takes only a press that begins on it, never a repeat click or a held key, and stands apart while the place of Next stays empty: Payroll form, job post, staff onboarding, offer letter.
+- Tests: "Next never saves" (slowed-down page, desktop and phone, looked up in the database), all 34 SQL suites on a fresh lab (10,381 checks, only the known case), hrms_time_leave.sql, hr_staff_registration.sql, people_directory.sql, and "Job form and last day" (desktop and phone) in e2e/hrms.spec.ts.
+
 ## 2026-12-30 HR-CASUAL-LEAVE-2: compassionate and community service (jury) leave is unpaid for casual staff (migration, frontend, browser tests)
 Owner task "HR-CASUAL-LEAVE-2". rules-register: HR-CASUAL-LEAVE-2 (business rule hrms.casual_no_paid_leave: new name and text; four entries added and one edited in fixedRules.ts). Migration 20261230210000, no Edge Function changed.
 - Casual staff can take both, under their own names, with 0 paid hours. The job type on the day of the leave decides. Family and domestic violence leave stays paid; full-time and part-time staff: nothing changed.

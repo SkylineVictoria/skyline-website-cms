@@ -26,6 +26,14 @@ export default function SearchPick({
   searchWhenEmpty = false,
   onHighlight,
   openOnMount = false,
+  addPlain = false,
+  onType,
+  onDismiss,
+  required,
+  invalid,
+  maxLength,
+  emptyText,
+  testId,
 }: {
   label: string;
   placeholder: string;
@@ -44,6 +52,19 @@ export default function SearchPick({
   searchWhenEmpty?: boolean;
   /** Show the dropdown immediately when the picker is mounted. */
   openOnMount?: boolean;
+  /** The last row says only: Add “typed text”. */
+  addPlain?: boolean;
+  /** What is typed so far. */
+  onType?: (typed: string) => void;
+  /** The list closed without a choice (a click elsewhere, Escape or Tab). */
+  onDismiss?: () => void;
+  required?: boolean;
+  invalid?: boolean;
+  maxLength?: number;
+  /** Instead of "No … yet. Type a name to add one." */
+  emptyText?: string;
+  /** On the search box. */
+  testId?: string;
 }) {
   const id = useId();
   const [q, setQ] = useState("");
@@ -58,6 +79,8 @@ export default function SearchPick({
     const option = options[active];
     if (open && option && onHighlight) onHighlight(option);
   }, [open, options, active, onHighlight]);
+  const dismissRef = useRef(onDismiss);
+  useEffect(() => { dismissRef.current = onDismiss; });
   const boxRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -94,13 +117,17 @@ export default function SearchPick({
   useEffect(() => {
     // Listen from the next tick: the click that made this box appear (e.g. picking the business above) is still on its way
     // to the document and would otherwise count as a click outside, closing the list that openOnMount just opened.
-    const onDown = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false); };
-    const timer = window.setTimeout(() => document.addEventListener("mousedown", onDown), 0);
-    return () => { window.clearTimeout(timer); document.removeEventListener("mousedown", onDown); };
+    // The list is in the page flow: it closes after the click, so that a button under it does not move away between pressing and letting go.
+    let outside = false;
+    const onDown = (e: MouseEvent) => { outside = !!boxRef.current && !boxRef.current.contains(e.target as Node); };
+    const onClick = () => { if (outside) { outside = false; setOpen(false); dismissRef.current?.(); } };
+    const timer = window.setTimeout(() => { document.addEventListener("mousedown", onDown); document.addEventListener("click", onClick); }, 0);
+    return () => { window.clearTimeout(timer); document.removeEventListener("mousedown", onDown); document.removeEventListener("click", onClick); };
   }, []);
 
   const typed = q.trim();
-  const exact = options.some((o) => o.label.trim().toLowerCase() === typed.toLowerCase());
+  const plain = (v: string) => v.trim().replace(/\s+/g, " ").toLowerCase();
+  const exact = options.some((o) => plain(o.label) === plain(typed));
   const showAdd = Boolean(onAddNew && typed && !exact && !loading);
   const count = options.length + (showAdd ? 1 : 0);
 
@@ -111,7 +138,7 @@ export default function SearchPick({
 
   return (
     <div ref={boxRef} className="relative">
-      <label htmlFor={id} className="mb-1.5 block text-label font-medium text-foreground-800">{label}</label>
+      <label htmlFor={id} className="mb-1.5 block text-label font-medium text-foreground-800">{label}{required ? <span className="text-primary-600"> *</span> : null}</label>
       <div className="relative">
         <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
         <input
@@ -124,13 +151,17 @@ export default function SearchPick({
           disabled={disabled}
           value={q}
           placeholder={placeholder}
+          maxLength={maxLength}
+          aria-invalid={invalid || undefined}
+          autoComplete="off"
+          data-testid={testId}
           onFocus={() => setOpen(true)}
-          onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+          onChange={(e) => { setQ(e.target.value); setOpen(true); onType?.(e.target.value); }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, count - 1)); }
             else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
             else if (e.key === "Enter" && open && count) { e.preventDefault(); choose(active); }
-            else if (e.key === "Escape") setOpen(false);
+            else if (e.key === "Escape" || e.key === "Tab") { setOpen(false); onDismiss?.(); }
           }}
           className="w-full rounded-md border border-background-300 bg-background-50 py-2 pl-9 pr-3 text-sm text-foreground-950 placeholder:text-foreground-400 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40 disabled:bg-background-100"
         />
@@ -145,7 +176,7 @@ export default function SearchPick({
             </li>
           ) : null}
           {!loading && !failed && options.length === 0 && !showAdd ? (
-            <li className="px-3 py-2.5 text-sm text-foreground-500">{typed ? "No matches." : searchWhenEmpty ? `No ${addNoun}s yet. Type a name to add one.` : `Start typing to search.`}</li>
+            <li className="px-3 py-2.5 text-sm text-foreground-500">{typed ? "No matches." : searchWhenEmpty ? emptyText ?? `No ${addNoun}s yet. Type a name to add one.` : `Start typing to search.`}</li>
           ) : null}
           {options.map((o, i) => (
             <li key={o.id} role="option" aria-selected={i === active}
@@ -162,7 +193,7 @@ export default function SearchPick({
             <li role="option" aria-selected={active === options.length}
               onMouseEnter={() => setActive(options.length)} onMouseDown={(e) => { e.preventDefault(); choose(options.length); }}
               className={`flex cursor-pointer items-center gap-2 border-t border-background-200 px-3 py-2.5 text-sm font-semibold text-primary-700 ${active === options.length ? "bg-primary-50" : ""}`}>
-              <i className="ri-add-line" aria-hidden="true" />Add new {addNoun} “{typed}”
+              <i className="ri-add-line" aria-hidden="true" />{addPlain ? "Add" : `Add new ${addNoun}`} “{typed}”
             </li>
           ) : null}
         </ul>

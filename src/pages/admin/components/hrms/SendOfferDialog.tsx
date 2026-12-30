@@ -3,6 +3,7 @@ import { Modal } from "@/components/hr/HrDrawer";
 import { FILE, ALERT, NOTICE } from "@/components/hr/HrUi";
 import { hrNumber } from "@/lib/hrRules";
 import { Link } from "react-router-dom";
+import FinalButton, { LastStepButtons } from "@/components/hr/FinalButton";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { StaffAdminError, staffAdminActions, type StaffAdminResult } from "@/lib/staffApi";
 import { offerLetterContext, type OfferLetterContext } from "@/lib/hrTemplatesApi";
@@ -157,16 +158,17 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
 
   const footer = (() => {
     const cancel = <Button variant="outline" disabled={Boolean(busy)} onClick={onClose}>Cancel</Button>;
-    if (step === "confirm") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep(resend || source === "upload" ? "choose" : "preview")}>Back</Button><Button disabled={Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send the offer"}</Button></>;
+    if (step === "confirm") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep(resend || source === "upload" ? "choose" : "preview")}>Back</Button><FinalButton disabled={Boolean(busy)} onPress={() => void send()} data-testid="offer-send-confirm">{busy || "Send the offer"}</FinalButton></>;
     if (step === "preview") return <>{cancel}
       {questions.length ? <Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep("choose")} data-testid="offer-answers-back">Change the answers</Button> : null}
-      <Button icon="ri-send-plane-line" disabled={Boolean(busy) || !ready} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send offer"}</Button></>;
-    if (step === "edit") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep("preview")}>Back</Button>
-      {edited ? <Button variant="outline" disabled={Boolean(busy)} onClick={() => { setEdited(null); void showPreview(null); }} data-testid="offer-edit-discard">Discard my changes</Button> : null}
-      <Button disabled={Boolean(busy) || draftLeft.length > 0} onClick={() => void showPreview(draft)} data-testid="offer-edit-preview">{busy || "Preview with my changes"}</Button></>;
-    if (resend || source === "upload") return <>{cancel}<Button icon="ri-send-plane-line" disabled={!ready || Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || (resend ? "Send again" : "Send offer")}</Button></>;
+      {/* the place of Show the letter stays empty: a second press on it does nothing */}<Button variant="outline" className="invisible" aria-hidden="true" tabIndex={-1} disabled>Show the letter</Button>
+      <FinalButton icon="ri-send-plane-line" disabled={Boolean(busy) || !ready} onPress={() => void send()} data-testid="offer-send-confirm">{busy || "Send offer"}</FinalButton></>;
+    // the preview opens with Send offer: this button is apart, and the place of Send offer stays empty
+    if (step === "edit") return <LastStepButtons next="Send the offer" final={<Button disabled={Boolean(busy) || draftLeft.length > 0} onClick={() => void showPreview(draft)} data-testid="offer-edit-preview">{busy || "Preview with my changes"}</Button>}><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep("preview")}>Back</Button>
+      {edited ? <Button variant="outline" disabled={Boolean(busy)} onClick={() => { setEdited(null); void showPreview(null); }} data-testid="offer-edit-discard">Discard my changes</Button> : null}</LastStepButtons>;
+    if (resend || source === "upload") return <>{cancel}<FinalButton icon="ri-send-plane-line" disabled={!ready || Boolean(busy)} onPress={() => void send()} data-testid="offer-send-confirm">{busy || (resend ? "Send again" : "Send offer")}</FinalButton></>;
     return <>{cancel}<Button variant="outline" disabled={!ready || Boolean(busy)} onClick={() => void showPreview(edited)} data-testid="offer-preview-next">Show the letter</Button>
-      <Button icon="ri-send-plane-line" disabled={!ready || Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send offer"}</Button></>;
+      <FinalButton icon="ri-send-plane-line" disabled={!ready || Boolean(busy)} onPress={() => void send()} data-testid="offer-send-confirm">{busy || "Send offer"}</FinalButton></>;
   })();
 
   return (

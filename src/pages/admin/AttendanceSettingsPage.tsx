@@ -9,6 +9,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import OfficeQr from "@/components/attendance/OfficeQr";
 import NoticeText from "@/components/attendance/NoticeText";
 import { attConfig, mb, saveConfig, storagePerMonth, uploadRelease, whereAmI, type AttConfig, type AttRules, type AttSettings, type BreakRule } from "@/lib/attendance";
+import { listLocations, type HrLocation } from "@/lib/hrmsApi";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
 import { fmtDate, fmtDateTime, weekdayNames, WEEKDAY_SHORT } from "@/lib/hrTime";
 import { showTime12 } from "@/lib/attendanceTable";
@@ -75,6 +76,9 @@ function DivisionDrawer({ division, config, busy, save, onClose }: { division: A
   const [name, setName] = useState(division?.name ?? "");
   const [address, setAddress] = useState(division?.address ?? "");
   const [state, setState] = useState(division?.state ?? "NSW");
+  // HR-JOB-FORM-TIDY (owner 2026-12-30): a department of this division fills in this work location on a Job form
+  const [place, setPlace] = useState(division?.locationId ?? ""), [places, setPlaces] = useState<HrLocation[]>([]);
+  useEffect(() => { let live = true; listLocations().then((l) => { if (live) setPlaces(l); }, () => undefined); return () => { live = false; }; }, []);
   const [active, setActive] = useState(division?.active ?? true);
   const [from, setFrom] = useState(today);
   const [r, setR] = useState<AttRules>(division?.rules ?? { ...model?.rules, lat: undefined, lng: undefined, radius: 150, outside: "block", timeZone: "Australia/Sydney", breaks: (model?.rules.breaks ?? []).map((b) => ({ ...b })) });
@@ -84,11 +88,12 @@ function DivisionDrawer({ division, config, busy, save, onClose }: { division: A
   const here = async () => { setNote("Finding this device…"); const p = await whereAmI(); if (!p) { setNote("This device gave no location."); return; } set({ lat: Number(p.lat.toFixed(6)), lng: Number(p.lng.toFixed(6)) }); setNote(`Set to where this device is now (accurate to ${Math.round(p.accuracy)} m). Check it on the map.`); };
   const point = r.lat != null && r.lng != null;
   return <Modal open width="max-w-2xl" title={division ? division.name : "Add a division"} onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button>
-    <Button disabled={busy || !name.trim() || !point} onClick={() => void save("division", { ...(division ? { id: division.id } : {}), name, address, state, active, ...(changed ? { startsOn: from, rules: r } : {}) }, onClose)} data-testid="save-division">Save</Button></>}>
+    <Button disabled={busy || !name.trim() || !point} onClick={() => void save("division", { ...(division ? { id: division.id } : {}), name, address, state, active, locationId: place || null, ...(changed ? { startsOn: from, rules: r } : {}) }, onClose)} data-testid="save-division">Save</Button></>}>
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2"><Field label="Name" required><TextInput value={name} maxLength={80} onChange={(e) => setName(e.target.value)} data-testid="division-name" /></Field>
         <Field label="State" hint="For its public holidays"><Select value={state} onChange={(e) => setState(e.target.value)}>{STATES.map((s) => <option key={s}>{s}</option>)}</Select></Field></div>
       <Field label="Address"><TextInput value={address} maxLength={200} onChange={(e) => setAddress(e.target.value)} /></Field>
+      <Field label="Work location" hint="Filled in on a Job form when a department of this division is chosen."><Select value={place} onChange={(e) => setPlace(e.target.value)} data-testid="division-location"><option value="">Not linked</option>{places.filter((l) => l.isActive || l.id === place).map((l) => <option key={l.id} value={l.id}>{l.name}{l.isActive ? "" : " (inactive)"}</option>)}</Select></Field>
       <Toggle checked={active} onChange={setActive} label="Active" />
       <hr className="border-background-200" />
       <Field label="Everything below applies from" hint="Past days are never changed."><TextInput type="date" min={today} value={from} required onChange={(e) => setFrom(e.target.value)} /></Field>

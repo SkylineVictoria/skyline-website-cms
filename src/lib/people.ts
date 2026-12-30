@@ -1,6 +1,7 @@
 // STAFF-USERS (owner 2026-12-24): one list of people for Users & Permissions and Employees. The database matches a staff record and an admin-site user
 // (same login, else same email), counts them once and decides every change; this file holds the calls and the words the screens use.
 // rule-policy: technical staff-users 2026-12-24 owner (STAFF-USERS): screen types, labels and filters; the rules are in the database and fixedRules.ts.
+import type { Leaving } from "@/lib/leaving";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 export type LoginState = "active" | "invited" | "none";
@@ -8,6 +9,7 @@ export type SystemAccess = "Admin" | "Editor" | "none";
 export interface Person {
   key: string; staffId: string | null; staffNumber: string | null; staffStatus: "active" | "inactive" | null; staffRole: string | null; staffLinked: boolean; staffStage: string | null;
   cmsId: string | null; cmsRole: "Admin" | "Editor" | null; cmsStatus: string | null; rtoManager: boolean; name: string; email: string; active: boolean; matchedBy: "login" | "email" | null;
+  /** A last working day is set (HR-JOB-FORM-TIDY). */ leaving?: Leaving | null;
   jobTitle: string | null; photo: string | null; finance: string[]; login: LoginState; lastSignInAt: string | null; mfa: boolean; me: boolean;
 }
 export interface PeopleCounts { people: number; staff: number; admins: number; both: number; noLogin: number; inactive: number; duplicates: number }

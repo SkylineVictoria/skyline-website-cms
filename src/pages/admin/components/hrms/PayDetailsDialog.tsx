@@ -8,12 +8,14 @@ import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
 import { adminSavePayDetails, staffAdminActions, StaffAdminError, type OnboardingPayDetails, type PayDetailsForm, type StaffAdminResult, type StaffOnboarding } from "@/lib/staffApi";
 import { offerLetterContext } from "@/lib/hrTemplatesApi";
 import { offerTemplateFor, usePdfUrl } from "@/pages/admin/components/hrms/offerLetterPick";
+import { DepartmentPick, TitlePick } from "./JobPicks";
 import { payDetailsProblems, weeklyHoursRequired, type PayDetailsInput } from "@/lib/staffStatus";
 
 // OFFER-DETAILS-TRIM (owner 2026-12-09: "remove reporting manager, department, award, find reporting manager, Xero employee id; remove work
 // location since it is fixed, always use the SLIT address; hours per week is not needed"): the work location is the RTO's own (the active HR
 // location, shown as text); department, award, manager and Xero id are not asked (saved values are kept); hours per week shows only when the
 // rule hrms.staff_weekly_hours_required needs it for the job type.
+// HR-JOB-FORM-TIDY (owner 2026-12-30): the department is asked again, from the one list of HR settings, and fills in the work location, which can be changed.
 // rule-policy: technical offer-details-trim 2026-12-09 owner (OFFER-DETAILS-TRIM): fewer fields on the offer details; the database checks are unchanged. No configurable value.
 const fixedLocation = (c: OnboardingPayDetails) => c.locations.find((l) => l.isActive) ?? null;
 
@@ -36,7 +38,7 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
   const e = current.employment;
   const p = current.pay;
   const [form, setForm] = useState<PayDetailsForm>({
-    jobTitle: e?.jobTitle || position || "", department: e?.department ?? "", employmentType: e?.employmentType === "casual" ? "" : (e?.employmentType ?? ""), startDate: e?.joiningDate ?? "",
+    jobTitle: e?.jobTitle || position || "", departmentId: e?.departmentId ?? "", employmentType: e?.employmentType === "casual" ? "" : (e?.employmentType ?? ""), startDate: e?.joiningDate ?? "",
     locationId: e?.locationId || fixedLocation(current)?.id || "", managerId: e?.managerId ?? "", payBasis: p.payBasis ?? "", rate: p.rate === null || p.rate === undefined ? "" : String(p.rate),
     // PAY-FORTNIGHTLY-DEFAULT (owner 2026-12-22, "fortnighty should be default"): a new offer starts on the fortnightly schedule; Monthly stays a choice.
     // rule-policy: technical pay-fortnightly-default 2026-12-22 owner (PAY-FORTNIGHTLY-DEFAULT): preselected choice only; the admin can change it; no configurable value.
@@ -46,7 +48,7 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
     // no courseIds is sent, so the saved courses stay as they are.
   });
   const [problems, setProblems] = useState<Partial<Record<keyof PayDetailsInput, string>>>({});
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [filled, setFilled] = useState("");
   const [busy, setBusy] = useState(false);
   // Owner 2026-12-09: a field's error goes away as soon as it is filled in.
   const patch = (next: Partial<PayDetailsForm>) => setForm((f) => {
@@ -128,8 +130,13 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
       <div className="space-y-4" data-testid="pay-details-dialog">
         {/* // rule-policy: technical job-types-au 2026-12-22 owner (JOB-TYPES-AU): display / design data; no configurable value. */}
         <p className="text-sm text-foreground-700">These details fill the offer letter (the Full-time or Part-time contract letter by job type; company details come from Website settings) and set the person up for payroll. {onSent ? <>Preview offer shows the letter exactly as they will receive it; Save and send offer emails it with their sign-in link.</> : <>Nothing is sent when you save: the offer goes once their documents are approved.</>}</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {position && !e?.jobTitle ? null : <div><Field label="Position (job title)" required><TextInput maxLength={150} value={form.jobTitle} onChange={(ev) => patch({ jobTitle: ev.target.value })} aria-invalid={Boolean(problems.jobTitle)} data-testid="pay-job-title" /></Field>{problem("jobTitle")}</div>}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {position && !e?.jobTitle ? null : <div><TitlePick label="Position (job title)" required value={form.jobTitle} onChange={(jobTitle) => patch({ jobTitle })} disabled={busy} invalid={Boolean(problems.jobTitle)} testId="pay-job-title" />{problem("jobTitle")}</div>}
+          <DepartmentPick value={form.departmentId} hint={e?.departmentId ? undefined : e?.department} disabled={busy} problem={problems.departmentId} testId="pay-department"
+            onChange={(d) => { patch({ departmentId: d.id, ...(d.locationId ? { locationId: d.locationId } : {}) }); setFilled(d.locationId ? d.division : ""); }} />
+          <div><Field label="Work location" required hint={filled ? `Filled in from ${filled}. You can change it.` : undefined}><Select value={form.locationId} onChange={(ev) => { patch({ locationId: ev.target.value }); setFilled(""); }} aria-invalid={Boolean(problems.locationId)} data-testid="pay-location">
+            <option value="">Choose…</option>{current.locations.filter((l) => l.isActive || l.id === form.locationId).map((l) => <option key={l.id} value={l.id}>{l.name}{l.isActive ? "" : " (inactive)"}</option>)}
+          </Select></Field>{problem("locationId")}</div>
           <div><Field label="Job type" required><Select value={form.employmentType} onChange={(ev) => patch({ employmentType: ev.target.value as PayDetailsForm["employmentType"] })} aria-invalid={Boolean(problems.employmentType)} data-testid="pay-employment-type">
             <option value="">Choose…</option>{typeOptions(OFFER_EMPLOYMENT_TYPES, form.employmentType).map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as keyof typeof EMPLOYMENT_TYPE_LABEL] ?? t}</option>)}
           </Select></Field>{problem("employmentType")}</div>

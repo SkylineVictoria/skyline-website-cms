@@ -11,6 +11,8 @@ import { Steps } from "@/pages/admin/components/cohorts-simple/batchKit";
 import LoadingState from "@/components/ui/LoadingState";
 import ReasonBox from "@/components/ui/ReasonBox";
 import AddressFields from "@/components/shared/wizard/AddressFields";
+import FinalButton, { LastStepButtons } from "@/components/hr/FinalButton";
+import { TitlePick } from "./JobPicks";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { getPayroll, previewPayroll, savePayroll, xeroCall, xeroMap, type Payroll, type PayrollInput, type TaxForm, type XeroAddResult, type XeroArrived, type XeroStaff } from "@/lib/hrmsApi";
@@ -64,7 +66,7 @@ function formOf(d: Payroll): Form {
 }
 
 /** Boxes that are saved beside the part "job": the rest of the job (HR-PEOPLE-CLEAR). */
-export interface PayBeside { body: ReactNode; save: (jobTitle: string) => Promise<unknown> }
+export interface PayBeside { body: ReactNode; /** What is missing there, said under its own box; nothing is saved then. */ check: () => string; save: (jobTitle: string) => Promise<unknown> }
 export interface PayrollFormView { title: string; body: ReactNode; footer: ReactNode; busy: boolean; fresh: string }
 /** The content of the Payroll drawer, so that it can follow another step in the same drawer. */
 export function usePayrollForm({ profileId, added, part, person, beside, onClose, onDone }: { profileId: string | null; /** They were just added or activated: the form may wait. */ added?: boolean; /** Only this part, for the card it belongs to; otherwise the steps. */ part?: PayPart; /** Their name and email, changed with the parts "personal" and "contact". */ person?: PayPerson; beside?: PayBeside; onClose: () => void; onDone?: (text: string) => void }): PayrollFormView {
@@ -122,10 +124,7 @@ export function usePayrollForm({ profileId, added, part, person, beside, onClose
 
   const finish = (text: string) => { onDone?.(text); onClose(); };
   /** Opens a step and starts at its top. */
-  // Save takes the place of Next: it waits half a second on the last step, so a quick second press on Next never saves
-  const [arriving, setArriving] = useState(false);
-  useEffect(() => { if (!arriving) return; const wait = window.setTimeout(() => setArriving(false), 500); return () => window.clearTimeout(wait); }, [arriving]);
-  const go = (n: number) => { setAt(n); setArriving(n === LAST); window.requestAnimationFrame(() => { const el = top.current; el?.scrollIntoView({ block: "start" }); el?.querySelector<HTMLElement>(`[data-step="${n}"]`)?.focus({ preventScroll: true }); }); };
+  const go = (n: number) => { setAt(n); window.requestAnimationFrame(() => { const el = top.current; el?.scrollIntoView({ block: "start" }); el?.querySelector<HTMLElement>(`[data-step="${n}"]`)?.focus({ preventScroll: true }); }); };
   /** A box that is wrong is on this step: it is opened, and its text becomes a box. */
   const wrong = (found: Record<string, string>) => { setProblems(found); const keys = Object.keys(found); if (steps && keys.length) setAt(Math.min(...keys.map(stepOf))); if (keys.some((k) => k.startsWith("extra"))) setMore(true); setTries((n) => n + 1); };
   /** Next checks this step only. A blank box stops once: the second press leaves it for later. */
@@ -145,11 +144,22 @@ export function usePayrollForm({ profileId, added, part, person, beside, onClose
     if (!profileId || !form || !d) return;
     const badNumber = typing ? tfnProblem(tfn) : "", moved = !!h?.startDate && form.startDate !== h.startDate;
     // the number is never kept: a forgotten tick would lose it
-    if (typing && !badNumber && x?.isDemo && wants && !x.person?.demoOk && !ok) { if (steps) setAt(LAST); setProblems((old) => ({ ...old, demo: "Tick this box first. Without it nothing goes to Xero, and the tax file number you typed would be lost." })); setTries((n) => n + 1); setAsked(true); return; }
+    let goes = wants;
+    // the last change is still being checked: Save waits for that answer, it never judges older ones
+    if (typing && !badNumber && looking && x?.isDemo && !x.person?.demoOk && !ok) {
+      setBusy("Checking"); setError("");
+      try {
+        const r = await previewPayroll(profileId, input(true)), them = r.xero.person; setX(r.xero);
+        if (Object.keys(r.errors).length) { wrong(r.errors); setAsked(true); return; }
+        goes = using && !notNow(r.xero) && (xeroMatched(r.xero) || (!(them?.missingFields ?? []).some((m) => m.field !== "tfn") && !(found ?? them?.candidates ?? []).length));
+      } catch (e) { setError(messageOf(e)); setTries((n) => n + 1); return; } finally { setBusy(""); }
+    }
+    if (typing && !badNumber && x?.isDemo && goes && !x.person?.demoOk && !ok) { if (steps) setAt(LAST); setProblems((old) => ({ ...old, demo: "Tick this box first. Without it nothing goes to Xero, and the tax file number you typed would be lost." })); setTries((n) => n + 1); setAsked(true); return; }
     if (badNumber || (moved && reasonMissing(form.startReason))) { wrong({ ...problems, ...(badNumber ? { tfn: badNumber } : {}), ...(moved && reasonMissing(form.startReason) ? { startReason: "Write why the start date changes." } : {}) }); setAsked(true); return; }
     // their name and email are kept beside the payroll details: checked first, saved after the rest is known to be right
     const named = !!person && ((part === "personal" && (who.firstName.trim() !== person.firstName || who.lastName.trim() !== person.lastName)) || (part === "contact" && who.email.trim().toLowerCase() !== person.email));
     if (named) { const found = employeeProblems({ ...who, phone: "" }); delete found.phone; if (Object.values(found).some(Boolean)) { wrong(found as Record<string, string>); return; } }
+    if (beside?.check()) { setTries((n) => n + 1); return; }
     setBusy("Saving"); setError(""); setFailed(""); setAsked(true); let changed = false;
     // what this screen showed as Xero's values: a change there since then stops the update
     const seen = Object.fromEntries(rows.map((c) => [c.field, c.there]));
@@ -203,7 +213,7 @@ export function usePayrollForm({ profileId, added, part, person, beside, onClose
   const there = (field: string, take?: () => void) => { const c = using && matched ? rows.find((r) => r.field === field) : undefined; if (!c?.there || c.state === "same" || c.state === "unread") return null;
     return <p className="mt-1 text-xs text-foreground-700" data-testid={`payroll-xero-${field}`}>Xero now: {detailText(field, c.there)}{c.note ? `. ${c.note}.` : ""}{take && c.fill ? <> <button type="button" className={LINK} disabled={off} onClick={take} data-testid={`payroll-take-${field}`}>Use Xero's</button></> : null}</p>; };
   const now = d.inXeroNow, need = using;
-  const text = (key: "jobTitle" | "rate" | "hoursWeek" | "dateOfBirth" | "startDate", label: string, props: Record<string, unknown> = {}, hint?: string) => <div><Field label={label} required={need} hint={hint}><TextInput value={form[key]} disabled={off} aria-invalid={!!problems[key]} onChange={(e) => { patch({ [key]: e.target.value }); if (key === "startDate") setWarning(""); }} data-testid={`payroll-${key}`} {...props} /></Field>{bad(key)}{key === "rate" ? there("pay", now?.pay?.amount ? () => { setOpened((o) => [...o, "rate"]); patch({ payBasis: now.pay!.kind === "salary" ? "salary" : "hourly", rate: now.pay!.amount, ...(now.pay!.hoursWeek ? { hoursWeek: now.pay!.hoursWeek } : {}) }); } : undefined) : key === "hoursWeek" ? null : there(key, () => { setOpened((o) => [...o, key]); patch({ [key]: String(now?.[key] ?? "") }); })}</div>;
+  const text = (key: "rate" | "hoursWeek" | "dateOfBirth" | "startDate", label: string, props: Record<string, unknown> = {}, hint?: string) => <div><Field label={label} required={need} hint={hint}><TextInput value={form[key]} disabled={off} aria-invalid={!!problems[key]} onChange={(e) => { patch({ [key]: e.target.value }); if (key === "startDate") setWarning(""); }} data-testid={`payroll-${key}`} {...props} /></Field>{bad(key)}{key === "rate" ? there("pay", now?.pay?.amount ? () => { setOpened((o) => [...o, "rate"]); patch({ payBasis: now.pay!.kind === "salary" ? "salary" : "hourly", rate: now.pay!.amount, ...(now.pay!.hoursWeek ? { hoursWeek: now.pay!.hoursWeek } : {}) }); } : undefined) : key === "hoursWeek" ? null : there(key, () => { setOpened((o) => [...o, key]); patch({ [key]: String(now?.[key] ?? "") }); })}</div>;
   const home = (next: Partial<Form["address"]>) => { patch({ address: { ...form.address, ...next } }); clear(...HOME_KEYS); };
   const bank = (key: "accountName" | "bsb" | "accountNumber" | "statementText", label: string, props: Record<string, unknown> = {}) => <div><Field label={label} required={need && !h.bank.last3 && key !== "statementText"}><TextInput value={form.bank[key]} disabled={off} autoComplete="off" aria-invalid={!!problems[key]} onChange={(e) => { patch({ bank: { ...form.bank, [key]: e.target.value } }); clear("accountName", "bsb", "accountNumber", "statementText"); }} data-testid={`payroll-${key}`} {...props} /></Field>{bad(key)}</div>;
   const moved = !!h.startDate && form.startDate !== h.startDate, inXeroTfn = rows.find((c) => c.field === "tfn")?.there === "In Xero", tfnNow = numberOnly && inXeroTfn && !h.tax.tfnGivenAt ? "In Xero" : tfnText(h.tax, inXeroTfn), taxAsk = (f: keyof TaxForm) => (h.tax.whm ? f === "studyLoan" || f === "tfn" || (f === "jobType" && !h.tax.jobType) : f === "jobType" ? !h.tax.jobType : true);
@@ -236,7 +246,7 @@ export function usePayrollForm({ profileId, added, part, person, beside, onClose
     {h.address.line1 && form.address.line1 === h.address.line1 && !(form.address.suburb && form.address.state && form.address.postcode) ? <p className="mt-1 text-xs text-foreground-700" data-testid="payroll-address-part">Saved now, not complete: {[h.address.line2, h.address.line1, h.address.suburb, h.address.state, h.address.postcode].filter(Boolean).join(", ")}</p> : null}
     {there("address", now?.address ? () => { setPhoneKey((n) => n + 1); home({ line1: now.address!.line1 ?? "", line2: now.address!.line2 ?? "", suburb: now.address!.suburb ?? "", state: now.address!.state ?? "", postcode: now.address!.postcode ?? "" }); } : undefined)}</div>;
   const inXeroTick = contractor ? null : <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary-500" checked={form.inXero} disabled={off} onChange={(e) => patch({ inXero: e.target.checked })} data-testid="payroll-in-xero" /><span><b className="font-semibold">Paid through Xero payroll</b><span className="block text-foreground-600">Off: everything is saved in Skyline and nothing goes to Xero.</span></span></label>;
-  const jobBoxes = <>{known("jobTitle", "Job title", h.jobTitle, text("jobTitle", "Job title", { maxLength: 150 }))}{d.active ? known("startDate", "Start date", day(h.startDate), text("startDate", "Start date", { type: "date" })) : null}
+  const jobBoxes = <>{known("jobTitle", "Job title", h.jobTitle, <div><TitlePick value={form.jobTitle} onChange={(jobTitle) => patch({ jobTitle })} disabled={off} required={need} invalid={!!problems.jobTitle} testId="payroll-jobTitle" />{bad("jobTitle")}{there("jobTitle")}</div>)}{d.active ? known("startDate", "Start date", day(h.startDate), text("startDate", "Start date", { type: "date" })) : null}
       {moved ? <div className="sm:col-span-2"><ReasonBox rows={2} value={form.startReason} onChange={(startReason) => patch({ startReason })} label="Why the start date changes" testId="payroll-startReason" />{bad("startReason")}</div> : null}
       {warning ? <div className="sm:col-span-2"><Message strong title={warning} testId="payroll-warning">Check the date, or press Save anyway.</Message></div> : null}</>;
   const jobPay = part_("payroll-job", "", <>
@@ -293,9 +303,11 @@ export function usePayrollForm({ profileId, added, part, person, beside, onClose
     {Object.values(problems).some(Boolean) && asked ? <p role="alert" className={ALERT} data-testid="payroll-check">Nothing was saved. Check the {steps ? "boxes" : "box"} marked above.</p> : null}
   </div>;
   const saving = part || at === LAST || warning || failed, size = part ? "sm" as const : "md" as const;
-  const footer = <><Button variant="outline" size={size} disabled={off} onClick={onClose} data-testid="payroll-cancel">{added && !saves ? "Later" : failed ? "Close" : "Cancel"}</Button>
-    {steps && at > 0 ? <Button variant="outline" disabled={off} onClick={() => go(at - 1)} data-testid="payroll-back">Back</Button> : null}
-    {saving ? <Button key="save" size={size} disabled={off || emailStops || arriving} onClick={() => void save()} data-testid="payroll-save">{off ? `${busy}…` : warning ? "Save anyway" : (failed || (p?.pending && !p.pending.sending)) && !dirty ? "Retry" : "Save"}</Button> : <Button key="next" disabled={off} onClick={() => void next()} data-testid="payroll-next">{off ? `${busy}…` : "Next"}</Button>}</>;
+  const others = <><Button variant="outline" size={size} disabled={off} onClick={onClose} data-testid="payroll-cancel">{added && !saves ? "Later" : failed ? "Close" : "Cancel"}</Button>
+    {steps && at > 0 ? <Button variant="outline" disabled={off} onClick={() => go(at - 1)} data-testid="payroll-back">Back</Button> : null}</>;
+  // the last step: Save is apart, and the place of Next stays empty (FinalButton.tsx)
+  const final = <FinalButton size={size} disabled={off || emailStops} onPress={() => void save()} data-testid="payroll-save">{off ? `${busy}…` : warning ? "Save anyway" : (failed || (p?.pending && !p.pending.sending)) && !dirty ? "Retry" : "Save"}</FinalButton>;
+  const footer = !saving ? <>{others}<Button key="next" disabled={off} onClick={() => void next()} data-testid="payroll-next">{off ? `${busy}…` : "Next"}</Button></> : steps ? <LastStepButtons final={final}>{others}</LastStepButtons> : <>{others}{final}</>;
   return { title, body, footer, busy: off, fresh: String(saves) };
 }
 

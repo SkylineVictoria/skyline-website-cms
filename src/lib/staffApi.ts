@@ -1,6 +1,7 @@
 import type { StaffForm } from "@/lib/staffForm";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { hrNumber } from "@/lib/hrRules";
+import type { Leaving } from "@/lib/leaving";
 import type { StaffDocCategory, StaffDocReview, StaffRole, StaffStatus } from "@/lib/staffStatus";
 
 export type { StaffDocCategory } from "@/lib/staffStatus";
@@ -32,6 +33,7 @@ export interface StaffEvent { from: StaffStatus | null; to: StaffStatus; actorKi
 /** hr.employment (HR-02j): the employment details; the joining date is set at activation. */
 export interface StaffEmployment {
   department: string; jobTitle: string; employmentType: "full_time" | "part_time" | "contract" | "casual" | null; joiningDate: string | null;
+  /** The department of HR settings (HR-JOB-FORM-TIDY); null while only a name was typed. */ departmentId?: string | null; managerEmail?: string | null;
   managerId: string | null; managerName: string | null; workLocation: string; candidateId: string | null; since: string;
   /** The work location from HRMS > Locations (null while none is chosen) and the pay type, i.e. the pay schedule's frequency. */
   locationId: string | null; payType: "fortnightly" | "monthly" | null;
@@ -125,7 +127,7 @@ export async function staffAccessState(): Promise<StaffStatus | "none"> {
 export interface StaffListRow {
   id: string; name: string; email: string; phone: string; status: StaffStatus; requestedRole: StaffRole | null; role: StaffRole | null;
   submittedAt: string | null; updatedAt: string; docs: StaffDocSummary; hasResume?: boolean; inviteExpiresAt?: string | null; emailFailed?: boolean; jobTitle?: string | null;
-  department?: string; joiningDate?: string | null; employmentType?: string | null;
+  department?: string; joiningDate?: string | null; employmentType?: string | null; /** A last working day is set. */ leaving?: Leaving | null;
 }
 /** A job application on the person's record (HR-02i/j): Careers or a manual candidate, with its recruitment stage. */
 export interface StaffJobApplication {
@@ -149,20 +151,13 @@ export interface StaffDetail {
   /** STUDIO-FORMS-REST: the added questions of the registration form this person started with, and their answers. */ registrationForm?: StaffForm | null;
 }
 /** The editable employment fields (hr_admin_staff_employment_save); the joining date is set at activation, not here. */
-export interface StaffEmploymentForm { department: string; jobTitle: string; employmentType: "full_time" | "part_time" | "contract" | "casual" | ""; managerId: string; locationId: string }
+export interface StaffEmploymentForm { departmentId: string; jobTitle: string; employmentType: "full_time" | "part_time" | "contract" | "casual" | ""; managerId: string; locationId: string }
 
 /** One or more statuses (p_statuses); an empty list means every status. */
 export async function adminListStaff(statuses: readonly StaffStatus[], search: string, limit = 50, offset = 0): Promise<{ total: number; rows: StaffListRow[] }> {
   const { data, error } = await supabase.rpc("hr_admin_staff_list", { p_statuses: statuses.length ? statuses : null, p_search: search || null, p_limit: limit, p_offset: offset });
   if (error) fail(error, "The staff list could not be loaded.");
   return data as { total: number; rows: StaffListRow[] };
-}
-
-/** Change a staff record's name, email and (optionally) mobile. The email cannot change once the person has a login. */
-export async function adminEditStaff(id: string, firstName: string, lastName: string, email: string, phone: string): Promise<void> {
-  // rule-policy: technical rpc-call Passes the edited fields to hr_admin_staff_edit, which checks them.
-  const { error } = await supabase.rpc("hr_admin_staff_edit", { p_id: id, p_first_name: firstName, p_last_name: lastName, p_email: email, p_phone: phone || null });
-  if (error) fail(error, "The details could not be saved.");
 }
 
 /** Delete a staff record that is not Active (the database refuses anyone with work or signing records), then its files. */
@@ -279,7 +274,19 @@ async function adminRpc(name: string, args: Record<string, unknown>, fallback: s
   return data as StaffDetail;
 }
 /** `removeAccess`: for someone who is also an Admin or Editor, whether that access goes too; null is refused by the database for them (STAFF-USERS). */
-export const adminDeactivateStaff = (id: string, note: string, removeAccess: boolean | null = null) => adminRpc("hr_admin_staff_deactivate", { p_id: id, p_note: note || null, p_remove_access: removeAccess }, "That could not be done.");
+/** `lastDay`: today makes them inactive at once, a later day after it is over (HR-JOB-FORM-TIDY); saving again changes the day. */
+export const adminDeactivateStaff = (id: string, note: string, removeAccess: boolean | null, lastDay: string) => adminRpc("hr_admin_staff_deactivate", { p_id: id, p_note: note || null, p_remove_access: removeAccess, p_last_day: lastDay || null }, "That could not be done.");
+/** They stay: the last working day is removed. */
+export const adminKeepActive = (id: string) => adminRpc("hr_admin_staff_keep_active", { p_id: id }, "That could not be done.");
+export interface LeavingPreview {
+  /** Today in Melbourne. */ today: string; /** After the last day; from today when that is today. */ classes: number; firstClass: string | null; onlyTrainerOf: string | null;
+  leave: { type: string; from: string; to: string; status: "pending" | "approved"; after: boolean }[]; /** Pay periods with hours that nobody approved yet. */ hours: { from: string; to: string }[]; requests: number;
+}
+export async function adminLeavingPreview(id: string, lastDay: string | null): Promise<LeavingPreview> {
+  const { data, error } = await supabase.rpc("hr_admin_staff_leaving_preview", { p_id: id, p_last_day: lastDay });
+  if (error) fail(error, "Their classes, leave and hours could not be read.");
+  return data as LeavingPreview;
+}
 /** `jobType`: needed for somebody who has none yet (HR-CASUAL-LEAVE). */
 export const adminReactivateStaff = (id: string, note: string, jobType = "") => adminRpc("hr_admin_staff_activate", { p_id: id, p_note: note || null, ...(jobType ? { p_job_type: jobType } : {}) }, "That could not be done.");
 export const adminReopenStaff = (id: string, note: string) => adminRpc("hr_staff_reopen", { p_id: id, p_note: note }, "That could not be done.");
@@ -345,7 +352,7 @@ export async function adminOnboardingCheck(id: string, section: OnboardingSectio
 
 /** The pay details form (hr_admin_onboarding_pay_save): everything the offer letter and payroll need, validated again by the database. */
 export interface PayDetailsForm {
-  jobTitle: string; department: string; employmentType: "full_time" | "part_time" | "contract" | ""; startDate: string; locationId: string; managerId: string;
+  jobTitle: string; departmentId: string; employmentType: "full_time" | "part_time" | "contract" | ""; startDate: string; locationId: string; managerId: string;
   payBasis: "hourly" | "salary" | ""; rate: string; payScheduleId: string; hoursPerWeek: string; award: string;
   /** COURSE-TRAINERS: optional, the courses they teach (saved as confirmed, source onboarding). */
   courseIds?: string[];

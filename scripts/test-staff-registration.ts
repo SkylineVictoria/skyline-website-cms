@@ -3809,7 +3809,7 @@ test("simple employees: validation, file checks, upload path, two statuses", asy
   assert.equal(emp.mobileProblem("+6141234"), phone.MOBILE_MESSAGE);
   assert.equal(emp.mobileProblem("+9112"), phone.MOBILE_MESSAGE);
   assert.equal(phone.formatPhone("+61412345678"), "0412 345 678");
-  assert.ok(read("src/pages/admin/components/EmployeeFormDialog.tsx").includes("<PhoneInput"), "the form uses the student / agent phone field");
+  assert.ok(read("src/pages/admin/components/hrms/usePayrollForm.tsx").includes("<PhoneInput"), "the mobile on Details uses the student / agent phone field"); // HR-JOB-FORM-TIDY: edited there only
   const phoneSql = read("supabase/migrations/20261110190000_hr_employee_phone_like_students.sql");
   assert.ok(phoneSql.includes("'^\\+61[1-9]\\d{8}$'") && phoneSql.includes("Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678."), "the database uses the same rule and message");
   assert.equal(emp.employeeFileProblem({ type: "application/pdf", size: 1000, name: "a.pdf" }), null);
@@ -3864,10 +3864,11 @@ test("onboarding: only the step that is next is offered, and every stage has its
 });
 
 test("pay details form: every field is checked, the same way as the database", () => {
-  const ok = { jobTitle: "Trainer", employmentType: "full_time", startDate: "2026-12-01", payBasis: "hourly", rate: "42.50", payScheduleId: "s-1", hoursPerWeek: "38", locationId: "l-1" };
+  const ok = { jobTitle: "Trainer", employmentType: "full_time", startDate: "2026-12-01", payBasis: "hourly", rate: "42.50", payScheduleId: "s-1", hoursPerWeek: "38", locationId: "l-1", departmentId: "d-1" };
   const check = (over: Record<string, string>) => staffStatusLib.payDetailsProblems({ ...ok, ...over }, "2026-11-10");
   assert.deepEqual(check({}), {});
   assert.ok(check({ jobTitle: " " }).jobTitle);
+  assert.equal(check({ departmentId: "" }).departmentId, "Choose their department.", "HR-JOB-FORM-TIDY: the offer details need a department");
   assert.ok(check({ employmentType: "casual" }).employmentType, "there is no offer letter for casual staff: Casual is only for people who work here already (HR-CASUAL-LEAVE)");
   assert.deepEqual(check({ employmentType: "contract" }), {}, "contract is a job type");
   assert.equal(check({ locationId: "" }).locationId, "Choose the work location.", "the work location comes from HRMS > Locations and is required");

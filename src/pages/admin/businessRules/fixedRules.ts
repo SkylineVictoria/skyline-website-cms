@@ -1422,4 +1422,6 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "The RTO Manager permission counts only at the organisation that gave it", why: "Somebody who works at two organisations can be RTO Manager at one and not at the other. The first administrator of a new organisation gets the permission by itself.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "Every organisation has its own student numbers", why: "A student number starts with the organisation's own letters and counts from 1 there. SLIT's numbers keep starting with SK.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "documents", name: "A new organisation starts with its own standard letterhead", why: "Document Studio of a new organisation has a plain header, footer and letterhead that print its own logo, address and codes. Change them or make new ones at any time.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

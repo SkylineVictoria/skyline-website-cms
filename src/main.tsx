@@ -1,4 +1,4 @@
-import { openRto, type RtoState } from './lib/rto'
+import { askRto, openRto, type RtoState } from './lib/rto'
 
 /**
  * MULTI-TENANT: which organisation this web address belongs to is settled before anything else of the app is loaded, so no screen, text or setting of
@@ -15,9 +15,9 @@ function stop(state: RtoState) {
   stopped = true
   const root = document.getElementById('root')
   if (root && state !== 'offline') root.remove()
-  let boot = document.getElementById('boot')
-  if (!boot) { boot = document.createElement('div'); boot.id = 'boot'; document.body.appendChild(boot) }
-  boot.classList.remove('boot-hide')
+  // a new box: the app may be about to take the first one away
+  document.getElementById('boot')?.remove()
+  const boot = document.createElement('div'); boot.id = 'boot'; document.body.appendChild(boot)
   const [title, text] = SAY[state]
   document.title = title
   const h = document.createElement('p'), p = document.createElement('p')
@@ -37,6 +37,10 @@ async function begin() {
   }
   if (stopped) { const shown = document.getElementById('boot'); if (shown && boot) shown.replaceWith(boot); stopped = false }
   // The app itself did not arrive (a dropped connection, or a new version was just published): say so and open the page again by itself.
-  try { await import('./start') } catch { stop('offline'); window.setTimeout(() => { window.location.reload() }, 5000) }
+  try { await import('./start') } catch { stop('offline'); window.setTimeout(() => { window.location.reload() }, 5000); return }
+  // A page that stays open notices within minutes that the organisation was paused; the server refuses its requests at once either way.
+  let asked = Date.now()
+  const again = () => { if (document.hidden || stopped || Date.now() - asked < 120_000) return; asked = Date.now(); void askRto().then(({ state }) => { if (state === 'inactive' || state === 'unknown') stop(state) }) }
+  window.setInterval(again, 240_000); document.addEventListener('visibilitychange', again)
 }
 void begin()

@@ -1332,6 +1332,15 @@ test("PAYROLL-ONE-PLACE: leave over two pay periods is one application with the 
   const seen = await xeroWorld({ leave: [{ LeaveApplicationID: "L9", EmployeeID: "X1", LeaveTypeID: "ANNUAL", StartDate: toDate("2026-12-24"), EndDate: toDate("2026-12-30"), LeavePeriods: [{ NumberOfUnits: 15.2, LeavePeriodStatus: "SCHEDULED" }, { NumberOfUnits: 22.8, LeavePeriodStatus: "PROCESSED" }] }] }); await seen.call({ action: "preview", periodId: PERIOD });
   assert.deepEqual(seen.of("hr_xero_leave_seen")[0].p_found, [{ applicationId: "L9", xeroEmployeeId: "X1", leaveTypeId: "ANNUAL", from: "2026-12-24", to: "2026-12-30", hours: 38, status: "SCHEDULED" }]);
 });
+test("HR-CASUAL-LEAVE-2: compassionate and jury leave of a casual reach Xero as unpaid leave, never on a paid leave type", async () => {
+  // what the database hands over: a casual under the match of Unpaid leave, a full-time person under the paid type
+  const day = (requestId: string, date: string, extra: object) => ({ ...holiday, requestId, from: date, to: date, periods: [{ from: "2026-12-14", to: "2026-12-27", hours: 7.6 }], ...extra }), unpaid = { leaveTypeId: "UNPAID", type: "Other Unpaid Leave", isPaid: false };
+  const theirs = { PayTemplate: { EarningsLines: [rate(50)], LeaveLines: [{ LeaveTypeID: "COMP" }] } }, w = await xeroWorld({ theirs, take: [worker(P1, "X1", { send: false, leave: [day("a0000000-0000-4000-8000-0000000000b1", "2026-12-15", unpaid), day("a0000000-0000-4000-8000-0000000000b2", "2026-12-16", unpaid)] }), worker(P2, "X2", { send: false, leave: [day("a0000000-0000-4000-8000-0000000000b3", "2026-12-15", { leaveTypeId: "COMP", type: "Compassionate Leave" })] })] });
+  await w.call(push); type Application = { EmployeeID: string; LeaveTypeID: string; Title: string }; const sent = w.posts().filter((s) => s.path.endsWith("/LeaveApplications")).map((s) => (s.body as Application[])[0]);
+  assert.deepEqual(sent.map((x) => [x.EmployeeID, x.LeaveTypeID, x.Title]), [["X1", "UNPAID", "Other Unpaid Leave"], ["X1", "UNPAID", "Other Unpaid Leave"], ["X2", "COMP", "Compassionate Leave"]]);
+  const added = w.posts().filter((s) => JSON.stringify(s.body).includes("LeaveLines")).map((s) => (s.body as { PayTemplate: { LeaveLines: Record<string, unknown>[] } }[])[0].PayTemplate.LeaveLines.at(-1)); assert.ok(added.length >= 1); assert.ok(added.every((x) => x!.LeaveTypeID === "UNPAID" && x!.IsQualifyingEarnings === false), "added to the person as unpaid leave");
+  assert.ok(resultsOf(w).every((x) => x.status === "approved"));
+});
 test("PAYROLL-ONE-PLACE: Xero's limit, a refused sign-in and no answer leave the rest to retry, and nothing is made twice", async () => {
   const two = [worker(P1, "X1"), worker(P2, "X2")];
   const wait = await xeroWorld({ take: two, answer: refuse(429, {}, { "Retry-After": "7" }) }), r = await wait.call(push); assert.equal(wait.posts().length, 1); assert.ok(resultsOf(wait).every((x) => x.status === "failed")); assert.deepEqual([r.body.again, r.body.waitSeconds], [[P1, P2], 7]);

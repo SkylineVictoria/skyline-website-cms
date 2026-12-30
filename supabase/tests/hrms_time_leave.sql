@@ -5,7 +5,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- period lock), pay schedules and periods (fortnightly / monthly), overtime maths, leave (balances, requests, approvals, accrual
 -- on lock), timesheet approvals, the Xero export, and who may see what. Fixtures only; rolled back. Run: npx supabase test db
 -- RPCs run as role authenticated with a JWT subject (pg_temp.as); table checks run as postgres again (pg_temp.su).
-select plan(309);
+select plan(337);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
@@ -629,6 +629,73 @@ select is(pg_temp.off(1, 'annual', 2, 3), 'approved', 'and the leave can be take
 select pg_temp.su();
 select is(pg_temp.earned(1) || ' / ' || pg_temp.earned(4), 'annual 3.08, long_service 0.67, personal 1.54 / annual 5.85, long_service 1.27, personal 2.92', 'the rule off: casual staff build up leave like everybody else');
 select pg_temp.casual_rule(true);
+
+-- HR-CASUAL-LEAVE-2 (owner 2026-12-30): compassionate and community service leave is unpaid for casual staff, on the days they are casual
+create function pg_temp.off_on(n integer, p_type text, p_from date, p_to date, p_hours numeric) returns text language plpgsql as $$
+begin
+  return public.hr_admin_leave_add(pg_temp.c(n), jsonb_build_object('leaveTypeId', pg_temp.v(p_type), 'startDate', p_from, 'endDate', p_to, 'unit', 'hours', 'quantity', p_hours))->>'status';
+exception when others then return sqlerrm; end $$;
+create function pg_temp.pays(n integer, p_from date, p_to date) returns text language sql stable as $$
+  select string_agg((j->>'leaveTypeCode') || ' ' || case when (j->>'casualUnpaid')::boolean and not (j->>'isPaid')::boolean then 'unpaid' when (j->>'isPaid')::boolean and not (j->>'casualUnpaid')::boolean then 'paid' else 'WRONG' end, ', ' order by j->>'startDate')
+    from hr.leave_requests r cross join lateral hr.leave_request_json(r) j where r.profile_id = pg_temp.c(n) and r.status in ('pending', 'approved') and r.start_date between p_from and p_to $$;
+insert into t select 'cas_' || code, id::text from hr.leave_types where code in ('compassionate', 'community_service');
+insert into t select 'cas_now', hr.local_date(now())::text;
+insert into t select 'cas_q', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('cas_s') and p.start_date = date '2026-10-12';
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+-- Cas is casual, Par part time and Ful full time in October
+select is((select string_agg(pg_temp.off_on(n, 'cas_compassionate', '2026-10-12', '2026-10-12', 4) || ' ' || pg_temp.off_on(n, 'cas_community_service', '2026-10-13', '2026-10-13', 4) || ' ' || pg_temp.off_on(n, 'cas_fdv', '2026-10-14', '2026-10-14', 4), ', ' order by n) from generate_series(1, 3) n),
+  'approved approved approved, approved approved approved, approved approved approved', 'everybody can take compassionate, community service and family violence leave');
+select pg_temp.su();
+select is(pg_temp.pays(1, '2026-10-12', '2026-10-14'), 'compassionate unpaid, community_service unpaid, fdv paid', 'casual: both are unpaid under their own names, family and domestic violence leave stays paid');
+select is(pg_temp.pays(2, '2026-10-12', '2026-10-14'), 'compassionate paid, community_service paid, fdv paid', 'part time: nothing changes');
+select is(pg_temp.pays(3, '2026-10-12', '2026-10-14'), 'compassionate paid, community_service paid, fdv paid', 'full time in October, casual only since: nothing changes for October');
+select is((select string_agg((s->>'paidLeaveHours') || ' ' || (s->>'unpaidLeaveHours') || ' ' || ((s->>'countedHours')::numeric - (s->>'holidayHours')::numeric), ', ' order by n) from generate_series(1, 3) n cross join lateral (select pg_temp.summary('cas_q', pg_temp.c(n)) s) x),
+  '4.00 8.00 4.00, 12.00 0.00 12.00, 12.00 0.00 12.00', 'the timesheet: 0 paid hours for the two of a casual, everything paid for the others');
+select is((select string_agg(d.pay_item || ' ' || d.leave_type_code || ' ' || d.hours, ', ' order by d.day) from hr.period_day_lines(pg_temp.v('cas_q'), pg_temp.c(1)) d where d.leave_type_code is not null),
+  (select string_agg(x, ', ' order by o) from (select 1 o, name || ' (unpaid) unpaid 4.00' x from hr.leave_types where code = 'compassionate' union all select 2, name || ' (unpaid) unpaid 4.00' from hr.leave_types where code = 'community_service' union all select 3, name || ' fdv 4.00' from hr.leave_types where code = 'fdv') q),
+  'the export calls them unpaid');
+select is((select string_agg(d.leave_type_code, ', ' order by d.day) from hr.period_day_lines(pg_temp.v('cas_q'), pg_temp.c(2)) d where d.leave_type_code is not null), 'compassionate, community_service, fdv', '...and those of everybody else as before');
+-- the job type of the day decides
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.off_on(4, 'cas_compassionate', '2026-10-12', '2026-10-12', 4) || ' ' || pg_temp.off_on(4, 'cas_community_service', '2026-11-24', '2026-11-24', 4), 'approved approved', 'Mix was full time until 15 November and is casual from the 16th');
+select matches(pg_temp.off_on(3, 'cas_community_service', pg_temp.d('cas_now') - 14, pg_temp.d('cas_now') + 14, 8), '^The job type changes during this leave, and community service leave is unpaid for casual staff\. Enter the days before .* separately\.$', 'one leave over a change of job type is refused, with what to do');
+select is(pg_temp.off_on(3, 'cas_unpaid', pg_temp.d('cas_now') - 14, pg_temp.d('cas_now') + 14, 8), 'approved', '...only for these two types');
+select pg_temp.su();
+select is(pg_temp.pays(4, '2026-10-12', '2026-11-30'), 'compassionate paid, community_service unpaid', 'paid before the change of job type, unpaid after it');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.off(2, 'cas_compassionate', 14, 4), 'approved', 'part time, leave in the coming months');
+select pg_temp.su();
+insert into hr.employment_type_history(profile_id, from_date, employment_type) values (pg_temp.c(2), pg_temp.d('cas_day') + 10, 'casual');
+select is(pg_temp.pays(2, pg_temp.d('cas_day') + 14, pg_temp.d('cas_day') + 14), 'compassionate unpaid', 'casual before that day comes: unpaid, because the job type on the day decides');
+delete from hr.employment_type_history where profile_id = pg_temp.c(2) and from_date = pg_temp.d('cas_day') + 10;
+-- what the screens are told before anything is saved
+select is((public.hr_leave_balances(pg_temp.c(4)))->'casualSpans', '[{"from": "2026-11-16", "to": null}]'::jsonb, 'the days somebody is casual');
+select is((select string_agg((public.hr_leave_balances(pg_temp.c(n))->'casualSpans')::text, ' ' order by n) from generate_series(1, 2) n), '[{"to": null, "from": null}] []', 'always casual, and never');
+select is((select string_agg(b->>'code', ',' order by b->>'code') from jsonb_array_elements(public.hr_leave_balances(pg_temp.c(1))->'balances') b where (b->>'casualUnpaid')::boolean), 'community_service,compassionate', 'the two types that are unpaid for casual staff, and no other');
+select is((select x->'casualSpans' from jsonb_array_elements(public.hr_leave_report('2026-07-01', '2026-12-30')->'rows') x where x->>'profileId' = pg_temp.c(4)::text), '[{"from": "2026-11-16", "to": null}]'::jsonb, 'Add leave knows it for everybody');
+select is((select string_agg((x->>'typeCode') || ' ' || (x->>'isPaid'), ', ' order by x->>'start') from jsonb_array_elements(public.hr_leave_calendar('2026-10-01', '2026-10-31')->'leave') x where x->>'profileId' = pg_temp.c(1)::text), 'compassionate false, community_service false, fdv true', 'the calendar says unpaid as well');
+-- a request that waits, and a fix of missing hours
+insert into t select 'cas_ask', hr.leave_request_create(pg_temp.c(1), jsonb_build_object('leaveTypeId', pg_temp.v('cas_compassionate'), 'startDate', pg_temp.d('cas_day') + 14, 'unit', 'hours', 'quantity', 4), false)::text;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((select x->>'what' from jsonb_array_elements(public.approvals_waiting()) x where x->>'id' = pg_temp.v('cas_ask')::text), 'Compassionate leave, 4 hours (unpaid for casual staff)', 'whoever approves it sees it');
+select pg_temp.su();
+select set_config('request.jwt.claim.sub', 'b0000000-0000-0000-0000-000000000001', true);
+select matches((select array_to_string(hr.timesheet_fix_one(p, pg_temp.c(1), jsonb_build_array(jsonb_build_object('date', '2026-10-15', 'kind', 'leave', 'leaveTypeId', pg_temp.v('cas_community_service'), 'reason', 'Jury duty'))), ' ') from hr.pay_periods p where p.id = pg_temp.v('cas_q')), 'community service leave \(unpaid for casual staff\), [0-9.]+ h$', 'missing hours can be filled with it, and the preview says it is unpaid');
+select pg_temp.su();
+-- approved before, and the switch
+update hr.leave_requests set casual_rule = null where profile_id = pg_temp.c(1) and start_date = '2026-10-12';
+select is(pg_temp.pays(1, '2026-10-12', '2026-10-13'), 'compassionate paid, community_service unpaid', 'leave approved before the rule was extended stays paid');
+select pg_temp.casual_rule(false);
+select is(pg_temp.pays(1, pg_temp.d('cas_day') + 14, pg_temp.d('cas_day') + 14), 'compassionate paid', 'the switch off: a waiting request is paid leave');
+select is(pg_temp.pays(1, '2026-10-13', '2026-10-13'), 'community_service unpaid', '...and leave that is approved already is not changed');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is(pg_temp.off(1, 'cas_community_service', 15, 4), 'approved', 'approved while the switch is off');
+select is((public.hr_leave_balances(pg_temp.c(1))->'casualSpans')::text || (select count(*) from jsonb_array_elements(public.hr_leave_balances(pg_temp.c(1))->'balances') b where (b->>'casualUnpaid')::boolean), '[]0', 'the screens say nothing about casual staff');
+select is(pg_temp.off_on(3, 'cas_community_service', pg_temp.d('cas_now') + 15, pg_temp.d('cas_now') + 16, 8), 'approved', 'somebody casual takes paid leave');
+select pg_temp.su();
+select pg_temp.casual_rule(true);
+select is(pg_temp.pays(1, pg_temp.d('cas_day') + 14, pg_temp.d('cas_day') + 15), 'compassionate unpaid, community_service paid', 'on again: the waiting one is unpaid, the one approved in between stays paid');
+select is((select v.definition->>'name' from public.business_rule_versions v join public.business_rules r on r.id = v.rule_id where r.identifier = 'hrms.casual_no_paid_leave' and v.state = 'published'), 'Casual staff get no paid annual, personal, compassionate or community service leave', 'one switch, with its new name');
 
 -- a job type is required for active staff
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');

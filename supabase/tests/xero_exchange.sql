@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(437);
+select plan(461);
 -- PAYROLL-ADDRESS-TFN: the older cases below are about the choices that come back when the rule is switched off
 create function pg_temp.tfn_rule(p boolean) returns void language sql as $$
   update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', to_jsonb(p)) where v.state = 'published' and v.rule_id = (select r.id from public.business_rules r where r.identifier = 'hrms.tfn_required' and r.scope_key = '') $$;
@@ -494,6 +494,79 @@ select is(hr.xero_hours_json(pg_temp.v('qp'))->'remove', '[]'::jsonb, '...so not
 delete from hr.xero_leave_sent where request_id = 'd1000000-0000-0000-0000-000000000003';
 select lives_ok($$select public.hr_xero_leave_seen(pg_temp.v('qp'), 'ZORG-A', jsonb_build_array(pg_temp.la('BY-HAND', 'QE5', 'LT-P', 10, 11, 16)))$$, 'leave payroll typed in Xero');
 select is((select pg_temp.qh(5)->'leave'->1->>'state'), 'sent', '...is not sent a second time');
+-- HR-CASUAL-LEAVE-2 (owner 2026-12-30): compassionate and community service leave of casual staff goes to Xero under the unpaid leave type.
+-- The same fortnight for four people: Una casual, Ugo full time, Uma part time, Uri full time and casual from the second Monday
+create function pg_temp.u(n integer) returns uuid language sql immutable as $$ select ('c7000000-0000-0000-0000-00000000000' || n)::uuid $$;
+alter table hr.staff_profiles disable trigger staff_status_guard;
+insert into hr.staff_profiles(id, first_name, last_name, email, status) select pg_temp.u(n::integer), f, 'Unpaidcase', 'u' || n || '@example.test', 'active' from unnest(array['Una', 'Ugo', 'Uma', 'Uri']) with ordinality x(f, n);
+alter table hr.staff_profiles enable trigger staff_status_guard;
+insert into hr.employment(profile_id, job_title, employment_type, joining_date) select pg_temp.u(n), 'Trainer', case n when 1 then 'casual' when 3 then 'part_time' else 'full_time' end, '2026-01-05' from generate_series(1, 4) n on conflict (profile_id) do update set employment_type = excluded.employment_type, joining_date = excluded.joining_date;
+insert into hr.employment_type_history(profile_id, from_date, employment_type) values (pg_temp.u(4), pg_temp.d('q0') + 7, 'casual');
+insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('c7100000-0000-0000-0000-000000000001', 'ZZ Unpaid', 'fortnightly', '2026-01-05');
+insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week) select pg_temp.u(n), 'c7100000-0000-0000-0000-000000000001', 'hourly', 40, 40 from generate_series(1, 4) n on conflict (profile_id) do update set pay_schedule_id = excluded.pay_schedule_id, pay_basis = excluded.pay_basis, ordinary_hours_week = excluded.ordinary_hours_week;
+insert into hr.pay_periods(schedule_id, start_date, end_date, pay_date) values ('c7100000-0000-0000-0000-000000000001', pg_temp.d('q0'), pg_temp.d('q0') + 13, pg_temp.d('q0') + 16) on conflict do nothing;
+insert into t select 'up', id from hr.pay_periods where schedule_id = 'c7100000-0000-0000-0000-000000000001' and start_date = pg_temp.d('q0');
+insert into hr.xero_employees(xero_employee_id, first_name, last_name, email, status, payroll_calendar_id, details) select 'UE' || n, 'U', n::text, 'u' || n || '@x.test', 'ACTIVE', 'QCAL', '{"ordinaryRateId":"R-ORD"}' from generate_series(1, 4) n;
+insert into hr.xero_employee_links(profile_id, xero_employee_id) select pg_temp.u(n), 'UE' || n from generate_series(1, 4) n;
+select pg_temp.shift(pg_temp.u(n), pg_temp.d('q0') + d, '08:00', '16:00') from generate_series(1, 4) n, unnest(array[0, 3, 4, 8, 9, 10]) d;
+insert into t select 'ul_all', leave_types::text from hr.xero_link where id;
+update hr.xero_link set leave_types = leave_types || '[{"id":"LT-CO","name":"Compassionate paid","isPaid":true,"units":"Hours"},{"id":"LT-CS","name":"Jury duty paid","isPaid":true,"units":"Hours"},{"id":"LT-UN","name":"Other Unpaid Leave","isPaid":false,"units":"Hours"},{"id":"LT-UD","name":"Unpaid in days","isPaid":false,"units":"Days"}]' where id;
+insert into t select 'ul_' || code, id::text from hr.leave_types where code in ('compassionate', 'community_service', 'unpaid');
+create function pg_temp.uh(n integer) returns jsonb language sql stable as $$ select s from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('up'), 'b0000000-0000-0000-0000-000000000001')->'staff') s where s->>'profileId' = pg_temp.u(n)::text $$;
+create function pg_temp.ul(n integer) returns text language sql stable as $$ select string_agg((y->>'type') || ' ' || (y->>'state') || ' ' || coalesce(y->>'xeroLeaveTypeId', '-') || ' ' || case when (y->>'isPaid')::boolean then 'paid' else 'unpaid' end, ', ' order by y->>'from') from jsonb_array_elements(pg_temp.uh(n)->'leave') y $$;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select lives_ok($$select public.hr_xero_settings_save('{"scheduleId":"c7100000-0000-0000-0000-000000000001","scheduleCalendarId":"QCAL"}')$$, 'the calendar of their schedule');
+-- compassionate on the first Tuesday, jury duty on the Wednesday; Uri has the jury duty on the second Friday, as a casual
+select is((select string_agg((public.hr_admin_leave_add(pg_temp.u(n), jsonb_build_object('leaveTypeId', pg_temp.v('ul_compassionate'), 'startDate', pg_temp.d('q0') + 1, 'unit', 'hours', 'quantity', 8))->>'status') || ' '
+  || (public.hr_admin_leave_add(pg_temp.u(n), jsonb_build_object('leaveTypeId', pg_temp.v('ul_community_service'), 'startDate', pg_temp.d('q0') + case n when 4 then 11 else 2 end, 'unit', 'hours', 'quantity', 8))->>'status'), ', ') from generate_series(1, 4) n),
+  'approved approved, approved approved, approved approved, approved approved', 'both types, for all four');
+select public.hr_admin_leave_add(pg_temp.u(n), jsonb_build_object('leaveTypeId', pg_temp.v('ul_unpaid'), 'startDate', pg_temp.d('q0') + case n when 4 then 2 else 11 end, 'unit', 'hours', 'quantity', 8)) from generate_series(1, 4) n;
+select pg_temp.su();
+select is(pg_temp.ul(1), 'Compassionate leave not_sent - unpaid, Community service leave not_sent - unpaid, Unpaid leave not_sent - unpaid', 'without any match a casual is stopped by nothing: it is unpaid leave');
+select is((select string_agg((o->>'item') || ': ' || (o->>'reason'), ', ' order by o->>'item') from jsonb_array_elements(pg_temp.uh(1)->'notSent') o where o->>'item' like 'Comp%'), 'Compassionate leave: Unpaid leave: nothing is paid for it', '...and named as not sent, under its own name');
+select is(pg_temp.uh(2)->>'state' || ', ' || pg_temp.ul(2), 'blocked, Compassionate leave blocked - paid, Community service leave blocked - paid, Unpaid leave not_sent - unpaid', 'full time: paid leave without a match stops the person, as before');
+-- only Unpaid leave is matched: that is enough for the casual
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select lives_ok($$select public.hr_xero_leave_map(pg_temp.v('ul_unpaid'), 'LT-UN')$$, 'Unpaid leave is matched');
+select throws_ok($$select public.hr_xero_leave_map(pg_temp.v('ul_compassionate'), 'LT-UN')$$, 'This leave is paid. Choose a paid leave type in Xero, or add one there.', 'the paid type is still never matched to an unpaid one');
+select is((select string_agg((q->>'code') || ' ' || (q->>'casualUnpaid'), ', ' order by q->>'code') from jsonb_array_elements(public.hr_xero_state()->'skylineLeaveTypes') q where (q->>'casualUnpaid')::boolean), 'community_service true, compassionate true', 'Payroll setup knows which types are unpaid for casual staff');
+select pg_temp.su();
+select is(pg_temp.uh(1)->>'state' || ', ' || pg_temp.ul(1), 'ready, Compassionate leave ready LT-UN unpaid, Community service leave ready LT-UN unpaid, Unpaid leave ready LT-UN unpaid', 'casual: ready under the unpaid type, with no extra match');
+select is((select array[s->>'leaveHours', s->>'unpaidLeaveHours'] from pg_temp.uh(1) s), array['0', '24.00'], '...with 0 paid hours');
+select is(pg_temp.uh(2)->>'state', 'blocked', 'full time still needs the paid types');
+update hr.leave_types set xero_leave_type_id = 'LT-UD' where code = 'unpaid';
+select matches(pg_temp.uh(1)->>'reason', '^Unpaid leave is counted in days in Xero', 'an unpaid type counted in days is named as what it is');
+update hr.leave_types set xero_leave_type_id = case code when 'unpaid' then 'LT-UN' when 'compassionate' then 'LT-CO' else 'LT-CS' end where code in ('unpaid', 'compassionate', 'community_service');
+select is(pg_temp.ul(1), 'Compassionate leave ready LT-UN unpaid, Community service leave ready LT-UN unpaid, Unpaid leave ready LT-UN unpaid', 'with the paid types matched too, a casual never goes to a paid one');
+select is((select string_agg(pg_temp.ul(n), ' | ' order by n) from unnest(array[2, 3]) n), 'Compassionate leave ready LT-CO paid, Community service leave ready LT-CS paid, Unpaid leave ready LT-UN unpaid | Compassionate leave ready LT-CO paid, Community service leave ready LT-CS paid, Unpaid leave ready LT-UN unpaid', 'full time and part time: paid, under the paid types');
+select is(pg_temp.ul(4), 'Compassionate leave ready LT-CO paid, Unpaid leave ready LT-UN unpaid, Community service leave ready LT-UN unpaid', 'a change of job type: each leave as on its own day');
+-- a job type that changes in the middle of approved leave
+update hr.leave_requests set end_date = end_date + 1 where profile_id = pg_temp.u(3) and leave_type_id = pg_temp.v('ul_community_service');
+insert into hr.employment_type_history(profile_id, from_date, employment_type) values (pg_temp.u(3), pg_temp.d('q0') + 3, 'casual');
+select is((select array[y->>'state', y->>'reason', pg_temp.uh(3)->>'fix'] from jsonb_array_elements(pg_temp.uh(3)->'leave') y where y->>'type' = 'Community service leave'), array['blocked', 'Their job type changed during this leave, so only a part of it is unpaid. Cancel it, and add the days before and after the change separately', null], 'leave that is only partly unpaid is not sent at all, with what to do');
+insert into hr.xero_leave_sent(request_id, tenant_id, profile_id, is_demo, xero_employee_id, leave_type_id, application_id, status, start_date, end_date, hours) select r.id, 'ZORG-A', r.profile_id, false, 'UE3', 'LT-CS', 'U-9', 'sent', r.start_date, r.end_date, r.hours from hr.leave_requests r where r.profile_id = pg_temp.u(3) and r.leave_type_id = pg_temp.v('ul_community_service');
+select is((select string_agg((y->>'state') || ' ' || (y->>'reason' like 'Their job type changed%'), '') from jsonb_array_elements(pg_temp.uh(3)->'leave') y where y->>'type' = 'Community service leave'), 'check true', '...and one that is in Xero already asks for a look');
+delete from hr.xero_leave_sent where profile_id = pg_temp.u(3);
+delete from hr.employment_type_history where profile_id = pg_temp.u(3) and from_date = pg_temp.d('q0') + 3; update hr.leave_requests set end_date = start_date where profile_id = pg_temp.u(3) and leave_type_id = pg_temp.v('ul_community_service');
+-- what is handed to the Xero function
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((public.hr_payroll_start(pg_temp.v('up')))->>'approved', '4', 'the hours are approved and locked');
+select pg_temp.su();
+insert into t select 'uc', (public.hr_xero_timesheets_claim(pg_temp.v('up'), null, 'ZORG-A', 'b0000000-0000-0000-0000-000000000001'))::text;
+create function pg_temp.sends(n integer) returns text language sql stable as $$ select string_agg((y->>'leaveTypeId') || ' ' || (y->>'type') || ' ' || (y->>'isPaid') || ' ' || (y->'periods'->0->>'hours'), ', ' order by y->>'from') from t, jsonb_array_elements(v::jsonb->'take') x, jsonb_array_elements(x->'leave') y where k = 'uc' and x->>'profileId' = pg_temp.u(n)::text $$;
+select is(pg_temp.sends(1), 'LT-UN Other Unpaid Leave false 8.00, LT-UN Other Unpaid Leave false 8.00, LT-UN Other Unpaid Leave false 8.00', 'casual: all of it goes as unpaid leave');
+select is(pg_temp.sends(2), 'LT-CO Compassionate paid true 8.00, LT-CS Jury duty paid true 8.00, LT-UN Other Unpaid Leave false 8.00', 'full time: as paid leave');
+select is(pg_temp.sends(3), pg_temp.sends(2), 'part time: the same');
+select is(pg_temp.sends(4), 'LT-CO Compassionate paid true 8.00, LT-UN Other Unpaid Leave false 8.00, LT-UN Other Unpaid Leave false 8.00', 'the change of job type: paid before it, unpaid after it');
+-- typed in Xero by hand under the unpaid type: known, not sent again
+delete from hr.xero_leave_sent where profile_id = pg_temp.u(1);
+select lives_ok($$select public.hr_xero_leave_seen(pg_temp.v('up'), 'ZORG-A', jsonb_build_array(pg_temp.la('U-1', 'UE1', 'LT-UN', 1, 1, 8), pg_temp.la('U-2', 'UE1', 'LT-CS', 2, 2, 8)))$$, 'two leaves typed by hand, the second under a paid type');
+select is(pg_temp.ul(1), 'Compassionate leave sent LT-UN unpaid, Community service leave ready LT-UN unpaid, Unpaid leave ready LT-UN unpaid', 'the one under the unpaid type is known; a paid type does not count as this leave');
+-- put back what the next cases use
+delete from hr.xero_leave_sent where profile_id::text like 'c7000000-%'; delete from hr.xero_timesheets where profile_id::text like 'c7000000-%'; delete from hr.xero_employee_links where profile_id::text like 'c7000000-%'; delete from hr.xero_employees where xero_employee_id like 'UE%';
+update hr.employee_pay set pay_schedule_id = null where profile_id::text like 'c7000000-%'; update hr.staff_profiles set status = 'inactive' where id::text like 'c7000000-%';
+update hr.leave_types set xero_leave_type_id = null where code in ('unpaid', 'compassionate', 'community_service'); update hr.xero_link set leave_types = (select v::jsonb from t where k = 'ul_all') where id;
+
 -- drafts, the second Admin, and the end
 select lives_ok($$select public.hr_xero_timesheets_seen(pg_temp.v('qp'), 'ZORG-A', '[{"xeroEmployeeId":"QE2","timesheetId":"Q-T2","status":"APPROVED","hours":80},{"xeroEmployeeId":"QE5","timesheetId":"Q-T5","status":"APPROVED","hours":56}]')$$, 'both are approved in Xero');
 select is((select array[pg_temp.qh(2)->>'state', pg_temp.qh(5)->>'state', pg_temp.qh(1)->>'state']), array['done', 'done', 'waiting'], 'only the own hours are left');

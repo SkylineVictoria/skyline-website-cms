@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
@@ -27,7 +27,7 @@ interface Overview {
 interface MapRow { id: string; targetPath: string; status: string; source: string; from: string; recordType: string; recordId: string | null; studentNumber: string | null; size: number | null; sha256: string | null; discoveredAt: string; copiedAt: string | null; originalGoneAt: string | null }
 type Pending = { kind: "settings"; changes: Record<string, unknown>; title: string; text: string } | { kind: "file"; action: "restore" | "download"; row: MapRow } | { kind: "full" } | { kind: "retention" } | { kind: "sampleDelete"; row: MapRow };
 
-const when = (v: string | null | undefined) => v ? new Date(v).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" }) : "never";
+const when = (v: string | null | undefined) => v ? new Date(v).toLocaleString("en-AU", { timeZone: rtoZone(), dateStyle: "medium", timeStyle: "short" }) : "never";
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 const gb = (n: number) => `${(n / 1073741824).toFixed(1)} GB`;
 const GROUP_NAMES: Record<string, string> = { "1": "Identity, visa and application documents", "2": "CoE, offer letters, signed forms, induction", "3": "Staff and signing documents",

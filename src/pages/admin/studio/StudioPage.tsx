@@ -4,7 +4,7 @@
 // variables, workflow connections (the Application for Enrolment first) and issued documents.
 // rules-register: DOCUMENT-STUDIO (fixedRules.ts)
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the sections of Document Studio; display only.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import HowTo from "@/components/ui/HowTo";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -88,7 +88,7 @@ const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section
 ];
 const SECTIONS = GROUPS.flatMap((g) => g.sections);
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "");
 
 // ONE-LOGO (owner 2026-12-28 "only one logo can be used at time"): the default logo is the one documents use; the others are not in use
 export default function StudioPage() {

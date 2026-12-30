@@ -5,6 +5,7 @@
  *   prior_education   JSON array of { code, recognition, name }
  *   english_proficiency_code  one english_proficiency code
  */
+import { rtoZone } from "@/lib/brandText";
 export interface PriorEducationRow { code: string; recognition: string; name: string }
 
 export const parseCodeList = (value: unknown): string[] =>
@@ -45,7 +46,7 @@ export function schoolYearProblem(value: string, dateOfBirth: string | null | un
   const v = value.trim();
   if (!v || v === SCHOOL_YEAR_NOT_STATED) return "";
   if (!/^\d{4}$/.test(v)) return "Enter the year as 4 digits, e.g. 2018, or choose Not stated.";
-  const thisYear = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", year: "numeric" }).format(today));
+  const thisYear = Number(new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), year: "numeric" }).format(today));
   if (Number(v) > thisYear) return "Year school level completed cannot be in the future.";
   const born = /^(\d{4})-\d{2}-\d{2}/.exec(dateOfBirth ?? "")?.[1];
   if (born && Number(v) < Number(born)) return "Year school level completed cannot be before the student's year of birth.";

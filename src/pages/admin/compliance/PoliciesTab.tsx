@@ -3,6 +3,7 @@
  * drawers in the address: ?open=policy:new (Add policy) and ?open=policy:<id> (details, the current file shown inline, versions, history and
  * the next step for its state). Admins and RTO Managers keep the register; Admins and the CEO approve (with a signature) or return it.
  */
+import { rtoZone } from "@/lib/brandText";
 import PolicyStudioLink from "./PolicyStudioLink";
 import { loadPolicyStudio, type PolicyStudioState } from "@/lib/policyStudio";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -19,8 +20,8 @@ import {
 } from "@/lib/compliancePolicies";
 
 export interface Access { read: boolean; edit: boolean; approve: boolean; ceo: boolean; switchView: boolean; admin?: boolean; dueSoonDays?: number }
-const fmt = (d: string | null) => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }) : "—";
-const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
+const fmt = (d: string | null) => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "—";
+const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 const areaName = (id: string | null) => POLICY_AREAS.find(([k]) => k === id)?.[1] ?? "Not set";
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): words for each step in a policy's history; no configurable value.
 const ACTION: Record<string, string> = { created: "Added", details: "Details changed", file: "File added", sent: "Sent for approval", returned: "Returned", approved: "Approved", superseded: "Superseded", review_started: "Review started", retired: "Retired", seeded: "Added from the website list", studio_linked: "Wording linked", studio_unlinked: "Wording unlinked", studio_authority: "Approved wording decided" };

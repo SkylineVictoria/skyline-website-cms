@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { WizardTextField } from "@/components/shared/wizard/fields";
@@ -18,7 +18,7 @@ const TONE: Record<Tone, string> = {
 const PRIMARY = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary-500 px-3 text-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50";
 const BUTTON = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-background-300 bg-background-50 px-3 text-sm font-medium text-foreground-800 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50";
 const LINK = "cursor-pointer font-medium text-primary-700 underline-offset-2 hover:underline";
-const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: "Australia/Melbourne" }) : "";
+const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() }) : "";
 const auDate = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return m ? `${m[3]}/${m[2]}/${m[1]}` : iso; };
 
 /** The Registry's Locate result (stored as application_usi.locate_result) as the service names it. */

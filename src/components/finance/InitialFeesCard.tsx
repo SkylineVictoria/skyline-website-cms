@@ -4,6 +4,7 @@
 // the link again, and for an Admin only "Split the initial payment" (first part now, the rest pending; reason logged; no email; only before
 // any payment). ?focus=fees (Issue CoE / VoE › Open the fees) scrolls here.
 // rule-policy: technical initial-fees 2026-12-16 owner (OFFER-SIGN-PAY): amounts and limits come from the database (Business Rules); fixed layout.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -13,7 +14,7 @@ import { INITIAL_FEES_METHODS, INITIAL_PAYMENT_TONE, dollarsToCents, initialFees
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
-const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 const input = "mt-1 h-9 w-full rounded-lg border border-background-300 bg-background-50 px-2.5 text-sm";
 const button = "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-background-300 bg-background-50 px-2.5 text-xs font-medium text-foreground-800 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50";
 

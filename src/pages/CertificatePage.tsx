@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -9,7 +10,7 @@ export type Completion = { id: string; enrolmentId: string; studentId: string; k
   courseCode: string; courseName: string; units: { code: string; name: string; outcome: string | null; date: string | null }[]; issuedAt: string;
   issuedByName: string; revokedAt: string | null; revokeReason: string | null; isTest?: boolean };
 
-const longDate = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" }); // MELBOURNE-DATES
+const longDate = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() }); // MELBOURNE-DATES
 
 /** CERT-ONE-SCREEN (owner 2026-12-23): /certificate/:id opens the official PDF only, for staff or the student it belongs to. A revoked
  * document shows "Revoked" with its date and no PDF. The old printable HTML certificate is gone. */

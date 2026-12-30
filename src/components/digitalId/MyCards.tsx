@@ -196,7 +196,7 @@ export function EditCard({ c, onClose, onSaved, admin }: { c: MyCard; onClose: (
           {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
           {hours === null ? <p className="text-sm text-foreground-600">Loading booking hours…</p>
             // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
-            : canHours ? <HoursCard rows={hours} onChange={(r) => { setHours(r); setHoursChanged(true); }} title="Booking hours" intro="Shown on the card and used by the booking page (Melbourne time)." emptyLabel="No hours yet: add a day." />
+            : canHours ? <HoursCard rows={hours} onChange={(r) => { setHours(r); setHoursChanged(true); }} title="Booking hours" intro={brandText("Shown on the card and used by the booking page (Melbourne time).")} emptyLabel="No hours yet: add a day." />
               // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
               : <p className="text-sm text-foreground-600">Set up your booking page first to add booking hours. <a href={bookingSetup} className="font-semibold text-primary-800">Open Bookings</a></p>}
         </div>

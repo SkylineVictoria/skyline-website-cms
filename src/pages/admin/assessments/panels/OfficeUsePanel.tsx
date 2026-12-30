@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { isoDateIn } from "@/lib/hrTime";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -9,7 +10,7 @@ import SignatureInput from "@/components/signing/SignatureInput";
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 const dayText = (d: string | null | undefined) => (d ? new Date(`${/[T ]\d{2}:/.test(d) ? isoDateIn(d) : d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—"); // MELBOURNE-DATES
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 
 /**
  * ASM-OFFICE-USE (owner 2026-12-01): every final unit result waiting for office use (or done), with filters. Opening one shows its

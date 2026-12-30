@@ -4,6 +4,7 @@
 // counted per batch and per course; Cohorts in the menu shows the number of batches to fix. One shared store: the menu reads it every
 // 2 minutes, the Cohorts page whenever data changes.
 // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): display of batch_resources_classes / course_trainers_list; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
@@ -19,7 +20,7 @@ let running: Promise<void> | null = null;
 async function refresh() {
   if (running) return running;
   running = (async () => {
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
     const { data } = await supabase.from("intake_batches").select("id, course_id").is("archived_at", null).or(`end_date.is.null,end_date.gte.${today}`);
     const batches = (data ?? []) as { id: string; course_id: string }[];
     const courses = [...new Set(batches.map((b) => b.course_id))];

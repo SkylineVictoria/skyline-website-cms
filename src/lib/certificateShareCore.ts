@@ -1,7 +1,8 @@
 /** CERT-SHARE: the parts of certificate sharing that need no server (tested offline in scripts/test-staff-registration.ts). */
 
+import { brandText, rtoZone } from "./brandText";
+
 /** How long a link may work: the usual choices up to SLIT's longest time, which is always offered. */
-import { brandText } from "./brandText";
 export function dayChoices(maxDays: number): number[] {
 // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): the usual choices up to the setting lms.certificate_share_max_days.
   return [...new Set([7, 30, 90, 180, 365].filter((d) => d < maxDays).concat(maxDays))].sort((a, b) => a - b);
@@ -27,7 +28,7 @@ export async function sha256Of(file: Blob): Promise<string> {
 
 /** CERT-BADGE: LinkedIn's "Add licence or certification" form, filled in; the student checks and saves it there. */
 export function linkedInUrl(c: { kind: string; courseCode: string; courseName: string; certificateNo: string; issuedAt: string }, verifyUrl: string): string {
-  const [year, month] = new Date(c.issuedAt).toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }).split("-");
+  const [year, month] = new Date(c.issuedAt).toLocaleDateString("en-CA", { timeZone: rtoZone() }).split("-");
   return `https://www.linkedin.com/profile/add?${new URLSearchParams({ startTask: "CERTIFICATION_NAME", name: `${c.kind === "certificate" ? "" : "Statement of Attainment: "}${c.courseCode} ${c.courseName}`,
     organizationName: brandText("Skyline Institute of Technology"), issueYear: year, issueMonth: String(Number(month)), certUrl: verifyUrl, certId: c.certificateNo })}`;
 }

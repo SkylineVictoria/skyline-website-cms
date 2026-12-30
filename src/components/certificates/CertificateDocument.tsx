@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -20,7 +20,7 @@ import { DesignPicker } from "@/pages/admin/components/IssueCertificateDrawer";
  */
 const btn = "rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
 const primary = "rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50";
-const longDay = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }); // MELBOURNE-DATES
+const longDay = (d: string) => new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }); // MELBOURNE-DATES
 
 export type MenuEntry = { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; hint?: string; testId?: string } | null | false;
 /** A "More" button with a short list of actions; greyed-out entries say what unlocks them. */

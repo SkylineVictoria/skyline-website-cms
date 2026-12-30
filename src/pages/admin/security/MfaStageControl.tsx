@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -21,7 +21,7 @@ const STAGES: { id: MfaStage; label: string; text: string }[] = [
   { id: "setup", label: "Set-up period", text: "Staff see a reminder to set up an authenticator app. Nobody is stopped." },
   { id: "required", label: "Required", text: brandText("No SLIT admin or staff login works without the authenticator code.") },
 ];
-const melbourneToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const melbourneToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 // rule-policy: security staff-mfa 2026-12-22 owner (MFA-SETTING-VISIBLE): stage choice for setting security.staff_mfa; required needs two admins (database)
 const ADMINS_NEEDED = 2;
 

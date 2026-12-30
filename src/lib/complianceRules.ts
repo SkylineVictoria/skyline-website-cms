@@ -3,6 +3,7 @@
  * the browser side of the five rules. The database checks every rule on the record itself (the gate); these calls show the same check
  * on the screens, record what is missing, and run Compliance › Rules (versions, the CEO's signature, the log).
  */
+import { rtoZone } from "./brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
@@ -84,8 +85,8 @@ export const NEVER_BLOCKED = [
   "Correcting a mistake",
 ];
 
-export const dayText = (d: string | null | undefined) => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }) : "";
-export const timeText = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
+export const dayText = (d: string | null | undefined) => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "";
+export const timeText = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 export const modeText = (m: string) => (m === "block" ? "Block" : "Warn");
 
 /** Loads one rule's check for a record and action; recheck after a fix. `check` undefined = loading. */

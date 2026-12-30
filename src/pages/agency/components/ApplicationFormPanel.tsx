@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
@@ -13,7 +13,7 @@ interface FormInfo { own: string; current: string; behind: boolean; unsigned: bo
   runtime?: { template?: string; version?: number; label?: string } | null; moves?: Array<{ at: string; by: string; from: string | null; to: string | null }>;
   studio?: { item: string; name: string; version: string; number: string; published_at: string; published_by: string | null; applied_at: string | null; parts: Array<{ role: string; name: string; kind: string; number: string }> } | null }
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
-const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "not recorded")
+const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "not recorded")
 const LABELS = new Map(portalSections.flatMap((s) => s.fields.map((f) => [f.name, f.label] as const)));
 
 /**

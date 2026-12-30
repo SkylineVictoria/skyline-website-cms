@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { buildSubmissionPdf, loadLogo, type LogoFormat } from "../../../../supabase/functions/_shared/notification/submission-pdf";
 import type { ImageData } from "../../../../supabase/functions/_shared/notification/pdf-layout";
 import { appendSignedPage, hasSignedParts, signedBy, type SignedParts } from "../../../../supabase/functions/_shared/notification/signed-page";
@@ -109,7 +109,7 @@ const shiftDay = (iso: string | null | undefined, days: number): string | null =
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) return iso;
   const wall = (t: number) => {
-    const p = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t));
+    const p = new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t));
     const g = (k: string) => Number(p.find((x) => x.type === k)?.value ?? 0);
     return Date.UTC(g("year"), g("month") - 1, g("day"), g("hour") % 24, g("minute"), g("second"));
   };

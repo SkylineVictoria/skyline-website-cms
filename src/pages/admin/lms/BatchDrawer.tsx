@@ -4,6 +4,7 @@
 // comes back as warnings with Override + a required reason: the change saves, is logged with the reason and shows under Needs attention.
 // Hard stops stay in the database (AVETMISS-reported periods, attendance already marked, not an Admin). Everyone else sees it read-only.
 // rule-policy: technical batch-drawer 2026-12-09 owner (BATCH-DRAWER): admin changes with warnings, Override and a reason; the database decides. No configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -192,7 +193,7 @@ function UnitMoveDialog({ unit, onClose, onDone }: { unit: Unit; onClose: () => 
       : <button type="button" className={primary} disabled={busy || !canSave} onClick={() => void call(false)} data-testid="bd-unit-save">{busy ? "Moving…" : "Move"}</button>}</div>}>
     <div className="space-y-3 text-sm" data-testid="bd-unit-dialog">
       <p className="text-foreground-700">Now {fmt(unit.start)} – {fmt(unit.end)}. The blocks after it shift by the same days; the students&rsquo; unit dates, assessments and reporting dates follow.</p>
-      <label className="block text-xs font-semibold text-foreground-700">New start<DatePicker type="date" className={inp} value={start} min={new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" })} onChange={(e) => setStart(e.target.value)} /></label>
+      <label className="block text-xs font-semibold text-foreground-700">New start<DatePicker type="date" className={inp} value={start} min={new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() })} onChange={(e) => setStart(e.target.value)} /></label>
       {preview ? <ul className="divide-y divide-background-100 rounded-md border border-background-200 text-xs" data-testid="bd-unit-blocks">
         {preview.blocks.map((b) => <li key={b.id} className="flex flex-wrap gap-x-3 gap-y-0.5 px-2.5 py-1.5"><b>{b.code}</b>
           <span className="text-foreground-500 line-through">{short(b.from)} – {short(b.to)}</span><span>{short(b.newFrom)} – {short(b.newTo)}</span>

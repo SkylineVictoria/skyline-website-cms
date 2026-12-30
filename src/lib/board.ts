@@ -1,6 +1,6 @@
 // STUDENT-BOARD (owner 2026-12-23): calls, words and display of the Student board. The database checks the switch, the person and every
 // rule in each call; the screens only show what the answers allow.
-import { brandText } from "./brandText";
+import { brandText, rtoZone } from "./brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { announceDataChanged, useDataVersion } from "@/lib/liveData";
@@ -130,7 +130,7 @@ export const DETAIL_QUESTION: Record<Category, string> = {
 export type TopicId = "study" | "melbourne" | "work" | "transport" | "food" | "new" | "fun";
 export const TOPICS: { id: TopicId; label: string; icon: string }[] = [
   { id: "study", label: "Study help", icon: "ri-book-open-line" },
-  { id: "melbourne", label: "Life in Melbourne", icon: "ri-building-2-line" },
+  { id: "melbourne", label: brandText("Life in Melbourne"), icon: "ri-building-2-line" },
   { id: "work", label: "Work", icon: "ri-briefcase-line" },
   { id: "transport", label: "Transport", icon: "ri-bus-2-line" },
   { id: "food", label: "Food", icon: "ri-restaurant-line" },
@@ -195,7 +195,7 @@ export interface Alert { id: string; kind: string; title: string; count: number;
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Display
 // ---------------------------------------------------------------------------------------------------------------------------------
-const MEL = "Australia/Melbourne";
+const MEL = rtoZone();
 /** "14 Jan 2027" (Melbourne). */
 export function day(iso: string | null | undefined): string {
   if (!iso) return "";

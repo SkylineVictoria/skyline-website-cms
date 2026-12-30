@@ -6,6 +6,7 @@ import { useSignedIn } from "@/hooks/useSignedIn";
 import { headerAccountLink } from "@/lib/loginRouting";
 
 function Logo({ src, alt }: { src: string; alt: string }) {
+  if (!src) return <span className="font-heading text-xl font-bold text-primary-700">{alt}</span>;
   return <img src={src} alt={alt} className="h-11 w-auto object-contain md:h-12" />;
 }
 

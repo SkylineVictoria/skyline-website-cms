@@ -3,6 +3,8 @@
 // One builder for the email worker (notification-delivery) and the portal's Download, so every copy is the same document.
 // No signing certificate detail (IP, signing key, user agent, hashes) is ever passed in or printed: the database keeps those.
 
+import { rtoZone } from "../per-rto.ts";
+
 export interface SignedParts {
   signatures: { role: "student" | "guardian"; name: string; png: string; signedAt: string }[];
   declarations: { key?: string; title: string; body: string | null; role: string; name: string; at: string }[];
@@ -32,7 +34,7 @@ export async function appendSignedPage(pdfBytes: Uint8Array, parts: SignedParts,
   const pdf = await PDFDocument.load(pdfBytes);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const tz = opts.timezone || "Australia/Melbourne";
+  const tz = opts.timezone || rtoZone();
   const day = (v: string | null | undefined) => {
     if (!v) return "";
     try { return new Date(v).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: tz }); } catch { return String(v).slice(0, 10); }

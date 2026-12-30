@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -16,7 +16,7 @@ interface Thread { id: string; kind: Kind; platform: PlatformId; name: string; w
   messages?: { id: string; way: "in" | "out"; name: string; words: string; by: string | null; at: string; state: string; error: string | null; hidden: boolean; removed: boolean }[] }
 const KINDS: [Kind, string, string][] = [["comment", "Comments", "ri-chat-1-line"], ["message", "Messages", "ri-mail-line"], ["review", "Reviews", "ri-star-line"]];
 const SHOW = [["waiting", "Needs a reply"], ["answered", "Answered"], ["all", "All"]] as const;
-const when = (at: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
+const when = (at: string) => new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
 const who = (t: Thread) => t.name || `Someone on ${platform(t.platform).label}`;
 const VISA = "Thank you for asking. We cannot give visa advice. Please ask the Department of Home Affairs (homeaffairs.gov.au) or a registered migration agent.";
 /** Ready replies. A visa question gets only the safe one. */

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import EnrolMailboxDialog from "@/components/shared/application-status/EnrolMailboxDialog";
@@ -7,7 +8,7 @@ import { fetchEnrolledWithoutMailbox, type EnrolledWithoutMailbox as Row } from 
  * Email Management > Email Accounts > Enrolled, no mailbox yet (2026-11-21): students with an Enrolled application and no active Microsoft
  * 365 account, with the last skip or failure logged on the application. Create email opens the same dialog as "Mark as enrolled".
  */
-const when = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", day: "2-digit", month: "short", year: "numeric" }) : "";
+const when = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("en-AU", { timeZone: rtoZone(), day: "2-digit", month: "short", year: "numeric" }) : "";
 
 export default function EnrolledWithoutMailbox() {
   const [rows, setRows] = useState<Row[] | null>(null);

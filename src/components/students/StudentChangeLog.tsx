@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
@@ -25,7 +25,7 @@ const LABELS: Record<string, string> = {
 };
 const ROLES: Record<string, string> = { staff: brandText("SLIT staff"), student: "Student", agent: "Agent", agency_admin: "Agency admin", system: "System" };
 const label = (k: string) => LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-const when = (at: string) => new Date(at).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" });
+const when = (at: string) => new Date(at).toLocaleString("en-AU", { timeZone: rtoZone(), dateStyle: "medium", timeStyle: "short" });
 
 /**
  * APPLICATION-IDENTITY-LOCK (owner 2026-12-22): the student's change history for SLIT staff: every change to their details from the profile,

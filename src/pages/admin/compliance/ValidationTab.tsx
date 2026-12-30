@@ -6,7 +6,7 @@
  * existing validation form in a drawer (?open=validate:<id>) and closes the plan item. Only an Admin or RTO Manager changes the plan,
  * the CEO reads, Switch view is read-only.
  */
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -23,7 +23,7 @@ import { Discard, Facts, Field, History } from "./RegistersTab";
 import type { Access } from "./PoliciesTab";
 
 const fmt = (d: string | null | undefined) => d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—";
-const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
+const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date());
 const input = "min-h-[44px] w-full rounded-lg border border-background-300 bg-white px-3 text-sm";
 const area = "w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm";
 const btn = "min-h-[44px] rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed";

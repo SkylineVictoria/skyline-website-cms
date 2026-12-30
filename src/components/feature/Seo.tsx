@@ -42,6 +42,8 @@ export default function Seo({ title, description, path, image, type = "website",
   const pageDescription = override?.description || description;
   const fullTitle = pageTitle.includes(name) ? pageTitle : `${pageTitle} | ${name}`;
   const canonical = `${tenant ? window.location.origin : siteUrl}${/^\/(?!\/)/.test(path) ? path : "/"}`;
+  // The built-in page data names the first organisation's site; another one's pages carry its own name and address.
+  const data = tenant && jsonLd ? JSON.parse(JSON.stringify(jsonLd).replaceAll(siteUrl, window.location.origin).replaceAll(JSON.stringify(siteName).slice(1, -1), JSON.stringify(name).slice(1, -1))) as StructuredDataValue[] : jsonLd;
   const ogImage = tenant ? context.data.settings.logo : image ?? defaultOgImage;
 
   return (

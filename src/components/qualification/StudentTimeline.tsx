@@ -1,6 +1,7 @@
 // PREREQ-ON-DEMAND (owner 2026-12-09: "the student sees ONE timeline"): the student's PreReq run, the wait for the PreReq result and the
 // Regular units in one list (student_timeline), in a drawer over the screen, for the student (portal) and for staff (the student page).
 // rule-policy: technical prereq-on-demand 2026-12-09 owner (PREREQ-ON-DEMAND): read-only view of the placement; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import Drawer from "@/components/ui/Drawer";
@@ -12,7 +13,7 @@ type Item = { kind: "prereq" | "regular" | "catch_up" | "waiting"; unitId?: stri
 type Timeline = { waitingPrereq: boolean; nextRegularStart: string | null; items: Item[] };
 
 const fmt = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 const TAG: Record<Item["kind"], { label: string; tone: string; icon: string }> = {
   prereq: { label: "PreReq", tone: "border-violet-300 bg-violet-50 text-violet-900", icon: "ri-flag-line" },
   regular: { label: "Regular", tone: "border-primary-300 bg-primary-50 text-primary-900", icon: "ri-book-open-line" },

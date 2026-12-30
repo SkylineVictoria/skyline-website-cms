@@ -3,6 +3,7 @@
  * Stop sharing); CERT-CHECK-FILE: anyone checks a PDF against SLIT's stored official copies. The rules are enforced in the database
  * (certificate_share_*, certificate_check_file); a shared file is read only through the Edge Function certificate-share.
  */
+import { rtoZone } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { Completion } from "@/pages/CertificatePage";
 import { sha256Of } from "./certificateShareCore";
@@ -28,7 +29,7 @@ export interface VerifyResult {
 }
 
 export const kindName = (kind: "certificate" | "statement") => (kind === "certificate" ? "Certificate" : "Statement of Attainment");
-export const shareDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" });
+export const shareDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() });
 
 async function rpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);

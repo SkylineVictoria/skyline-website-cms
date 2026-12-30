@@ -3,6 +3,7 @@
  * scripts/test-staff-registration.ts); the database calls are in compliancePolicies.ts. No network here.
  */
 
+import { rtoZone } from "./brandText";
 export type VersionState = "draft" | "awaiting" | "current" | "superseded";
 export interface PolicyVersion {
   id: string; policy_id: string; version_no: number; state: VersionState; file_path: string | null; file_name: string | null; file_mime: string | null;
@@ -48,7 +49,7 @@ const addMonths = (iso: string, months: number) => {
 const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
 /** Today in Melbourne, yyyy-mm-dd. */
-export const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+export const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
 export interface PolicyRow extends Policy { state: PolicyState; current: PolicyVersion | null; open: PolicyVersion | null; nextReview: string | null; versions: PolicyVersion[] }
 

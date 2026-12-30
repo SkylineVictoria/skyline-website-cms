@@ -9,6 +9,7 @@
 // INDUCTION-STUDENTS-TAB (owner 2026-12-21): two tabs, Sessions (this list, unchanged) and Students (everyone Awaiting induction, with
 // Remind), each with its count; the tab is kept in the address (?tab=students).
 // rule-policy: technical inductions-page 2026-12-21 owner (INDUCTION-MOVE): layout and wording only; every rule is checked by the database.
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
@@ -121,7 +122,7 @@ export default function InductionsPage() {
   return <div className="space-y-5" data-testid="inductions-page">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="font-heading text-xl font-semibold text-foreground-950">Inductions</h1>
-        <p className="text-sm text-foreground-600">Induction sessions held on campus and the students waiting for one. Times are Melbourne time.</p></div>
+        <p className="text-sm text-foreground-600">{brandText("Induction sessions held on campus and the students waiting for one. Times are Melbourne time.")}</p></div>
       <Link to="/admin/inductions" className={`${BTN} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} data-testid="inductions-run">
         <i className="ri-qr-code-line" aria-hidden="true" />Run or create a session</Link>
     </div>

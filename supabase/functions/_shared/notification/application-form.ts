@@ -5,6 +5,7 @@
 // escaped text; block tokens are whole sections built here (the answers, the declarations as agreed, the signatures). No signing
 // certificate detail (IP, signing key, user agent, hashes) is ever printed.
 
+import { rtoZone } from "../per-rto.ts";
 import { buildSubmissionModel, type SubmissionPdfInput } from "./submission-pdf.ts";
 import type { SignedParts } from "./signed-page.ts";
 import { formatPhone } from "../validation/phone.ts";
@@ -60,7 +61,7 @@ const day = (iso: string | null | undefined, tz?: string | null) => {
   if (!iso) return "";
   const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00Z` : iso);
   if (Number.isNaN(d.getTime())) return String(iso);
-  try { return d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: /^\d{4}-\d{2}-\d{2}$/.test(iso) ? "UTC" : tz || "Australia/Melbourne" }); } catch { return String(iso).slice(0, 10); }
+  try { return d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: /^\d{4}-\d{2}-\d{2}$/.test(iso) ? "UTC" : tz || rtoZone() }); } catch { return String(iso).slice(0, 10); }
 };
 
 // The house style of the blocks (the template's own HTML styles everything else). Colours: SLIT orange, slate text, soft greys.

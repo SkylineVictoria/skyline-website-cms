@@ -1,9 +1,11 @@
+import { rtoZone } from "@/lib/brandText";
 import { MyFormsGate } from "@/components/portal/MyForms";
 import { RecordDrawer } from "@/router/recordDrawer";
 import PasswordSection from "@/components/account/PasswordSection";
 import StaffMfaGate from "@/components/StaffMfaGate";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import PartOutlet from "@/components/ui/PartOutlet";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -172,7 +174,7 @@ export default function StaffPortalLayout() {
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): forms published from Document Studio to this workspace (fixed rules UNIVERSAL-FORMS); display only, the server decides who sees a form. */}
       <MyFormsGate />
-      <StaffContext.Provider value={{ me, team }}><Outlet /><RecordDrawer area="staff" /></StaffContext.Provider>
+      <StaffContext.Provider value={{ me, team }}><PartOutlet /><RecordDrawer area="staff" /></StaffContext.Provider>
     </WorkspaceShell>
     </StaffMfaGate>
   );
@@ -193,7 +195,7 @@ export function StaffDashboardPage() {
   ];
   return (
     <div className="mx-auto max-w-6xl max-sm:flex max-sm:flex-col" data-testid="staff-dashboard">
-      <StaffPageTitle title={`Welcome, ${showName(me.profile.first_name) || fullName(me)}`} intro={new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
+      <StaffPageTitle title={`Welcome, ${showName(me.profile.first_name) || fullName(me)}`} intro={new Date().toLocaleDateString("en-AU", { timeZone: rtoZone(), weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
       {/* ATTENDANCE-APPROVALS: a manager's own team only */}
       {attendance.me?.isManager || team?.isManager ? <ApprovalsCard team className="mb-5" /> : null}
       {/* PHONE-APP (2026-12-19): on a phone the punch card and today's classes come first, the shortcuts after them */}

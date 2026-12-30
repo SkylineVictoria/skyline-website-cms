@@ -150,7 +150,7 @@ export function ComplianceView() {
           onRun={(v) => acmDo("acm_sharing_withdraw", { p_id: r.id, p_reason: str(v.reason) })} /></span> : null }]} />
     </Box>
 
-    <Box title="Service targets (Melbourne business days)" testId="acm-sla" actions={<ActionForm label="Start a target" disabledWhy={needs(roles, "admin", "rto_manager", "ceo", "accountant")} fields={[
+    <Box title={brandText("Service targets (Melbourne business days)")} testId="acm-sla" actions={<ActionForm label="Start a target" disabledWhy={needs(roles, "admin", "rto_manager", "ceo", "accountant")} fields={[
       { key: "application", label: "Application id", required: true }, { key: "milestone", label: "Milestone", type: "select", options: [["assessment", "Application assessment"], ["loo", "Letter of Offer"], ["documents", "Document review"], ["coe_voe", "CoE / VoE"]] }]}
       onRun={(v) => acmDo("acm_sla_start", { p_application: str(v.application), p_milestone: v.milestone })} />}>
       <Grid rows={d?.sla} empty="No service targets running." cols={[{ label: "Application", render: (r) => `${r.reference ?? ""} ${r.student ?? ""}` }, { label: "Agency", render: (r) => r.agencyName ?? "" },

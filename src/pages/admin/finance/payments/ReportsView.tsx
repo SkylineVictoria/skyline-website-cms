@@ -2,6 +2,7 @@
 // write-offs, fees, exceptions and the 05B-05F registers; Student Support: invoices issued) are emailed at 07:00 Melbourne to the
 // recipients in Business Rules; an empty list sends nothing (warned here). Either report can be downloaded for any day.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the reports screen; recipients and late fee values are edited on Business Rules only.
+import { brandText } from "@/lib/brandText";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -30,7 +31,7 @@ export default function ReportsView({ roles }: { roles: RoleState }) {
   };
   const s = settings.data;
   return <div className="space-y-4" data-testid="finance-reports">
-    <p className="text-sm text-foreground-600">Two Excel reports of the previous day (Melbourne) are emailed at 07:00 to the recipients set in Business Rules. Recipients, the late payment fee settings and the other finance values are Business Rules values: changes there are versioned and kept in the audit log.</p>
+    <p className="text-sm text-foreground-600">{brandText("Two Excel reports of the previous day (Melbourne) are emailed at 07:00 to the recipients set in Business Rules. Recipients, the late payment fee settings and the other finance values are Business Rules values: changes there are versioned and kept in the audit log.")}</p>
     <ErrorBox text={settings.error} />
     {s?.warnings.length ? <div className="space-y-2" data-testid="report-warnings">{s.warnings.map((w) => <WarnBox key={w}><b>Not sent:</b> {w} <Link to={RULES} className="font-semibold underline">Open Business Rules</Link></WarnBox>)}</div> : null}
     {!s ? (settings.error ? null : <LoadingState label="Loading the report settings" />) : <div className="grid gap-4 lg:grid-cols-2">

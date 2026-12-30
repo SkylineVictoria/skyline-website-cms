@@ -36,6 +36,7 @@ async function begin() {
     await new Promise((resolve) => { window.setTimeout(resolve, 5000) })
   }
   if (stopped) { const shown = document.getElementById('boot'); if (shown && boot) shown.replaceWith(boot); stopped = false }
-  await import('./start')
+  // The app itself did not arrive (a dropped connection, or a new version was just published): say so and open the page again by itself.
+  try { await import('./start') } catch { stop('offline'); window.setTimeout(() => { window.location.reload() }, 5000) }
 }
 void begin()

@@ -1,7 +1,7 @@
 // STUDENT-BOARD (owner 2026-12-23): staff tabs of the Student board that write: SLIT jobs, Discussions and Announcements.
 // An Admin's job or announcement goes live when posted; other staff's wait for an Admin.
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button, Card, EmptyState, Field, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -137,7 +137,7 @@ export function NewsTab({ admin, onPost }: { admin: boolean; onPost: () => void 
       {n.status === "sent_back" && n.sendBackNote ? <p className="rounded-md bg-orange-50 p-2 text-xs text-orange-900">Sent back: {n.sendBackNote}</p> : null}
       {n.status === "waiting" && admin && !n.mine ? <Decide kind="news" id={n.id} onDone={q.again} /> : null}
       {n.status !== "removed" ? <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => { const local = new Date(n.startsAt); const mel = new Intl.DateTimeFormat("sv-SE", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(local).replace(" ", "T");
+        <Button size="sm" variant="outline" onClick={() => { const local = new Date(n.startsAt); const mel = new Intl.DateTimeFormat("sv-SE", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(local).replace(" ", "T");
           setForm({ id: n.id, kind: n.kind, heading: n.heading, message: n.message, audience: n.audience ?? "all", courseId: n.courseId ?? "", when: "later", startsAt: mel, days: 14, pinned: n.pinned, phoneAlert: Boolean(n.phoneAlert), slitOffer: n.kind === "offer", key: newKey() }); }}>Edit</Button>
         <Button size="sm" variant="outline" className="!text-red-700" onClick={() => void board("board_news_take_down", { p_id: n.id }, true).then(q.again).catch((e) => setErr(messageOf(e)))} data-testid="board-news-take-down">Take down</Button></div> : null}
     </Card>; })}</div>}</Loadable>
@@ -174,7 +174,7 @@ export function NewsDrawer({ value, admin, onClose, onSaved }: { value: NewsForm
           <option value="">Choose a course</option>{courses.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field> : null}
         <Field label="When"><div className="flex gap-2">{(["now", "later"] as const).map((w) => <button key={w} type="button" onClick={() => setF({ ...f, when: w })}
           className={`rounded-full border px-3 py-1.5 text-sm ${f.when === w ? "border-primary-500 bg-primary-50 font-semibold" : "border-background-300"}`}>{w === "now" ? "Now" : "At a chosen time"}</button>)}</div></Field>
-        {f.when === "later" ? <Field label="Start (Melbourne time)"><TextInput type="datetime-local" value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} data-testid="board-news-start" /></Field> : null}
+        {f.when === "later" ? <Field label={brandText("Start (Melbourne time)")}><TextInput type="datetime-local" value={f.startsAt} onChange={(e) => setF({ ...f, startsAt: e.target.value })} data-testid="board-news-start" /></Field> : null}
         <Field label="Show it for (days, 1 to 90)"><TextInput type="number" min={1} max={90} value={f.days} onChange={(e) => setF({ ...f, days: Number(e.target.value) })} /></Field>
         <Toggle checked={f.pinned} onChange={(v: boolean) => setF({ ...f, pinned: v })} label="Keep at the top" />
         <Toggle checked={f.phoneAlert} onChange={(v: boolean) => setF({ ...f, phoneAlert: v })} label="Phone alert" />

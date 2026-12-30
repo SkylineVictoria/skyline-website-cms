@@ -5,6 +5,7 @@
 // sent and send it through the Communication Hub; a reminder in the last 24 hours is a warning, never a block. Add to session opens the
 // session picker / create flow (Change date); Open student opens the record drawer. All dates Melbourne time, 12-hour.
 // rule-policy: technical induction-reminder 2026-12-21 owner (INDUCTION-REMINDER): layout and warnings only; the database checks and sends.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
@@ -34,7 +35,7 @@ const dayNumber = (iso: string) => Math.round(Date.UTC(Number(iso.slice(0, 4)), 
 /** days from a to b (ISO days) */
 const daysBetween = (a: string, b: string) => dayNumber(b) - dayNumber(a);
 const partOfDay = (startsAt: string) => {
-  const h = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", hourCycle: "h23" }).format(new Date(startsAt)));
+  const h = Number(new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), hour: "numeric", hourCycle: "h23" }).format(new Date(startsAt)));
   return h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening";
 };
 /** "Session 5 Jan · Morning", "Orientation 5 Jan", "Start 5 Jan" */
@@ -47,7 +48,7 @@ function plannedLabel(s: Pick<AwaitingStudent, "plannedDate" | "dateKind" | "ses
 /** "Reminded today" / "Reminded yesterday" / "Reminded 3 days ago" / "Never" */
 function remindedLabel(at: string | null, today: string): string {
   if (!at) return "Never";
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date(at));
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date(at));
   const n = daysBetween(day, today);
   return n <= 0 ? "Reminded today" : n === 1 ? "Reminded yesterday" : `Reminded ${n} days ago`;
 }

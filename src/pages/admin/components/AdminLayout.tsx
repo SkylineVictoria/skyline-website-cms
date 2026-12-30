@@ -2,7 +2,8 @@ import { brandText } from "@/lib/brandText";
 import { RecordDrawer } from "@/router/recordDrawer";
 import StaffMfaGate from "@/components/StaffMfaGate";
 import { useEffect, useState } from "react";
-import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import PartOutlet from "@/components/ui/PartOutlet";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
 import { AdminLoading, AdminError } from "@/pages/admin/components/ui";
@@ -263,7 +264,7 @@ export default function AdminLayout() {
             ) : status === "error" ? (
               <AdminError message={error ?? undefined} onRetry={reload} />
             ) : (
-              <Outlet />
+              <PartOutlet />
             )}
           </main>
         </div>

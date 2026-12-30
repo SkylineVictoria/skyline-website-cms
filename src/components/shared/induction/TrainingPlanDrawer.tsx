@@ -2,6 +2,7 @@
 // PreReq first, planned dates from the student's batch or intake calendar, Your RTO hours, delivery mode), lets staff adjust the dates
 // (a reason is required for changed dates, kept with the version), then allocates it: the PDF on the SLIT letterhead is stored on the
 // student's Documents and, ticked by default, sent in one email. Earlier versions and every send stay listed.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Button, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -11,7 +12,7 @@ import { openQualificationDocument } from "@/lib/qualification";
 import { allocateTrainingPlan, auDay, deliveryLabel, trainingPlanGet, trainingPlanSend, type TrainingPlan, type TrainingPlanUnit } from "@/lib/inductionSetup";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e));
-const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { timeZone: rtoZone(), day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 
 export default function TrainingPlanDrawer({ enrolmentId, onClose, onDone }: { enrolmentId: string; onClose: () => void; onDone?: () => void }) {
   const { push } = useToast();

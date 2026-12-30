@@ -85,7 +85,7 @@ export default function BusinessCardPage() {
       <a href={card.bookingUrl || bookingAddress(card.booking!)} target={card.bookingUrl ? "_blank" : undefined} rel={card.bookingUrl ? "noreferrer" : undefined}
         className="flex min-h-[52px] items-center justify-center rounded-xl border border-[#9BA1A7] bg-white font-semibold text-[#23282D]" data-testid="card-book">Book a meeting</a>
       {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
-      {hoursText(card.bookingHours).length ? <p className="m-0 text-center text-sm text-[#55595E]" data-testid="card-hours">Available {hoursText(card.bookingHours).join(" · ")} (Melbourne time)</p> : null}
+      {hoursText(card.bookingHours).length ? <p className="m-0 text-center text-sm text-[#55595E]" data-testid="card-hours">Available {hoursText(card.bookingHours).join(" · ")} {brandText("(Melbourne time)")}</p> : null}
     </div> : null}
     <p className="m-0 text-center text-xs text-[#55595E]">{[i.name, i.rto ? `RTO ${i.rto}` : "", i.cricos ? `CRICOS ${i.cricos}` : ""].filter(Boolean).join(" · ")}</p>
   </>);

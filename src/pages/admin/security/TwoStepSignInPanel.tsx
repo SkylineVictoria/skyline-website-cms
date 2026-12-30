@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import MfaStepUp from "@/components/MfaStepUp";
@@ -23,7 +23,7 @@ const MODE_TEXT: Record<Overview["mode"], string> = {
   setup: "Set-up period: staff see a reminder to set up an authenticator app; not yet required.",
   required: brandText("Required: every SLIT admin and staff login needs the authenticator code."),
 };
-const day = (value: string | null) => value ? new Date(value).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne" }) : "";
+const day = (value: string | null) => value ? new Date(value).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : "";
 
 // rule-policy: security staff-mfa 2026-12-22 owner (MFA): read-only overview; the stages and the two-admin minimum are enforced in the database.
 export default function TwoStepSignInPanel() {

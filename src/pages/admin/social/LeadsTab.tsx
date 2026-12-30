@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -23,7 +24,7 @@ const HAPPENED = [["no_answer", "No answer"], ["left_message", "Left a message"]
 const REASONS = ["Too expensive", "Dates do not fit", "Chose another school", "Not the right course", "No answer after many tries", "Other"];
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
 const WHAT: Record<string, string> = { added: "Added by hand", enquired: "Sent the enquiry form", asked_again: "Asked again", thanked: "Thank you email", corrected: "Corrected", no_answer: "Called: no answer", left_message: "Called: left a message", talked: "Called: we talked", interested: "Interested", call_back: "Call back", wrong_number: "Wrong number", note: "Note", move: "Moved", enrol: "Enrolment form started", enrolled: "Enrolled", lost: "Not interested", stopped: "Asked us to stop", consent: "Said yes to contact", text_sent: "Text sent", email_sent: "Email sent", inbox: "Wrote to us on", brought_back: "Brought back by" };
-const when = (at: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
+const when = (at: string) => new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
 function Card({ lead, open }: { lead: Lead; open: () => void }) {
   const p = place(lead.platform);
   return <button type="button" onClick={open} data-testid={`lead-${lead.id}`} className="w-full rounded-2xl bg-white p-3 text-left hover:outline hover:outline-2 hover:outline-[#F58220]">

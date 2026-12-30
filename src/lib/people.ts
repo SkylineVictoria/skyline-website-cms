@@ -1,6 +1,7 @@
 // STAFF-USERS (owner 2026-12-24): one list of people for Users & Permissions and Employees. The database matches a staff record and an admin-site user
 // (same login, else same email), counts them once and decides every change; this file holds the calls and the words the screens use.
 // rule-policy: technical staff-users 2026-12-24 owner (STAFF-USERS): screen types, labels and filters; the rules are in the database and fixedRules.ts.
+import { rtoZone } from "./brandText";
 import type { Leaving } from "@/lib/leaving";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -53,4 +54,4 @@ export function filterPeople(people: Person[], filter: PeopleFilter, search = ""
 }
 export const roleLabel = (p: Person): string => p.staffStatus ? (p.jobTitle || (p.staffRole ? p.staffRole.charAt(0).toUpperCase() + p.staffRole.slice(1).replace(/_/g, " ") : "Staff")) : "Not a staff member";
 export const initials = (name: string): string => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-export const lastSignIn = (iso: string | null): string => iso ? new Date(iso).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "Never";
+export const lastSignIn = (iso: string | null): string => iso ? new Date(iso).toLocaleString("en-AU", { timeZone: rtoZone(), day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "Never";

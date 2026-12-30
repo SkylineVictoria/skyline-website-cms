@@ -12,6 +12,7 @@
  * submission) is the attempt's submission date; every trainer date (results sheet, summary sheet, checklists, the assessor's
  * signature date) is that attempt's marking date (markedOn); the acknowledgement date is when the student acknowledged.
  */
+import { rtoZone } from "../../brandText";
 import type { PdfTemplate, TemplateField } from "./model";
 import { isFilled, reviewName } from "./student";
 
@@ -50,7 +51,7 @@ export type StampValue = { kind: "text"; text: string; by: "student" | "trainer"
 export const fmtDate = (iso: string | null | undefined) => {
   if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-AU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Australia/Melbourne" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-AU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: rtoZone() });
 };
 
 /** A stored day (YYYY-MM-DD) as printed; a timestamp as its Melbourne day. */

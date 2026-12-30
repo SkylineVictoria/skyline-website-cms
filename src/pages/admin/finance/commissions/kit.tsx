@@ -3,6 +3,7 @@
 // again in place after any write, an inline action form (fields -> one RPC, the database's message shown as it is, the two-step sign-in
 // panel when the action needs it), a table, tiles and pills.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display of database values; the database enforces every rule.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, Card, Field, Select, StatCard, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { useDataChanged } from "@/lib/liveData";
@@ -146,6 +147,6 @@ export const str = (v: unknown) => { const t = String(v ?? "").trim(); return t 
 export const day = (v: unknown) => {
   const s = String(v ?? ""); if (!s) return "—";
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
-  const d = new Date(s); return Number.isNaN(d.getTime()) ? s : d.toLocaleString("en-AU", { timeZone: "Australia/Melbourne", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  const d = new Date(s); return Number.isNaN(d.getTime()) ? s : d.toLocaleString("en-AU", { timeZone: rtoZone(), day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 };
-export const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+export const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });

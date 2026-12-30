@@ -1,6 +1,7 @@
 // UNIVERSAL-FORMS (owner 2026-12-28): a form made in Document Studio for people to fill in. Publish: which workspaces get the version in use
 // (the server gives people only a published version, and keeps each answer with the version it was given). Responses: the answers, counted.
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -13,7 +14,7 @@ const audienceName = (id: string) => AUDIENCES.find(([a]) => a === id)?.[1] ?? i
 /** Students, Staff, Agents: always in that order. */
 const named = (list: readonly string[]) => AUDIENCES.filter(([a]) => list.includes(a)).map(([, label]) => label).join(", ");
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
-const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
+const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "");
 interface Live { version: string; number: string; audiences: string[]; open: boolean; published_at: string; closed_at: string | null; allow_changes: boolean; anonymous: boolean; reminded_at: string | null; repeatable: boolean; opens_at: string | null; closes_at: string | null; sends: string | null }
 interface Question { key: string; label: string; type: string; answered: number; counts: Record<string, number> | null }
 interface Row { id: string; person: string; audience: string; submitted_at: string; number: string; answers: Record<string, string>; files: Record<string, string>; changes: number; updated_at: string | null; reference: string | null; action: string | null; state: { status: string; label: string; outcome: string | null } }

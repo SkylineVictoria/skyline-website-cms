@@ -1400,4 +1400,8 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "A part of Skyline that is switched off for an organisation is refused everywhere", why: "Its screens are hidden and the server refuses it too. Nothing is deleted; switching it on again brings everything back.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "A person who works for several organisations has the same role at each", why: "One email keeps one role. Adding somebody who already signs in at another organisation adds this one to the login they have.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Every date follows the organisation's own time zone", why: "Today, deadlines and printed times are worked out in the time zone saved in the organisation's settings. The first organisation stays on Melbourne time.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "A part that is switched off for an organisation is closed on every screen", why: "Its menu entries go away and its pages say that the part is switched off. Nothing is deleted, and it all comes back when the part is switched on again.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

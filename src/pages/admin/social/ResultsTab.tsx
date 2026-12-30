@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useInstitution } from "@/lib/digitalId";
@@ -45,7 +46,7 @@ function Best({ r }: { r: Results }) {
 /** One colour, light to strong. The number shows in each box, so colour is never the only sign. */
 function Times({ r }: { r: Results }) {
   const top = Math.max(1, ...r.times.map((t) => t.n)), at = new Map(r.times.map((t) => [`${t.weekday}-${t.hour}`, t.n]));
-  return <Panel title="When people are active" note={r.times.length ? `${busiest(r)} Link taps, comments, messages and enquiries, Melbourne time.` : "Nothing yet."} testId="results-times">{r.times.length ?
+  return <Panel title="When people are active" note={r.times.length ? brandText(`${busiest(r)} Link taps, comments, messages and enquiries, Melbourne time.`) : "Nothing yet."} testId="results-times">{r.times.length ?
     <table className="w-full table-fixed border-separate border-spacing-0.5 text-center text-sm"><thead><tr><th className="w-14 sm:w-32"><span className="sr-only">Time</span></th>{WEEK.map((d) => <th key={d} scope="col" className="pb-1 text-xs font-semibold sm:text-sm">{d}</th>)}</tr></thead>
       <tbody>{BLOCKS.map((h) => <tr key={h}><th scope="row" className="text-left text-xs font-normal text-[#55595E]"><span className="sm:hidden">{block(h).split(" to ")[0]}</span><span className="hidden sm:inline">{block(h)}</span></th>{WEEK.map((d, i) => { const n = at.get(`${i + 1}-${h}`) ?? 0; return <td key={d} title={`${d}, ${block(h)}: ${n}`}
         className="h-9 rounded font-semibold text-[#23282D]" style={{ backgroundColor: n ? `rgba(245,130,32,${0.25 + (0.75 * n) / top})` : "#ECEEF0" }}>{n || <span className="sr-only">0</span>}</td>; })}</tr>)}</tbody></table> : null}</Panel>;

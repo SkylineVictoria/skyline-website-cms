@@ -4,7 +4,7 @@
  * (a policy in Policies, a register item, an employee, a course...), never a copy. "Download calendar" saves the shown items as an .ics
  * file. The settings drawer (?open=calendar:settings) holds the daily / Monday email settings (registered business rules) and the email log.
  */
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -17,7 +17,7 @@ import type { Definition, Rule, Snapshot } from "@/pages/admin/businessRules/mod
 import type { Access } from "./PoliciesTab";
 
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
-const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
+const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 const monthName = (m: string) => new Date(`${m}T00:00:00`).toLocaleDateString("en-AU", { month: "long", year: "numeric" });
 const areaName = (id: string) => AREAS.find((a) => a.id === id)?.name ?? id;
 const input = "min-h-[44px] rounded-lg border border-background-300 bg-white px-3 text-sm";
@@ -46,7 +46,7 @@ export default function CalendarTab({ access, open, onOpen, onClose }: { access:
   const [day, setDay] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date());
     // rule-policy: technical compliance-calendar 2026-12-23 owner (COMPLIANCE-MODULE): the calendar loads one year back and one year ahead; no configurable value.
     const { data: d, error: e } = await supabase.rpc("compliance_calendar", { p_from: addDays(today, -366), p_to: addDays(today, 366) });
     if (e) { setError(e.message || "The calendar could not be loaded."); return; }
@@ -176,7 +176,7 @@ async function publishSetting(identifier: string, value: unknown, reason: string
     return rule;
   };
   const rule: Rule = await list();
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date());
   const live = rule.versions.filter((v) => v.state === "published" && v.definition.starts_on <= today)
     .sort((a, b) => b.definition.starts_on.localeCompare(a.definition.starts_on) || b.version - a.version)[0] ?? rule.versions[0];
   const definition: Definition = { ...live.definition, value, starts_on: today, ends_on: "" } as Definition;

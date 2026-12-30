@@ -1,6 +1,7 @@
 // DOCUMENT-STUDIO stage 1: one component in a drawer over the Studio screen (?open=<id>): its content (check out, edit, check in),
 // approval, versions (compare, restore, copy), Where used and history.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab, FormBodyTab, FormPublishStep, FormWorkspaceStep } from "./StudioFormTabs";
 import { WorkflowConnections } from "./StudioWorkflows";
 import { defaultLetterheadRef, isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
@@ -34,7 +35,7 @@ import {
 
 const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "");
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 const STATE_STYLE: Record<string, string> = { draft: "bg-background-100 text-foreground-700", in_review: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", rejected: "bg-red-100 text-red-800", published: "bg-green-100 text-green-800" };
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.

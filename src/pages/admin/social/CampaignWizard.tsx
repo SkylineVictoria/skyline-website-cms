@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInstitution } from "@/lib/digitalId";
 import { posterFile, SHAPES } from "@/lib/socialPoster";
@@ -33,7 +34,7 @@ export default function CampaignWizard({ onClose, onMade }: { onClose: () => voi
     className="flex min-h-[88px] items-center gap-3 rounded-2xl bg-[#ECEEF0] p-4 text-left font-heading text-lg font-bold hover:outline hover:outline-2 hover:outline-[#F58220]"><i className={`${k.icon} text-2xl`} aria-hidden="true" />{k.label}</button>)}</div></Panel>;
   const today = melbourneDay(), ready = accounts.filter((x) => x.inUse && x.state === "connected" && !["x", "tiktok", "youtube"].includes(x.platform)).map((x) => x.platform);
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
-  const f: Facts = { course: (options.courses.find((c) => c.id === a.courseId)?.name ?? "").replace(/^\S+ /, ""), phone: brand.phone, address: inst?.address ?? "", today, now: new Intl.DateTimeFormat("en-GB", { timeZone: "Australia/Melbourne", hour: "2-digit", minute: "2-digit" }).format(new Date()), platforms: ready.length ? ready : ["facebook", "instagram"] };
+  const f: Facts = { course: (options.courses.find((c) => c.id === a.courseId)?.name ?? "").replace(/^\S+ /, ""), phone: brand.phone, address: inst?.address ?? "", today, now: new Intl.DateTimeFormat("en-GB", { timeZone: rtoZone(), hour: "2-digit", minute: "2-digit" }).format(new Date()), platforms: ready.length ? ready : ["facebook", "instagram"] };
   const asks = KINDS.find((k) => k.id === a.kind)!.asks, done = step >= asks.length, q = asks[Math.min(step, asks.length - 1)], set = (p: Partial<Answers>) => put({ ...a, ...p }, step), wrong = done ? asks.map((x) => missing(x, a, f, people)).find(Boolean) ?? "" : missing(q, a, f, people);
   const plan = a.start && asks.indexOf("start") <= step && !missing("start", a, f, people) ? makePlan(a, f) : [];
   const make = async () => {

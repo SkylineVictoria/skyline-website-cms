@@ -1,6 +1,7 @@
 // STUDENT-SUPPORT-REGISTER (owner 2026-12-25): the types and words of the Student Support Register, its filters in words and its Excel export (no Supabase client: tests load it).
 // "Follow-up due" is worked out by the database when a list is read; nothing runs on a timer.
 // rule-policy: technical student-support 2026-12-25 owner (STUDENT-SUPPORT-REGISTER): words and layout; the rules are in the database and on All rules.
+import { brandText, rtoZone } from "./brandText";
 import type { TicketAttachment } from "@/lib/supportTickets";
 
 export type SupportArea = "academic" | "financial";
@@ -44,7 +45,7 @@ export const problem = (e: unknown, fallback = "That could not be done. Try agai
 export interface CaseFields { areas: SupportArea[]; need: string; raisedOn: string; enrolmentId: string; paymentPlanId: string; wellbeingId: string; complianceCaseId: string; assignedTo: string; priority: Priority; followUpOn: string }
 export const fieldsMissing = (v: CaseFields) => [v.areas.length ? "" : "an area", v.need.trim().length >= 3 ? "" : "the support need"];
 
-const MEL = "Australia/Melbourne";
+const MEL = rtoZone();
 export const dayText = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "");
 export const timeText = (d: string | null | undefined) => (d ? new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: MEL }) : "");
 export const melbourneToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: MEL }).format(new Date());
@@ -99,6 +100,6 @@ export async function registerWorkbook(data: ExportData, filters: Filters): Prom
   return writeXlsxFile([
     { sheet: "Student Support Register", stickyRowsCount: 1, columns: EXPORT_COLUMNS.map((c) => ({ width: c.width })), data: [head(EXPORT_COLUMNS.map((c) => c.label)), ...data.cases.map((c) => EXPORT_COLUMNS.map((col) => text(col.value(c))))] },
     { sheet: "History", stickyRowsCount: 1, columns: [13, 24, 22, 26, 60, 40, 22].map((width) => ({ width })), data: [head(["Case", "Student", "When", "What", "Changes", "Reason", "Who"]), ...data.cases.flatMap((c) => c.history.map((h) => [c.caseNo, c.student, timeText(h.at), h.action, changeLines(h).join("\n"), h.reason ?? "", h.by ?? ""].map(text)))] },
-    { sheet: "About this export", columns: [{ width: 20 }, { width: 80 }], data: [["Register", "Student Support Register"], ["Filters", filterWords(filters)], ["Cases", String(data.cases.length)], ["Created", `${timeText(data.at)} (Melbourne)`], ["Created by", data.by], ["Export number", data.exportId]].map(([a, b]) => [{ value: a, fontWeight: "bold" as const }, text(b)]) },
+    { sheet: "About this export", columns: [{ width: 20 }, { width: 80 }], data: [["Register", "Student Support Register"], ["Filters", filterWords(filters)], ["Cases", String(data.cases.length)], ["Created", brandText(`${timeText(data.at)} (Melbourne)`)], ["Created by", data.by], ["Export number", data.exportId]].map(([a, b]) => [{ value: a, fontWeight: "bold" as const }, text(b)]) },
   ]).toBlob();
 }

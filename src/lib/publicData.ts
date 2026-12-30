@@ -1,7 +1,7 @@
 import { brandText } from "./brandText";
 import { CAREERS_LINK, withCareersLink } from "@/lib/jobs";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { otherRto } from "@/lib/rto";
+import { otherRto, rto } from "@/lib/rto";
 import type { SiteTheme } from "@/lib/tenantTheme";
 import { LOADER_STYLES, type LoaderStyle } from "@/config/cmsLimits";
 import { safeContentUrl } from "@/lib/contentUrl";
@@ -535,7 +535,7 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
   const { courses, featured } = buildCourseResults(courseRows, sectionRows, unitRows, attachmentRows);
   const courseColumns = buildCourseColumns(courses);
   const settings = buildSettings(settingsRows, socialRows, other);
-  settings.logo = safeContentUrl(settings.logo, "image");
+  settings.logo = other ? rto().logo : safeContentUrl(settings.logo, "image");
   settings.favicon = safeContentUrl(settings.favicon, "image");
   settings.signInUrl = safeContentUrl(settings.signInUrl);
   settings.homeAboutImage = safeContentUrl(settings.homeAboutImage, "image");
@@ -555,7 +555,8 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
     courses,
     featuredCourses: featured.length ? featured : courses.slice(0, 6),
     courseCategories: orderCategories(courses.map((course) => course.category)),
-    pages: buildPages(pageRows),
+    // another organisation's home page is its own saved page; the first one's is built in
+    pages: buildPages(other ? pageRows.map((row) => (str(row.slug) === "/" ? { ...row, slug: "home" } : row)) : pageRows),
     documentGroups: buildDocumentGroups(documentRows),
     forms: buildForms(formRows, formFieldRows),
     backedByDatabase: true,

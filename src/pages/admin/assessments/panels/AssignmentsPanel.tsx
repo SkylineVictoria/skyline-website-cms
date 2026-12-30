@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -137,8 +138,8 @@ function OverrideDialog({ assessmentId, row, onClose, onDone }: { assessmentId: 
         <p className="text-foreground-700">{row.unitStart ? <>Unit dates: <strong>{day(row.unitStart)} to {day(row.unitEnd)}</strong> ({SOURCE_LABEL[row.source] ?? ""}). </> : "This student has no unit dates yet. "}
           New dates apply to this student only and stop following the unit until changed again.</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Opens (Melbourne time)"><TextInput type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="qual-override-from" /></Field>
-          <Field label="Due (Melbourne time)"><TextInput type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} data-testid="qual-override-due" /></Field>
+          <Field label={brandText("Opens (Melbourne time)")}><TextInput type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="qual-override-from" /></Field>
+          <Field label={brandText("Due (Melbourne time)")}><TextInput type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} data-testid="qual-override-due" /></Field>
         </div>
         {/* // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value. */}
         <Field label="Reason" required hint="Recorded in the audit with the old and new dates."><TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qual-override-reason" /></Field>

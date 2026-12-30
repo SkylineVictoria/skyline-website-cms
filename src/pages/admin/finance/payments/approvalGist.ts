@@ -2,6 +2,7 @@
 // library plan) and the course code in bold, and the change in one line ("$9,500 → $8,000 (−$1,500)", "10 → 12 instalments"). The full
 // summary stays in the row's tooltip and in the drawer.
 // rule-policy: technical approvals-rows 2026-12-21 owner (APPROVALS-ROWS): display of the approval summary; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 
 export interface ApprovalGist { who: string | null; course: string | null; change: string; full: string }
 
@@ -49,5 +50,5 @@ export function approvalGist(summary: string | null | undefined): ApprovalGist {
 export function melbourneDay(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso); if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }

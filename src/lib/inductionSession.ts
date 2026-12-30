@@ -3,7 +3,7 @@
 // induction_session_confirm, migration 20261209320000_induction_sessions); these only choose what to show.
 
 /** What the student's "Complete your induction" card shows. */
-import { brandText } from "./brandText";
+import { brandText, rtoZone } from "./brandText";
 export type InductionCardState = "campus" | "sign" | "waiting" | "setup" | "not_present" | "done" | "none";
 
 export interface InductionCardRow { todo: boolean; waiting?: boolean; done: boolean; notPresent?: string | null; setupPending?: boolean }
@@ -58,7 +58,7 @@ export function timeLeft(endsAt: string, now: Date = new Date()): string {
  * zone (a session at 12:27 AM on 21 Dec in Melbourne showed as 20 Dec on a computer set to another zone).
  * rule-policy: technical induction-move 2026-12-21 owner (INDUCTION-MOVE): display and entry time zone only; no configurable value.
  */
-export const INDUCTION_TZ = "Australia/Melbourne";
+export const INDUCTION_TZ = rtoZone();
 const PARTS = new Intl.DateTimeFormat("en-AU", { timeZone: INDUCTION_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 /** The Melbourne wall clock of an instant. */
 export function melbourneParts(d: Date): { year: number; month: number; day: number; hour: number; minute: number } {

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import PdfPages from "@/components/signing/PdfPages";
 import Drawer from "@/components/ui/Drawer";
@@ -37,7 +38,7 @@ async function readContract(url: string): Promise<{ bytes: Uint8Array; layout: L
   return { bytes, layout, sizes };
 }
 
-const today = () => new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" });
+const today = () => new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() });
 
 // rule-policy: technical sign-like-docusign 2026-12-22 owner (SIGN-LIKE-DOCUSIGN): display / design data; no configurable value.
 export default function ContractSigner({ pdfUrl, name, onChange, testId = "contract-signer", height = "h-[80vh]" }: {

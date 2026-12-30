@@ -1,5 +1,6 @@
 // PAYMENT-CHARTS (owner 2026-12-09): shared helpers of Student › Fees & payments (staff): dates as DD/MM/YYYY, money from cents, labels,
 // and what the signed-in staff member may do (the database checks every action again; Switch view is read-only).
+import { rtoZone } from "@/lib/brandText";
 import type { FinanceRoles } from "@/lib/financeAdmin";
 import { institutionToday } from "@/lib/timeZone";
 import { isoDateIn } from "@/lib/hrTime";
@@ -21,7 +22,7 @@ export const when = (iso: string | null | undefined) => {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  const parts = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(d);
+  const parts = new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(d);
   const get = (type: string) => parts.find((x) => x.type === type)?.value ?? "";
   return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}`;
 };

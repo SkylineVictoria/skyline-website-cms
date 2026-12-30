@@ -2,7 +2,7 @@
 // (student, staff or agent), and what they have sent. One panel for the three workspaces: it reads the questions of the published version from
 // the server, shows them with the shared question inputs and checks, keeps a draft, and sends the answers. A new form needs no change here.
 // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
@@ -24,7 +24,7 @@ interface MyForm { item: string; /** the exact version this person opened: the a
 interface MyRequest { reference: string | null; item: string; title: string; submitted_at: string; sends: string | null; state: { status: string; label: string; outcome: string | null } }
 const DOC = "__doc";
 // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
-const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
+const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "");
 // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): how long after the last keystroke a draft is saved; display only.
 const DRAFT_MS = 1500;
 const withFiles = (answers: Record<string, string> | null | undefined, files: Record<string, string> | null | undefined) => ({ ...(answers ?? {}), ...Object.fromEntries(Object.entries(files ?? {}).map(([k, path]) => [`${k}${DOC}`, path])) });

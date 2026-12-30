@@ -1,5 +1,6 @@
 // COHORTS-SIMPLE: shared values and helpers of the Simple view (kept apart from the components for fast refresh).
 // rule-policy: technical cohorts-simple 2026-12-17 owner (COHORTS-SIMPLE): layout and wording only; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
 
 export type Side = "coe" | "voe";
@@ -17,7 +18,7 @@ export const dayShort = (d: string | null | undefined) => (d ? asDate(d).toLocal
 export const dayName = (d: string | null | undefined) => (d ? asDate(d).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "—");
 export const hm = (t: string | null | undefined) => (t ?? "").slice(0, 5);
 export const range = (a: string | null | undefined, b: string | null | undefined) => (!a ? "—" : !b || a === b ? day(a) : `${dayShort(a)} – ${day(b)}`);
-export const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+export const melbourneToday = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 export const addDays = (d: string, n: number) => { const x = asDate(d); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 /** Weekdays and times: "Mon–Wed 09:00–13:00 · Fri 14:00–17:00" */
 export function weekText(rows: { weekday: number; start: string; end: string }[]): string {

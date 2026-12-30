@@ -6,6 +6,7 @@
 // ASM-EXTEND-ONLY (owner, 2026-12-04: "Admin can't change start date only extend unit date for assessment"): the start stays the unit's
 // start (shown, not editable); the admin only moves the end date, never before the unit's end (or the current end when there is no unit end).
 // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value.
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useState } from "react";
 import type { AssessmentWindowItem } from "./assessmentWindows";
 import { Button, Field, Modal, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -14,7 +15,7 @@ import { qualOverride, qualOverrideClear } from "@/pages/admin/lib/assessments";
 import { InheritSign } from "@/components/ui/InheritSign";
 import { sign } from "@/components/ui/inheritSigns";
 
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }) : "");
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "");
 const isoDay = (iso: string | null) => (iso ? toLocalInput(iso).slice(0, 10) : "");
 
 /** The Assessment cell: each assessment's open period, and Change dates… for staff who may change it. */
@@ -83,7 +84,7 @@ function ChangeDatesDialog({ item, studentId, studentName, unitStart, unitEnd, o
       <p className="font-semibold text-foreground-900">{item.title}</p>
       <p className="text-foreground-700">{unitStart ? <>Unit dates: <b>{day(`${unitStart}T00:00:00+11:00`)} – {day(`${unitEnd}T00:00:00+11:00`)}</b>. </> : null}
       {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
-        The assessment opens on the unit's start date and closes at the end of its end date (Melbourne time). The start can't be changed; the end can be extended for this student only.</p>
+        {brandText("The assessment opens on the unit's start date and closes at the end of its end date (Melbourne time). The start can't be changed; the end can be extended for this student only.")}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Start date (opens)" hint="The unit's start; can't be changed."><TextInput type="date" value={from} disabled readOnly data-testid="assessment-window-from" /></Field>
         {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}

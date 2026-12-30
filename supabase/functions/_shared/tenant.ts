@@ -16,7 +16,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isServiceCaller } from "./service-role.ts";
 import { sayFor, setRtoHook } from "./per-rto.ts";
 
-export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; hosts: string[]; env: Record<string, string>; modulesOff?: string[]; inactive?: boolean }
+export interface Rto { id: string; founding: boolean; name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null; timezone?: string; hosts: string[]; env: Record<string, string>; modulesOff?: string[]; inactive?: boolean }
 type Store = { rto: Rto | null; host: string | null; site: string | null; platform: boolean; proven?: boolean };
 export type PlatformRpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>;
 /** Answers what the database is asked: ["device", hash], ["connection", id], ["certificate_key", id], ["founding", ""]. */
@@ -56,6 +56,7 @@ setRtoHook({
     return env(name) || undefined;
   },
   words,
+  zone: () => { const rto = currentRto(); return !rto || rto.founding ? null : rto.timezone ?? null; },
   site: () => siteOf(scope.getStore()),
   path: () => { const rto = currentRto(); return !rto || rto.founding ? "" : `/rto/${rto.id}`; },
 });

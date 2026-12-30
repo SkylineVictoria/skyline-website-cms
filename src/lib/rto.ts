@@ -14,7 +14,7 @@ export interface Rto {
   name: string; short: string; prefix: string; emailDomain: string | null; website: string | null; mainHost: string | null;
   legalName: string; rto: string; cricos: string; abn: string; phone: string; email: string; admissionsEmail: string; address: string;
   state: string | null; timezone: string; logo: string; favicon: string; primary: string | null; accent: string | null;
-  settingsId: number | null; footerId: number | null;
+  settingsId: number | null; footerId: number | null; modulesOff?: string[];
 }
 export type RtoState = "ready" | "unknown" | "inactive" | "offline";
 
@@ -23,9 +23,11 @@ const KEPT = "rto-profile:";
 const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string | undefined, key = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string | undefined;
 
 const site = (r: Rto) => (typeof window === "undefined" ? r.website : window.location.origin);
-const say = (r: Rto, text: string) => (r.founding ? text : sayBuiltIn(text, { name: r.name, short: r.short, prefix: r.prefix, emailDomain: r.emailDomain, website: r.website, site: site(r) }));
+const say = (r: Rto, text: string) => (r.founding ? text : sayBuiltIn(text, { name: r.name, short: r.short, prefix: r.prefix, emailDomain: r.emailDomain, website: r.website, site: site(r), zone: r.timezone }));
 setRtoHook({
   key: () => current?.id ?? "none", env: () => undefined, words: (text) => (current ? say(current, text) : text),
+  off: () => current?.modulesOff ?? [],
+  zone: () => (current && !current.founding ? current.timezone : null),
   site: () => (current ? site(current) : null), path: () => (current && !current.founding ? `/rto/${current.id}` : ""),
 });
 

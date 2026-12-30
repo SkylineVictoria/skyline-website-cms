@@ -8,7 +8,7 @@
 // ACM-DRAWER-SIMPLIFY (owner 2026-12-11, differs from ACM-001 FR-05-02 / FR-11-02: hidden here, data and reports R20-R23 kept): the GST choice
 // is set with the rate (like the F04), no tax profile section or Accountant step, no Risk & compliance tab, "Users & logs" with the History.
 // rule-policy: technical acm-ui 2026-12-11 owner (ACM-UI-CLEANUP): display and forms; every rule is checked by the acm_* functions.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -221,7 +221,7 @@ const TABS = [
   { id: "visibility", label: "Portal visibility", icon: "ri-eye-line" }, { id: "users", label: "Users & logs", icon: "ri-team-line" },
 ];
 const IN_FORCE = ["active", "expiring", "renewal"];
-const yearAgo = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }); };
+const yearAgo = () => { const d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.toLocaleDateString("en-CA", { timeZone: rtoZone() }); };
 
 function agreementBadge(cur: Row | undefined): { label: string; tone: Tone } {
   if (!cur) return { label: "No agreement", tone: "muted" };

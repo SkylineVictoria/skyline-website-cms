@@ -6,6 +6,7 @@
  * RTO code, AQF wording) always come from the record and are always printed. Pure: fonts and images come in as bytes, so the same builder
  * runs in the browser and in tests.
  */
+import { rtoZone } from "./brandText";
 import { PDFDocument, rgb, degrees, type PDFFont, type PDFImage, type PDFPage, type RGB } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import qrcode from "qrcode-generator";
@@ -80,7 +81,7 @@ export const monthYear = (d: string | null) => {
 /** 22 December 2026 (Melbourne). */
 export const issueDate = (iso: string) => {
   const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso + "T12:00:00+11:00" : iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" });
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() });
 };
 
 export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {

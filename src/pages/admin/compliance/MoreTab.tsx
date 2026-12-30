@@ -4,7 +4,7 @@
  * loading / error + Try again; a record opens in its drawer (?open=<kind>:<id>, new: <kind>:new) with "Discard changes?" inside, its file and
  * its history. Admins and RTO Managers keep the registers, the CEO reads and approves strategies with a signature, Switch view is read-only.
  */
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -25,7 +25,7 @@ type Course = { id: string; code: string | null; name: string | null };
 type Data = { rows: MoreRow[]; actions: ActionRow[]; courses: Course[] };
 const COLS = "id,kind,on_date,plan_year,course_id,course_version,course_ids,cohort,delivery_mode,duration,resources,trainers,assessment,engagement_ids,state,approver_name,approved_on,organisation,person,how,what_said,what_changed,item_kind,item,result,fix_note,fixed_on,students_expected,trainers_needed,trainers_available,gap,action,attendees,decisions,file_path,file_name,created_at";
 const fmt = (d: string | null | undefined) => d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—";
-const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
+const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date());
 const input = "min-h-[44px] w-full rounded-lg border border-background-300 bg-white px-3 text-sm";
 const area = "w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm";
 const btn = "min-h-[44px] rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed";

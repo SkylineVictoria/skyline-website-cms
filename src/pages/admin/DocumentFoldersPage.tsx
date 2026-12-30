@@ -3,6 +3,7 @@
 // a folder, rename and delete them. Deleting a folder deletes its files (removed from storage at once).
 // rules-register: DOCUMENT-FOLDERS (fixedRules.ts)
 // rule-policy: technical document-folders 2026-12-25 owner (DOCUMENT-FOLDERS): folders hold uploaded files; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
@@ -17,7 +18,7 @@ const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 te
 const sizeOf = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const iconOf = (mime: string) => (mime === "application/pdf" ? "ri-file-pdf-2-line text-red-600" : mime.startsWith("image/") ? "ri-image-line text-sky-600"
   : mime.includes("spreadsheet") ? "ri-file-excel-2-line text-green-700" : "ri-file-word-2-line text-blue-700");
-const dateOf = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" });
+const dateOf = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 
 export default function DocumentFoldersPage() {
   const [params, setParams] = useSearchParams();

@@ -62,7 +62,7 @@ function SettingsForm({ s, again }: { s: Settings; again: () => void }) {
     </Card>
     <Card className="space-y-3 p-5">
       <h2 className="font-heading text-base font-semibold">Clean-up</h2>
-      <Field label="Daily clean-up time (Melbourne)"><TextInput type="time" value={f.cleanupAt ?? ""} onChange={(e) => setF({ ...f, cleanupAt: e.target.value })} /></Field>
+      <Field label={brandText("Daily clean-up time (Melbourne)")}><TextInput type="time" value={f.cleanupAt ?? ""} onChange={(e) => setF({ ...f, cleanupAt: e.target.value })} /></Field>
       <Field label="Keep removed and reported items (months, 1 to 24)"><TextInput type="number" min={1} max={24} value={f.keepMonths} onChange={(e) => setF({ ...f, keepMonths: Number(e.target.value) })} /></Field>
       <div className="rounded-md bg-background-50 p-3 text-sm" data-testid="board-last-cleanup">
         <p className="font-medium">Last clean-up</p>

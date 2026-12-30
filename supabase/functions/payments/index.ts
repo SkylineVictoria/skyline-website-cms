@@ -30,7 +30,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { functionUrl } from "../_shared/function-region.ts";
 import { ownApp, parseOAuthCredential, type OAuthCredential } from "../_shared/integrations/oauth.ts";
-import { rtoEnv } from "../_shared/per-rto.ts";
+import { rtoEnv, rtoZone } from "../_shared/per-rto.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-tenant-domain",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -40,7 +40,7 @@ const TOKEN = /^(?:[a-f0-9]{64}|[A-Za-z0-9_-]{43})$/;
 const LINK_INVALID = "This signing link is invalid or expired.";
 const PAY_LINK_INVALID = "This payment link is not valid. Use the link in your latest email, or sign in to Fees & payments.";
 const PAY_TOKEN = /^[a-f0-9]{48}$/;
-const melbourneDay = (seconds: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date(seconds * 1000));
+const melbourneDay = (seconds: number) => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date(seconds * 1000));
 const PAYABLE = ["pending", "open", "failed"];
 // charge.succeeded / charge.updated carry the receipt URL of a paid deposit (OFFER-DEPOSIT).
 export const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",

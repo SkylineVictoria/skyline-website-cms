@@ -5,7 +5,7 @@ import { sanitizeRichHtml } from "./rich-html.ts";
 import type { FormDelta } from "./document-form.ts";
 import type { LetterGroup, LetterVariable } from "./letter-variables.ts";
 import type { Ref, StudioContent, StudioItem, StudioKind, StudioVersion } from "./studio-types.ts";
-import { perRto } from "./per-rto.ts";
+import { perRto, rtoZone } from "./per-rto.ts";
 
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 const numberOf = (v: Pick<StudioVersion, "major" | "minor" | "patch" | "revision">) => `${v.major}.${v.minor}.${v.patch}.${v.revision}`;
@@ -347,7 +347,7 @@ const FROM_VERSION: Record<string, (v: StudioVersion) => string | null> = {
   effective_date: (v) => v.effective_from, approval_date: (v) => v.reviewed_at ?? v.effective_from, approved_on: (v) => v.reviewed_at ?? v.effective_from,
   last_review_date: (v) => v.reviewed_at ?? v.effective_from,
 };
-const melbourneDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const melbourneDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: rtoZone() });
 /** One exact policy version as a document: its title, version and start date, its wording with what it includes, and the letterhead linked
  *  in that version. Details come from the version record or the organisation; any other is asked for, and nothing is made while it is missing. */
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.

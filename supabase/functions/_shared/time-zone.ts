@@ -3,12 +3,12 @@
 // loadInstitutionTimeZone (or setInstitutionTimeZone after their own loadRules) at the start of a request; until then, and
 // when the rule is missing or not a real zone, Melbourne is used.
 import { loadRules, ruleText, type RuleValues } from "./business-rules.ts";
-import { perRto } from "./per-rto.ts";
+import { perRto, rtoZone } from "./per-rto.ts";
 
 export const TIME_ZONE_RULE = "general.time_zone";
 export const FALLBACK_TIME_ZONE = "Australia/Melbourne";
 
-const currentKept = perRto<string>(() => FALLBACK_TIME_ZONE);
+const currentKept = perRto<string>(() => rtoZone());
 
 const valid = (zone: string) => {
   try { new Intl.DateTimeFormat("en-AU", { timeZone: zone }); return true; } catch { return false; }
@@ -20,12 +20,12 @@ export function institutionTimeZone(): string { return currentKept.value; }
 /** Sets the zone from a rule value; anything that is not a real zone leaves Melbourne. */
 export function setInstitutionTimeZone(zone: unknown): void {
   const z = typeof zone === "string" ? zone.trim() : "";
-  currentKept.value = z && valid(z) ? z : FALLBACK_TIME_ZONE;
+  currentKept.value = z && valid(z) ? z : rtoZone();
 }
 
 /** Sets the zone from rules already loaded with loadRules (include TIME_ZONE_RULE in the ids). */
 export function setInstitutionTimeZoneFrom(rules: RuleValues): void {
-  setInstitutionTimeZone(ruleText(rules, TIME_ZONE_RULE, FALLBACK_TIME_ZONE));
+  setInstitutionTimeZone(ruleText(rules, TIME_ZONE_RULE, rtoZone()));
 }
 
 // deno-lint-ignore no-explicit-any

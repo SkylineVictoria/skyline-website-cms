@@ -4,6 +4,7 @@
 // start (batch_slot_check), and if not, why. A click picks or drops a box; the picked boxes add up to the week's hours and are saved as
 // the batch's week (batch_week_save, which lays its classes out again and checks the CoE / VoE hours).
 // rule-policy: technical slot-planner 2026-12-10 owner (SLOT-PLANNER): display, batch_slot_check and batch_week_save; the database checks the week; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TrainerRules } from "@/components/compliance/RuleGate";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -198,7 +199,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       const def = (bd ?? {}) as { room_id?: string | null; default_trainer_id?: string | null };
       // ACTUAL-CLASS-STAFF (owner 2026-12-10: the grid said "No trainer" while the classes had one): a time box without its own trainer /
       // room in the week shows the one most of its booked classes from today actually have
-      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
       const real: Record<string, { t: Map<string, number>; r: Map<string, number> }> = {};
       for (const c of ((rc as { classes?: { session_date: string; start_time: string; trainer_id: string | null; room_id: string | null; soft: boolean }[] } | null)?.classes ?? [])) {
         if (c.soft || c.session_date < today) continue;

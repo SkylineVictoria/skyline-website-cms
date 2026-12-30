@@ -5,6 +5,7 @@
  * the person responsible on the portal named in REPORTS.
  */
 // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): the regulators' report list, deadlines and portals (SLIT's annual reporting sheet); no configurable value.
+import { rtoZone } from "./brandText";
 export const REPORTS = [
   { no: 1, key: "avetmiss", name: "AVETMISS / Total VET Activity", to: "NCVER (or the State Training Authority)", period: "1 January to 31 December",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
@@ -40,7 +41,7 @@ export function melDay(ts: unknown): string {
   if (!ts) return "";
   const d = new Date(String(ts));
   if (Number.isNaN(d.getTime())) return String(ts).slice(0, 10);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 const inYear = (day: string, year: number) => day.startsWith(`${year}-`);
 

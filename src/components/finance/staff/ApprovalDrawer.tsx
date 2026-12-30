@@ -4,6 +4,7 @@
 // there. Once decided (here or by someone else) it says who decided it and when instead of the buttons. After a decision: a toast and Back
 // to Overview. The matching approval on the Payments tab behind is scrolled into view and highlighted briefly.
 // rule-policy: technical approval-deep-link 2026-12-21 owner (APPROVAL-DEEP-LINK): layout only; finance_approval_decide checks every decision.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -19,7 +20,7 @@ const at12 = (iso: string | null | undefined) => {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  const p = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).formatToParts(d);
+  const p = new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }).formatToParts(d);
   const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
   return `${g("day")}/${g("month")}/${g("year")} ${g("hour")}:${g("minute")} ${g("dayPeriod").toLowerCase()}`;
 };

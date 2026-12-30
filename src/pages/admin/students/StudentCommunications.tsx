@@ -2,6 +2,7 @@
 // notices and letters for this student (public.student_communications: matched by the student's record, links and sign-in texts hidden).
 // Filter by type and search; an item opens in a drawer; Send message and Add note open the student's Communication Hub conversation.
 // rule-policy: technical student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): display of the read-only list; recorded in fixedRules.ts; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -17,7 +18,7 @@ import type { LinkSource } from "@/lib/studentSupport";
 const KIND_ICON: Record<CommKind, string> = { email: "ri-mail-line", sms: "ri-message-2-line", whatsapp: "ri-whatsapp-line", note: "ri-sticky-note-line", notice: "ri-notification-3-line", letter: "ri-file-text-line" };
 // rule-policy: technical student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): student record layout and display only; no configurable value.
 const STATUS_TONE: Record<string, string> = { delivered: "text-green-800 bg-green-50 border-green-200", sent: "text-green-800 bg-green-50 border-green-200", failed: "text-red-800 bg-red-50 border-red-200", not_sent: "text-amber-900 bg-amber-50 border-amber-200" };
-const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 
 export default function StudentCommunications({ studentId, name }: { studentId: string; name: string }) {
   const { push } = useToast();

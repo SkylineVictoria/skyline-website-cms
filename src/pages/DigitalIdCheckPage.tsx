@@ -37,7 +37,7 @@ export default function DigitalIdCheckPage() {
   if (!result) return shell(<p className="px-6 py-8 text-[17px] text-[#55595E]">Checking…</p>);
   // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   if (result.status === "busy") return shell(<p role="alert" className="px-6 py-8 text-[17px]">Too many checks from this device. Wait a few minutes and scan again.</p>);
-  const at = <span className="mt-auto pt-6 text-center text-sm text-[#55595E]" data-testid="check-time">Checked {melbourneStamp(result.checkedAt)} Melbourne time</span>;
+  const at = <span className="mt-auto pt-6 text-center text-sm text-[#55595E]" data-testid="check-time">Checked {melbourneStamp(result.checkedAt)} {brandText("Melbourne time")}</span>;
   // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   if (result.status === "valid") {
     return shell(<>

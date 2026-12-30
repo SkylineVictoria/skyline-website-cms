@@ -3,6 +3,7 @@
 // portal_payment_notices, portal_my_fees (every invoice, for initial fees and other invoices), portal_student_payments /
 // portal_students_payment_summary (agents, view only). Card payments go through the payments Edge function; amounts come only from the
 // database (the browser never sends an amount). The database enforces every rule; its messages are shown as they are.
+import { rtoZone } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { paymentsAction } from "@/lib/signingApi";
 import { centsToDollars } from "@/lib/financeAdmin";
@@ -18,7 +19,7 @@ export const ddmmyyyy = (iso: string | null | undefined) => {
 };
 /** A timestamp as the Melbourne day, DD/MM/YYYY. */
 export const tsDay = (ts: string | null | undefined) =>
-  ts ? new Date(ts).toLocaleDateString("en-AU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Australia/Melbourne" }) : "—";
+  ts ? new Date(ts).toLocaleDateString("en-AU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: rtoZone() }) : "—";
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);

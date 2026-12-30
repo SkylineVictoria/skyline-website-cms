@@ -3,12 +3,13 @@
 // document reads word for word like the stored copy; (2) made with the new date, only date words differ. Otherwise the difference is shown
 // (DocumentDifference) and nothing is saved. The signing service's own record (its timestamps, stored file and certificate) is not touched.
 // rule-policy: technical application-dates 2026-12-16 owner (APPLICATION-DATES): the page's fidelity check; the database checks the copy it replaces.
+import { rtoZone } from "./brandText";
 import type { ApplicationDetail } from "@/pages/agency/lib/portalApplications";
 import type { StampField, StampSigner } from "../../supabase/functions/_shared/signing-pdf";
 import { fromBase64, type AppDateRow, type AppDocKind } from "@/lib/applicationDates";
 import { supabase } from "@/pages/admin/lib/supabase";
 
-const TZ = "Australia/Melbourne";
+const TZ = rtoZone();
 const DAY = 86_400_000;
 
 export class DocumentDifference extends Error {

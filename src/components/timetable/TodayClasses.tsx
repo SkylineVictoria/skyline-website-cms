@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
@@ -6,7 +7,7 @@ type Row = { sessionId: string; date: string; start: string; end: string; unitCo
 type Home = { trainer: boolean; today: Row[]; due: Row[] };
 
 const dayLabel = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
-const todayLabel = () => new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long" });
+const todayLabel = () => new Date().toLocaleDateString("en-AU", { timeZone: rtoZone(), weekday: "long", day: "numeric", month: "long" });
 
 /**
  * Trainer › My classes (ATTENDANCE-VIEWS, owner 2026-12-02): one line for earlier classes not finished, then today's classes with one

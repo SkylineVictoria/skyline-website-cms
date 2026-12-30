@@ -2,6 +2,7 @@
 // commission (authorised by the RTO Manager or CEO by type) or a move of a student to another agency (RTO Manager, then CEO) with the
 // regulatory checks that ran before the first step.
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display of database values.
+import { rtoZone } from "@/lib/brandText";
 import { RECOVERY, REG_OUTCOME, VARIATION_STATUS, aud, statusOf, say } from "@/lib/acm";
 import { Details, ErrorBox, Pill, useAcm } from "./kit";
 
@@ -26,7 +27,7 @@ export default function AcmApprovalSubject({ type, id }: { type: string; id: str
       ["To", `${r.toAgency ?? ""}${r.toConsultant ? ` · ${r.toConsultant}` : ""}`], ["Reason", r.reason], ["Evidence", r.evidence], ["Asked by", r.requested_by_name],
       ["Target agreement", check.targetAgreement ?? "none"], ["Target blocked", check.targetBlocked ?? "No"], ["Commission already final", `${aud(check.finalCommission)} (stays with the original agency)`],
       ["Commission not yet batched", aud(check.openCommission)]]} />
-    <div className="text-sm"><p className="font-semibold">Regulatory checks (run {check.checkedAt ? new Date(check.checkedAt).toLocaleString("en-AU", { timeZone: "Australia/Melbourne" }) : ""})</p>
+    <div className="text-sm"><p className="font-semibold">Regulatory checks (run {check.checkedAt ? new Date(check.checkedAt).toLocaleString("en-AU", { timeZone: rtoZone() }) : ""})</p>
       {(check.regulatory ?? []).length ? <ul className="list-disc pl-5">{(check.regulatory as Row[]).map((x) => <li key={x.enrolmentId}>{x.outcome?.result === "prohibited" ? "Prohibited" : x.outcome?.result === "pending" ? "Pending / on hold" : "Clear"}
         {(x.outcome?.assessments ?? []).map((a: Row) => ` · ${a.ruleCode} v${a.ruleVersion}${a.verified ? "" : " (unverified)"}: ${statusOf(REG_OUTCOME, a.outcome).label}`).join("")}</li>)}</ul>
         : <p>No enrolment yet.</p>}

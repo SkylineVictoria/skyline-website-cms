@@ -3,6 +3,7 @@
 // each with its start and end date, and under it every class of that unit for this student, day by day, with time, trainer and room
 // (class_sessions_read by the student's unit places, batch_allocations). The current unit opens by itself. Read only.
 // rule-policy: technical student-unit-schedule 2026-12-10 owner (STUDENT-UNIT-SCHEDULE): read-only display of the student's units and classes; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -24,7 +25,7 @@ const clock = (t: string) => { const m = toMin(t.slice(0, 5)); const h = Math.fl
 const fmt = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const day = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
 const month = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { month: "long", year: "numeric" });
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 const hoursOf = (c: ClassRow) => (toMin(c.end_time.slice(0, 5)) - toMin(c.start_time.slice(0, 5))) / 60;
 // HOURS-ROUNDED (owner 2026-12-10: "fix the 3 cohort issues"): hours show at most 2 decimals (1h20 = 1.33 h, not 1.3333).
 const hText = (n: number) => String(Math.round(n * 100) / 100);

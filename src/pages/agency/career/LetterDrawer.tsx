@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { pickList } from "@/lib/careerGuide";
@@ -25,7 +26,7 @@ export default function LetterDrawer({ mine, letterId, onClose, onSaved }: { min
   const write = () => { setText(firstLetter(start, job, employer, mine.profile, mine.skyline, mine.answers)); setAllTrue(false); setWriting(true); };
   const save = async () => {
     setBusy(true); setError("");
-    const id = old?.id ?? crypto.randomUUID(), date = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" }).format(new Date());
+    const id = old?.id ?? crypto.randomUUID(), date = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() }).format(new Date());
     const letter: CareerLetter = { id, job: job.trim(), employer: employer.trim(), start, date, text: text.trim(), ...(match ? {} : { design: old?.design ?? designIdOf(mine) }) };
     try {
       // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.

@@ -3,6 +3,7 @@
 // only free ones can be picked (a booked one too when Swap is ticked: the class holding it takes this class's one). batch_resources_set
 // checks every class again, changes all or nothing, keeps the choice from the automatic assigner and logs it.
 // rule-policy: technical resources-follow-students 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS): the database decides what is free; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
@@ -18,7 +19,7 @@ type Scope = "batch" | "from" | "class";
 type What = "room" | "trainer" | "both";
 type Cls = { id: string; session_date: string; start_time: string; end_time: string };
 
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const hm = (t: string) => t.slice(0, 5);
 /** A busy option that Swap can still take: it is booked by another class (not closed, on leave or too small). */

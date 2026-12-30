@@ -1,3 +1,4 @@
+import { routeOn } from '../../../lib/modules';
 import { STAFF_CANDIDATES_PATH, STAFF_EMPLOYEES_PATH, STAFF_HOLIDAYS_PATH, STAFF_LEAVE_PATH, STAFF_LOCATIONS_PATH, STAFF_PAY_SCHEDULES_PATH, STAFF_TEMPLATES_PATH, STAFF_TIMESHEETS_PATH, STAFF_XERO_PATH } from './staffRoutes';
 export interface AdminMenuItem {
   id: string;
@@ -50,7 +51,7 @@ export function menuTree(rows: AdminMenuItem[]): MenuNode[] {
   for (const row of rows) {
     if (!row.is_enabled || row.parent_id === 'external_integrations') continue;
     const route = row.id === 'external_integrations' ? '/admin/integrations' : row.route;
-    if (!route || routes.has(route)) nodes.set(row.id, { ...row, route, children: [] });
+    if (!route || (routes.has(route) && routeOn(route))) nodes.set(row.id, { ...row, route, children: [] });
   }
   const visit = (parent: string | null, ancestors: Set<string>): MenuNode[] =>
     [...nodes.values()].filter(n => n.parent_id === parent && !ancestors.has(n.id))

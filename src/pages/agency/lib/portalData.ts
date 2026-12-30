@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { normalizeAbn, validateAbn } from "../../../../supabase/functions/_shared/validation/abn";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { PortalAgency } from "@/pages/agency/lib/portalAuthContext";
@@ -413,7 +413,7 @@ export function formatDate(value: string | null): string {
   if (!value) return "\u2014";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "\u2014";
-  return date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }); // MELBOURNE-DATES
+  return date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }); // MELBOURNE-DATES
 }
 
 export interface InvitationRow {

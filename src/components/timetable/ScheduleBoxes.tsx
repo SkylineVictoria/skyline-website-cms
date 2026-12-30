@@ -5,6 +5,7 @@
 // Student: own mark per class and attendance rate (student_my_attendance), study plan (student_my_learning), "Add to my calendar".
 // Data: my_class_schedule + my_prereq_classes (the same as ClassTimetable). Read only apart from the trainer's register.
 // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule shown as boxes; fixed layout, no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -73,7 +74,7 @@ function downloadIcs(s: Session) {
   // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule display only; no configurable value.
   const text = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Skyline//My schedule//EN", "BEGIN:VEVENT", `UID:${s.id}@skyline`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`,
-    `DTSTART;TZID=Australia/Melbourne:${stamp(s.date, s.start)}`, `DTEND;TZID=Australia/Melbourne:${stamp(s.date, s.end)}`,
+    `DTSTART;TZID=${rtoZone()}:${stamp(s.date, s.start)}`, `DTEND;TZID=${rtoZone()}:${stamp(s.date, s.end)}`,
     `SUMMARY:${(s.unitCode ? `${s.unitCode} ${s.unitName ?? ""}` : s.courseName).replace(/[,;\n]/g, " ")}`,
     `LOCATION:${[s.room, s.campus].filter(Boolean).join(" ").replace(/[,;\n]/g, " ")}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
   const url = URL.createObjectURL(new Blob([text], { type: "text/calendar" }));

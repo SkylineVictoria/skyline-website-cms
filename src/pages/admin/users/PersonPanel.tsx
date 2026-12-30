@@ -1,6 +1,7 @@
 // STAFF-USERS (owner 2026-12-24): one person on Users & Permissions: their staff record, their login, and their Admin or Editor access. Each change is its
 // own step; giving or removing access needs a reason and is logged.
 // rule-policy: technical staff-users 2026-12-24 owner (STAFF-USERS): drawer layout; the database decides every change.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import EmailField from "@/components/identity/EmailField";
@@ -100,7 +101,7 @@ export default function PersonPanel({ person: p, people, duplicates, busy: sendi
       {blocked ? <p className={NOTE} data-testid="access-blocked">{blocked}</p> : next && next !== (access ?? "none") ? <>
         <ReasonBox rows={2} value={reason} onChange={setReason} hint="Kept in the log" testId="access-reason" />
         <NeedsButton missing={[reasonMissing(reason)]} disabled={busy} onClick={() => void act(() => setAccess(p.key, next, reason.trim()), next === "none" ? "Access removed." : `${next} access given.`)} data-testid="access-save">{next === "none" ? `Remove ${access} access` : `Give ${next} access`}</NeedsButton></> : null}
-      {log?.length ? <ul className="space-y-1.5" data-testid="access-log">{log.map((l, i) => <li key={l.at + i} className="rounded border border-background-200 px-2.5 py-1.5 text-xs">{new Date(l.at).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne" })}: {l.before ?? "No access"} → {l.after ?? "No access"}{l.by ? ` by ${l.by}` : ""}{l.reason ? `. ${l.reason}` : ""}</li>)}</ul> : null}
+      {log?.length ? <ul className="space-y-1.5" data-testid="access-log">{log.map((l, i) => <li key={l.at + i} className="rounded border border-background-200 px-2.5 py-1.5 text-xs">{new Date(l.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}: {l.before ?? "No access"} → {l.after ?? "No access"}{l.by ? ` by ${l.by}` : ""}{l.reason ? `. ${l.reason}` : ""}</li>)}</ul> : null}
     </Part>
     {access && p.cmsId ? <div className="space-y-3"><RtoManagerToggle userId={p.cmsId} /><FinanceRoleToggles userId={p.cmsId} /><StudentSupportToggle userId={p.cmsId} /></div> : null}
 

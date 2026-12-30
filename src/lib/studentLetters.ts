@@ -1,6 +1,6 @@
 // STUDENT-LETTERS (owner 2026-12-23): a student asks for a letter; standard letters are made at once, others after staff approval.
 // The database decides every step (supabase/migrations/20261223140000_student_letters.sql); certificate-sign makes and signs the PDF.
-import { brandText } from "./brandText";
+import { brandText, rtoZone } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
@@ -128,7 +128,7 @@ export const ACTION_TEXT: Record<string, string> = {
   requested: "Asked for", approved: "Approved", refused: "Not made", made: "Letter made", cancelled: "Cancelled", emailed: "Email sent",
 };
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
-export const letterWhen = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+export const letterWhen = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 /** LETTER-PREVIEW (owner 2026-12-23: "show whats request. show preview also"): an approved letter built in the browser with the same builder
  * as the signed copy, before staff choose Make the letter. `missing` names what still has to be added. */
 export async function letterPreview(id: string): Promise<{ blob: Blob | null; missing: string[] }> {

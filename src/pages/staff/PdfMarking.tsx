@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import UnsavedGuard from "@/components/assessment/UnsavedGuard";
@@ -39,7 +40,7 @@ const SECONDARY = `${BTN} border border-background-300 bg-white text-foreground-
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm focus:border-primary-400 focus:outline-none";
 
 /** A timestamp's day in the institution's time zone (YYYY-MM-DD). */
-const melbourneDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+const melbourneDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 
 export default function PdfMarking({ attemptId, initial }: { attemptId: string; initial: PdfBundle }) {
   const [bundle, setBundle] = useState<PdfBundle>(initial);

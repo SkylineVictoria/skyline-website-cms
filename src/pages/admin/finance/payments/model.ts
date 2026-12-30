@@ -2,6 +2,7 @@
 // finance views (library, approvals, credit notes, fees, enrolment changes, refunds, bad debt, reports). Every rule (roles, approvals,
 // amounts, dates) is enforced in the database; the screens show its messages as they are.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): labels and display of database values; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { myFinanceRoles, type FinanceRoles } from "@/lib/financeAdmin";
@@ -79,16 +80,16 @@ export function day(value: string | null | undefined): string {
   if (!value) return "—";
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", day: "2-digit", month: "2-digit", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString("en-AU", { timeZone: rtoZone(), day: "2-digit", month: "2-digit", year: "numeric" });
 }
 /** DD/MM/YYYY HH:MM of a timestamp, Melbourne time. */
 export function when(value: string | null | undefined): string {
   if (!value) return "—";
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : `${day(value)} ${d.toLocaleTimeString("en-AU", { timeZone: "Australia/Melbourne", hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  return Number.isNaN(d.getTime()) ? value : `${day(value)} ${d.toLocaleTimeString("en-AU", { timeZone: rtoZone(), hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 /** Today in Melbourne as YYYY-MM-DD (the date inputs). */
-export const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+export const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 export const yesterdayIso = () => { const d = new Date(`${todayIso()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
 /** Dollars typed by staff ("1,250.50", "$300") to cents; null when empty or not a number. */
 export function toCents(dollars: string): number | null {

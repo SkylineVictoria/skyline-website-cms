@@ -4,6 +4,7 @@
 // swap with the class that has the new one then), and lists the classes still without a room or trainer ("Needs attention").
 // Every change goes through batch_resources_set (BatchResourcesDialog): only free rooms and trainers can be picked, all or nothing, logged.
 // rule-policy: technical resources-follow-students 2026-12-08 owner (RESOURCES-FOLLOW-STUDENTS): batch room and trainer view and change; the database checks each class. No configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -14,7 +15,7 @@ type Cls = { id: string; session_date: string; start_time: string; end_time: str
 
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const hm = (t: string) => t.slice(0, 5);
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 
 // rule-policy: technical no-staff-cards 2026-12-10 owner (NO-STAFF-CARDS): the trainer / room cards can be hidden; display only, no configurable value.
 export default function BatchResourcesPanel({ batchId, canManage, onChanged, cards = true }: { batchId: string; canManage: boolean; onChanged?: () => void; cards?: boolean }) {

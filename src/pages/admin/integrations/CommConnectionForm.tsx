@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
 import { Button } from '@/pages/admin/components/ui';
@@ -198,7 +198,7 @@ function DeliveryReports({ busy }: { busy: boolean }) {
       load();
     } catch (e) { setError(e instanceof Error ? e.message : 'The link could not be made.'); }
   };
-  const when = (t: string | null) => t ? new Date(t).toLocaleString('en-AU', { timeZone: 'Australia/Melbourne', dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const when = (t: string | null) => t ? new Date(t).toLocaleString('en-AU', { timeZone: rtoZone(), dateStyle: 'medium', timeStyle: 'short' }) : '';
   const c = status?.counts ?? {};
   return (
     <section className="space-y-2 rounded-md border border-background-200 bg-background-100 p-3" aria-label="Delivery reports" data-testid="sms-delivery-reports">

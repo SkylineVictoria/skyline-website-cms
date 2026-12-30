@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useMemo, useRef, useState } from "react";
 import { Button, Card, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
 import type { Definition, Rule, Snapshot } from "./model";
@@ -117,7 +118,7 @@ const SECTIONS: Section[] = [
   ] },
 ];
 
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function liveDefinition(rule: Rule): Definition | undefined {

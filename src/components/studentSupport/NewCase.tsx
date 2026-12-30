@@ -1,6 +1,7 @@
 // STUDENT-SUPPORT-REGISTER (owner 2026-12-25): one drawer for a new case, for confirming a student's request and for adding any other communication: the student's open
 // cases come first, so the message joins one of them unless staff say that it is a separate need.
 // rule-policy: technical student-support 2026-12-25 owner (STUDENT-SUPPORT-REGISTER): screen layout; the database refuses a second open case that was not asked for.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import HrDrawer from "@/components/hr/HrDrawer";
 import { ALERT, LINK } from "@/components/hr/HrUi";
@@ -39,7 +40,7 @@ export default function NewCase({ request, from, studentId: given, onClose, onDo
       setOptions(o); setMode(o.openCases.length ? "open" : "new"); setPick(o.openCases.length === 1 ? o.openCases[0].id : "");
       const now = o.enrolments.filter((e) => e.current), plans = o.plans.filter((p) => p.status === "active");
       const raised = request?.at ?? from?.at;
-      setV({ ...EMPTY, areas: request?.areas ?? [], need: (request?.messages[0]?.body ?? from?.body ?? "").slice(0, 4000), raisedOn: raised ? new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date(raised)) : melbourneToday(),
+      setV({ ...EMPTY, areas: request?.areas ?? [], need: (request?.messages[0]?.body ?? from?.body ?? "").slice(0, 4000), raisedOn: raised ? new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date(raised)) : melbourneToday(),
         enrolmentId: now.length === 1 ? now[0].id : "", paymentPlanId: plans.length === 1 ? plans[0].id : "" });
     } catch (e) { setError(problem(e, "The student could not be loaded.")); }
   }, [request, from]);

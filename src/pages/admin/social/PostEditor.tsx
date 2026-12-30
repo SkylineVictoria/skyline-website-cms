@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -132,7 +132,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
 
 /** Ten in the morning in Melbourne: today when that is still to come, else tomorrow. */
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
-const nextTen = () => (Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", hour: "2-digit", hourCycle: "h23" }).format(new Date())) < 10 ? melbourneDay() : addDays(melbourneDay(), 1));
+const nextTen = () => (Number(new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), hour: "2-digit", hourCycle: "h23" }).format(new Date())) < 10 ? melbourneDay() : addDays(melbourneDay(), 1));
 /** The last step: names every account, asks about students, shows what still stops it, then schedules, posts or sends for approval. */
 export function LastStep({ mode, words: w, accounts, day, set, save, doing = "Working…", onClose, onDone }: { mode: "later" | "now" | "ask"; words: Pick<Words, "platforms" | "people" | "permissionIds">; accounts: Account[]; day: string | null; set: (p: Partial<Pick<Words, "people" | "permissionIds">>) => void; save: () => Promise<Post>; doing?: string; onClose: () => void; onDone: (words: string) => void }) {
   const [on, setOn] = useState(() => day ?? nextTen()), [at, setAt] = useState("10:00"), [busy, setBusy] = useState(false), [problems, setProblems] = useState<string[]>([]);
@@ -151,7 +151,7 @@ export function LastStep({ mode, words: w, accounts, day, set, save, doing = "Wo
   return <Drawer title={title} width="narrow" testId="post-last" onClose={() => { if (!busy) onClose(); }}><div className="space-y-5 py-4 text-base text-[#23282D]">
     <div><p className="m-0 font-semibold">It goes to</p><ul className="m-0 mt-2 list-none space-y-2 p-0">{w.platforms.map((p) => <li key={p} className="flex items-center gap-2"><i className={`${platform(p).icon} text-xl`} style={{ color: platform(p).color }} aria-hidden="true" />{platform(p).label}: <b>{accounts.find((a) => a.platform === p)?.name ?? "not connected"}</b></li>)}{w.platforms.length ? null : <li>No place chosen.</li>}</ul></div>
     {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value. */}
-    {mode === "now" ? null : <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold">Day<TextInput type="date" min={melbourneDay()} value={on} onChange={(e) => setOn(e.target.value)} data-testid="post-day" /></label><label className="text-sm font-semibold">Time<TextInput type="time" value={at} onChange={(e) => setAt(e.target.value)} data-testid="post-time" /></label><p className="col-span-2 m-0 text-sm text-[#55595E]">Melbourne time. It goes out within five minutes of this time.</p></div>}
+    {mode === "now" ? null : <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold">Day<TextInput type="date" min={melbourneDay()} value={on} onChange={(e) => setOn(e.target.value)} data-testid="post-day" /></label><label className="text-sm font-semibold">Time<TextInput type="time" value={at} onChange={(e) => setAt(e.target.value)} data-testid="post-time" /></label><p className="col-span-2 m-0 text-sm text-[#55595E]">{brandText("Melbourne time. It goes out within five minutes of this time.")}</p></div>}
     <fieldset className="m-0 border-0 p-0"><legend className="font-semibold">Is a student shown or named?</legend><div className="mt-2 grid grid-cols-2 gap-2">{([["none", "No"], ["yes", "Yes"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={w.people === k} data-testid={`people-${k}`} onClick={() => set({ people: k, ...(k === "none" ? { permissionIds: [] } : {}) })} className={`min-h-[48px] rounded-xl border-2 font-semibold ${w.people === k ? "border-[#F58220] bg-[#FFF4EA]" : "border-[#C9CDD1] bg-white"}`}>{l}</button>)}</div></fieldset>
     {w.people === "yes" ? <Permissions picked={w.permissionIds} onPick={(ids) => set({ permissionIds: ids })} /> : null}
     {problems.length ? <div role="alert" className="rounded-xl bg-red-50 p-3 text-red-800" data-testid="post-problems"><p className="m-0 font-semibold">Fix this first</p><ul className="m-0 mt-1 pl-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : null}

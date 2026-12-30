@@ -81,12 +81,12 @@ async function sheet(title: string, sub: string, fonts: FontLoader): Promise<She
 const caseFacts = (c: CaseFull): [string, string | null][] => [["Student", c.student], ["Student ID", c.studentNumber], ["Course", [c.courseCode, c.course].filter(Boolean).join(" ")], ["Qualification", [c.qualificationStatus, c.qualificationStart ? `starts ${dayText(c.qualificationStart)}` : ""].filter(Boolean).join(", ")],
   ["Area", areasText(c.areas)], ["How raised", RAISED[c.raisedHow] ?? c.raisedHow], ["Date raised", dayText(c.raisedOn)], ["Status", STATUS_WORD[c.status]], ["Staff member", c.assignedName ?? "Nobody yet"], ["Priority", PRIORITY_WORD[c.priority]],
   ["Follow-up", dayText(c.followUpOn)], ["Closed", c.closedOn ? `${dayText(c.closedOn)}${c.closedBy ? ` by ${c.closedBy}` : ""}` : ""], ["Payment plan", c.paymentPlan]];
-const foot = (d: ExportData, filters: string) => `Filters: ${filters}. Created ${timeText(d.at)} (Melbourne) by ${d.by}. Export ${d.exportId}.`;
+const foot = (d: ExportData, filters: string) => brandText(`Filters: ${filters}. Created ${timeText(d.at)} (Melbourne) by ${d.by}. Export ${d.exportId}.`);
 
 /** The register: every case that the filters leave, with the support provided and the outcome. */
 export async function registerPdf(d: ExportData, filters: Filters, fonts: FontLoader = siteFonts): Promise<Uint8Array> {
   const words = filterWords(filters), n = d.cases.length;
-  const s = await sheet("Student Support Register", `${n} case${n === 1 ? "" : "s"}. ${words}. Created ${timeText(d.at)} (Melbourne) by ${d.by}.`, fonts);
+  const s = await sheet("Student Support Register", brandText(`${n} case${n === 1 ? "" : "s"}. ${words}. Created ${timeText(d.at)} (Melbourne) by ${d.by}.`), fonts);
   if (!n) s.write("No case matches these filters.");
   d.cases.forEach((c, i) => {
     if (i) s.rule(12);
@@ -104,7 +104,7 @@ export async function registerPdf(d: ExportData, filters: Filters, fonts: FontLo
 
 /** One case with everything in it. */
 export async function casePdf(d: ExportData, fonts: FontLoader = siteFonts): Promise<Uint8Array> {
-  const c = d.cases[0], s = await sheet(`Student Support case ${c.caseNo}`, `${c.student}${c.studentNumber ? ` (${c.studentNumber})` : ""}. Created ${timeText(d.at)} (Melbourne) by ${d.by}.`, fonts);
+  const c = d.cases[0], s = await sheet(`Student Support case ${c.caseNo}`, brandText(`${c.student}${c.studentNumber ? ` (${c.studentNumber})` : ""}. Created ${timeText(d.at)} (Melbourne) by ${d.by}.`), fonts);
   s.facts([...caseFacts(c), ["Created", `${timeText(c.createdAt)}${c.createdBy ? ` by ${c.createdBy}` : ""}`]]);
   s.head("Support need"); s.write(c.need);
   if (c.outcome) { s.head(c.status === "closed" ? "Outcome" : "Outcome of the earlier closing"); s.write(c.outcome); s.write(c.outcomeShared ? "Shared with the student." : "Not shared with the student.", { size: 8.5, soft: true }); }

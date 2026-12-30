@@ -5,7 +5,7 @@
  * over this one (?from=compliance). Tabs of later sections are greyed with the step that brings them. The check runs from Skyline's records
  * when the page opens and again after any change (useDataChanged); the day's score is saved once a day (compliance_score_save).
  */
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -33,9 +33,9 @@ const TABS: { id: string; label: string; step?: number }[] = [
   { id: "registers", label: "Registers" }, { id: "validation", label: "Validation plan" }, { id: "more", label: "Plans and reviews" },
   { id: "pack", label: "Self-assurance pack" }, { id: "auditor", label: "Auditor access" }, { id: "rules", label: "Rules" },
 ];
-const fmt = (d: string) => new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" });
+const fmt = (d: string) => new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value.
-const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
+const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 
 function Chip({ state }: { state: CheckState }) {
   return <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATE_TEXT[state].chip}`}>{STATE_TEXT[state].label}</span>;
@@ -79,7 +79,7 @@ export default function CompliancePage() {
       ]);
       setDays((d.data ?? []) as Day[]); setReviews((r.data ?? []) as Review[]);
       // the Overview cards: compliance dates overdue / due soon (the calendar) and auditor links still open
-      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date());
       const ahead = new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10);
       const [cal, aud] = await Promise.all([
         supabase.rpc("compliance_calendar", { p_from: since, p_to: ahead }),

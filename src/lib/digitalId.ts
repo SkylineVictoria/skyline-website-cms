@@ -1,7 +1,7 @@
 // DIGITAL-ID (owner 2026-12-23): the photo ID on the phone for students, staff and trainers. Validity, the 30-second screen QR and printed
 // codes are all worked out on the server (supabase/migrations/20261223130000_digital_id.sql); the signing secrets never reach the browser.
 // This module: calls, the QR picture, and the printed card (PDF 85.6 x 54 mm).
-import { brandText } from "./brandText";
+import { brandText, rtoZone } from "./brandText";
 import { PDFDocument, StandardFonts, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import qrcode from "qrcode-generator";
 import { useEffect, useState } from "react";
@@ -107,9 +107,9 @@ export function qrSvg(text: string): string {
 
 export const idDate = (d: string | null) => d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "";
 // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
-export const melbourneClock = (d = new Date()) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(d);
+export const melbourneClock = (d = new Date()) => new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), hour: "numeric", minute: "2-digit", second: "2-digit" }).format(d);
 // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
-export const melbourneStamp = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+export const melbourneStamp = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: rtoZone(), day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 
 export type Institution = { name: string; logo: string; phone: string; address: string; rto: string; cricos: string };
 /** SLIT's name, logo and phone from Website Settings (never hardcoded). */

@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -18,7 +18,7 @@ import { applyForm, pinnedForm, type FormDelta } from "../../../../supabase/func
 import { PhoneInput } from "@/components/feature/applicationInputs";
 
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
-const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" });
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 
 /**
  * The declarations the student (or the parent / guardian) reads and ticks. The texts come from the server, and what is recorded is the

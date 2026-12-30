@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { useSearchParams } from "react-router-dom";
@@ -49,7 +50,7 @@ function Times({ lib, lead, load, onSeen }: { lib: Library; lead: boolean; load:
   const paint = (id: string) => PAINT[Math.max(0, lib.topics.findIndex((t) => t.id === id)) % PAINT.length], at = (d: number, h: string) => lib.slots.find((s) => s.weekday === d && s.at === h), nameOf = (id?: string) => lib.topics.find((t) => t.id === id)?.name ?? "";
   const run = async (what: string, f: () => Promise<void>) => { if (working.current) return; working.current = true; setBusy(what); setError(""); try { await f(); await load(); } catch (e) { setError(messageOf(e)); } finally { working.current = false; setBusy(""); } };
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
-  return <Panel title="Posting times" note={lead ? "Pick a topic, then tap the times. Melbourne time." : "Melbourne time. An Admin or an Approver chooses them."} testId="posting-times">
+  return <Panel title="Posting times" note={lead ? brandText("Pick a topic, then tap the times. Melbourne time.") : brandText("Melbourne time. An Admin or an Approver chooses them.")} testId="posting-times">
     <div className="mb-3 flex flex-wrap gap-2">{lib.topics.map((t) => <button key={t.id} type="button" disabled={!lead} aria-pressed={topic === t.id} data-testid={`paint-${t.name}`} onClick={() => setTopic(t.id)} className={`min-h-[44px] rounded-xl px-3 text-sm font-semibold ${paint(t.id)} ${topic === t.id && lead ? "outline outline-4 outline-offset-2 outline-[#8A9097]" : ""}`}>{t.name}{t.paused ? " (paused)" : ""}</button>)}</div>
     {/* // rule-policy: technical social SOCIAL: fixed; no configurable value. */}
     <div className="grid grid-cols-[44px_repeat(7,minmax(0,1fr))] gap-1 text-center text-xs"><span />{DAYS.map((d) => <b key={d}>{d}</b>)}

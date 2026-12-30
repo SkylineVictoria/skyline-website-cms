@@ -5,7 +5,7 @@
  * SLIT's document key and stores it under its SHA-256 name. A pack opens in its drawer (?open=pack:<id>): what it holds, its files,
  * its history, Try again when it failed and, for the CEO, Approve (their signature from Signing on the sign-off page).
  */
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -18,8 +18,8 @@ import { PACK_ACTION, PACK_PARTS, PACK_STATE, approveReason, buildReason, defaul
 import type { Access } from "./PoliciesTab";
 
 const fmt = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
-const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
-const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
+const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
+const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone() }).format(new Date());
 const input = "min-h-[44px] rounded-lg border border-background-300 bg-white px-3 text-sm";
 const btn = "min-h-[44px] rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed";
 const primary = `${btn} bg-primary-600 text-white hover:bg-primary-700 disabled:bg-primary-200`;

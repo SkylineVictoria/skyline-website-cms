@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -145,7 +146,7 @@ function SetupCard({ me, onDone, onError }: { me: BookingMe; onDone: (next: Book
   const [handle, setHandle] = useState(suggestHandle(me.identity.name));
   // BOOKING-READY (owner 2026-12-23: "they just need to approve or modify not to set from beggining"): everything starts filled in:
   // SLIT's time zone, the standard hours (editable here) and a 30-minute meeting type created with the page.
-  const [timezone, setTimezone] = useState(timezones().includes("Australia/Melbourne") ? "Australia/Melbourne" : viewerTimezone());
+  const [timezone, setTimezone] = useState(timezones().includes(rtoZone()) ? rtoZone() : viewerTimezone());
   const [hours, setHours] = useState<AvailabilityRow[]>(() => initialHours(me));
   const [listed, setListed] = useState(me.identity.kind === "staff");
   const [busy, setBusy] = useState(false);

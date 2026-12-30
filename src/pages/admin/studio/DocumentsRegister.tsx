@@ -1,6 +1,7 @@
 // DOCUMENTS-REGISTER (owner 2026-12-26): one list of every document made, wherever it was made (signing requests, Letters of Offer,
 // CoE / VoE, staff offers, Document Studio). It reads the records each area already keeps; opening a row opens the record it belongs to.
 // rule-policy: technical documents-register 2026-12-26 owner (DOCUMENTS-REGISTER): the register screen; display only (fixed rules DOCUMENTS-REGISTER).
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Card } from "@/pages/admin/components/ui";
@@ -23,7 +24,7 @@ const STATUS: Record<Status, { label: string; tone: string }> = {
   superseded: { label: "Superseded or closed", tone: "bg-background-200 text-foreground-700" }, failed: { label: "Failed to send", tone: "bg-red-100 text-red-900" }, draft: { label: "Not sent yet", tone: "bg-background-100 text-foreground-700" },
 };
 const SOURCE: Record<Row["source"], string> = { signing: "Documents & Signatures", offer: "Letter of Offer", coe: "CoE / VoE", staff_offer: "Staff offer", studio: "Document Studio" };
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }) : "—");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "—");
 
 export default function DocumentsRegister({ onStudio }: { onStudio: () => void }) {
   const [, setParams] = useSearchParams();

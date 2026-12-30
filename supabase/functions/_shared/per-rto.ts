@@ -11,6 +11,10 @@ export interface RtoHook {
   site(): string | null;
   /** "" for the first RTO, "/rto/<id>" for the others: public addresses that name the RTO. */
   path(): string;
+  /** The RTO's time zone. */
+  zone?(): string | null;
+  /** The parts of Skyline that are switched off for the RTO. */
+  off?(): string[];
 }
 type Holder = { __skylineRto?: RtoHook };
 export const setRtoHook = (hook: RtoHook) => { (globalThis as Holder).__skylineRto = hook; };
@@ -45,6 +49,10 @@ export function rtoEnv(name: string): string | undefined {
 export const rtoEnvAll = (missing?: string): Record<string, string> => new Proxy({} as Record<string, string>, { get: (_, name) => typeof name === "string" ? rtoEnv(name) ?? missing : undefined, has: (_, name) => typeof name === "string" && rtoEnv(name) !== undefined });
 /** The RTO's own website address (no slash at the end), or null when it is not known. */
 export const rtoSite = (): string | null => hook()?.site() ?? null;
+/** The time zone every date of the RTO is said and compared in (its Settings; the first RTO: Melbourne). */
+export const rtoZone = (): string => hook()?.zone?.() || "Australia/Melbourne";
+/** False for a part of Skyline that is switched off for this organisation. */
+export const moduleOn = (key: string): boolean => !hook()?.off?.().includes(key);
 export const rtoPath = (): string => hook()?.path() ?? "";
 /** The same words for another institution. Used by the server, the website and the desktop pages. */
 export function sayFor(text: string, to: { name: string; short: string; prefix?: string; emailDomain?: string | null; website?: string | null; site?: string | null }): string {
@@ -60,4 +68,4 @@ export function sayFor(text: string, to: { name: string; short: string; prefix?:
     .replace(/\bSLIT\b/g, to.short);
 }
 /** sayFor for a text written in the code, where "Skyline" alone is the organisation or its system. The desktop app keeps its name, Skyline Desktop. Never used on people's own text: a street may be called Skyline. */
-export const sayBuiltIn = (text: string, to: Parameters<typeof sayFor>[1]): string => sayFor(text, to).replace(/(?<![\w@.-])Skyline(?![\w-]|\.\w| Desktop| app\b| Backup| Lab)/g, to.short);
+export const sayBuiltIn = (text: string, to: Parameters<typeof sayFor>[1] & { zone?: string | null }): string => sayFor(text, to).replace(/(?<!\/)\bMelbourne\b(?=[ )]time|\)| business days|$)|(?<=\bin )Melbourne\b/g, to.zone?.split("/").pop()?.replace(/_/g, " ") || "Melbourne").replace(/(?<![\w@.-])Skyline(?![\w-]|\.\w| Desktop| app\b| Backup| Lab)/g, to.short);

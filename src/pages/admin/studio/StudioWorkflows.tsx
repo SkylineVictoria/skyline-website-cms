@@ -1,6 +1,7 @@
 // DOCUMENT-STUDIO stage 3: workflow connections (the Application for Enrolment first), generating documents from published templates, and
 // the issued documents register (exact versions, values and the stored file of every document made; reissues linked, nothing deleted).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): workflow connections and issued documents (display and steps the server enforces); no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { STATUS_LABEL, type MatrixRow } from "@/lib/studioCompliance";
 import { signingAdmin } from "@/lib/signingApi";
 import HowTo from "@/components/ui/HowTo";
@@ -17,7 +18,7 @@ import {
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm disabled:bg-background-50";
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "");
 const TEMPLATE_KINDS = ["document_template", "form_template", "email_template"];
 
 export function WorkflowConnections({ items, versions, onOpen, onChanged, only }: { /** STUDIO-FORMS: inside one form's drawer: what uses it, and what it can be connected to */ only?: StudioItem; items: StudioItem[]; versions: StudioVersion[]; onOpen: (id: string, version?: string) => void; onChanged: () => Promise<void> | void }) {

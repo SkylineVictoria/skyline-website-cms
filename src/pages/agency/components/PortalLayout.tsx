@@ -1,7 +1,8 @@
 import { brandText } from "@/lib/brandText";
 import { RecordDrawer } from "@/router/recordDrawer";
 import StaffMfaGate from "@/components/StaffMfaGate";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import PartOutlet from "@/components/ui/PartOutlet";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -226,7 +227,7 @@ export default function PortalLayout() {
       {isStudent ? <PrivacyNoticeGate /> : null}
       {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): forms published from Document Studio to this workspace (fixed rules UNIVERSAL-FORMS); display only, the server decides who sees a form. */}
       {isSlit ? null : <MyFormsGate />}
-      <Outlet />
+      <PartOutlet />
       <RecordDrawer area="agency" />
       {/* AGENCY-ASSISTANT (owner 2026-12-11): the agents' chat assistant, a drawer over any agency screen. */}
       {role === "agency_admin" || role === "agent" ? <AgencyAssistant role={role} /> : null}

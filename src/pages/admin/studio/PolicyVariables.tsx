@@ -1,6 +1,6 @@
 // POLICY-STEPS: the Variables step of a new policy: the details that change per document, found in the text.
 // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the variables of a new policy; display only.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { loadCatalogue } from "@/lib/studioTemplates";
 import type { StudioContent, StudioVersion } from "@/lib/studioApi";
@@ -11,7 +11,7 @@ import type { DataSource } from "@/lib/studioAssembly";
 const tokens = (html: string) => [...new Set([...html.matchAll(/\{\{\s*([a-z0-9_.]+)\s*\}\}/gi)].map((m) => m[1]))];
 const words = (k: string) => k.replace(/[._]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
-const day = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Melbourne" });
+const day = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() });
 /** A sample value for the preview: the catalogue's sample, else one made from the name (dates, the college, the policy). */
 function sampleFor(k: string, c: DataSource | undefined, org: string, name: string, next: string): string {
   if (c?.sample) return c.sample;

@@ -1,7 +1,7 @@
 // SKYLINE-DESKTOP (owner 2026-12-24): "Get the desktop app" in the staff and admin menus, on computers only (a phone keeps "Install app"), and only while an Admin
 // has the download link on. Students and agencies never see it: the server answers staff only.
 // rule-policy: technical skyline-desktop 2026-12-24 owner (SKYLINE-DESKTOP): menu item and drawer layout; the switch is in Settings › Attendance.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/hr/HrDrawer";
 import { Button } from "@/pages/admin/components/ui";
@@ -22,7 +22,7 @@ export default function DesktopAppMenu({ info }: { info: ReleaseInfo }) {
       <i className="ri-computer-line text-lg" aria-hidden="true" />Get the desktop app</button>
     <Modal open={open} title={brandText("Skyline for Windows")} onClose={() => setOpen(false)}>
       {r ? <>
-        <p className="text-sm text-foreground-700">Version {r.version} · {new Date(r.date).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "long", year: "numeric" })} · {mb(r.bytes)}</p>
+        <p className="text-sm text-foreground-700">Version {r.version} · {new Date(r.date).toLocaleDateString("en-AU", { timeZone: rtoZone(), day: "numeric", month: "long", year: "numeric" })} · {mb(r.bytes)}</p>
         {r.notes ? <p className="mt-1 text-sm text-foreground-600">{r.notes}</p> : null}
         <div className="mt-4"><Button icon="ri-download-2-line" disabled={busy} onClick={() => void download()} data-testid="download-app">{busy ? "Starting…" : "Download for Windows"}</Button></div>
         {error ? <p role="alert" className="mt-2 text-sm text-foreground-950">{error}</p> : null}

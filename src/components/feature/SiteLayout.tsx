@@ -1,4 +1,5 @@
 import { otherRto } from "@/lib/rto";
+import { moduleOn } from "@/lib/modules";
 import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import SiteHeader from "./SiteHeader";
@@ -8,7 +9,7 @@ import { organizationSchema, websiteSchema } from "@/data/seo";
 import { PublicSiteProvider } from "@/hooks/usePublicSite";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 import PublicAssistant from "./PublicAssistant";
-import TenantPublicContent from "./TenantPublicContent";
+import RtoSitePage from "./RtoSitePage";
 import { tenantThemeStyle } from "@/lib/tenantTheme";
 
 function ScrollToTop() {
@@ -91,8 +92,12 @@ function RouteRefresh() {
   return null;
 }
 
+/** Pages built from the organisation's own records are the same for everybody; the rest of an organisation's pages are its own saved words. */
+const FROM_RECORDS = /^\/(our-courses|courses\/[^/]+|forms\/[^/]+|enroll-now|careers(\/.*)?)\/?$/;
+
 function SiteLayoutInner() {
   const { data } = usePublicSite();
+  const { pathname } = useLocation();
   return (
     <div className="site-public flex min-h-screen flex-col bg-background-50 font-body text-base" style={tenantThemeStyle(data.theme)}>
       {!otherRto() ? <StructuredData data={[organizationSchema, websiteSchema]} /> : <StructuredData data={[
@@ -104,10 +109,10 @@ function SiteLayoutInner() {
       <RouteRefresh />
       <SiteHeader />
       <main className="flex-1">
-        {otherRto() ? <TenantPublicContent /> : <Outlet />}
+        {otherRto() && !FROM_RECORDS.test(pathname) ? <RtoSitePage path={pathname} /> : <Outlet />}
       </main>
       <SiteFooter />
-      {!otherRto() ? <PublicAssistant /> : null}
+      {moduleOn("assistant") ? <PublicAssistant /> : null}
       <BackToTop />
     </div>
   );

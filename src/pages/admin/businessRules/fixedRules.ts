@@ -1414,4 +1414,8 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Only a Microsoft administrator can connect Microsoft 365", why: "The person who signs in must be an administrator of that Microsoft organisation; a staff member, student or guest is refused.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "Payment news finds its organisation by the Stripe account", why: "The message must be signed by Stripe, and the account Stripe names decides whose payment it is; nothing else in the message is used.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "One desktop app serves every organisation", why: "On the first start the person types their organisation's web address; only a confirmed address of an active organisation is accepted. Computers that already use SLIT keep SLIT.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "A computer changes organisation only while punched out", why: "Everything still waiting is sent first, the old link ends and the computer gets a new secret, so nothing moves from one organisation to another.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

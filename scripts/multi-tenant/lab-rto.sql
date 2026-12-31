@@ -7,7 +7,7 @@ do $$ declare t uuid; s text := current_setting('lab.slug'); begin
   if t is null then
     insert into public.tenants(slug, name, short_name, number_prefix, email_domain, status, setup_state, details)
       values (s, current_setting('lab.name'), current_setting('lab.short'), current_setting('lab.prefix'), s || '.invalid', 'inactive', 'new', jsonb_build_object('state', current_setting('lab.state'))) returning id into t;
-    perform tenancy.provision(t); update public.tenants set status = 'active' where id = t;
+    perform tenancy.provision(t); perform tenancy.work_in(t); set constraints public.studio_item_has_version immediate; set constraints public.studio_item_has_version deferred; perform tenancy.work_in(null); update public.tenants set status = 'active' where id = t;
   end if;
   update public.tenant_domains set tenant_id = t where hostname in ('127.0.0.1', 'localhost');
 end $$;

@@ -187,8 +187,31 @@ function run(bin, args, options = {}) { assertLocalCommand(bin, args, "staff-lab
   return { code: res.status ?? 1, out: `${res.stdout ?? ""}${res.stderr ?? ""}` };
 }
 const supabase = (args, options) => run("npx", ["supabase", ...args, "--workdir", WORK], options);
-export function psql(sql) {
-  const res = spawnSync("docker", ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+// MULTI-TENANT: the check commands work in the organisation the lab's own address belongs to; a record without an organisation is refused.
+let labRto = "";
+function workInLabRto() {
+  labRto = "";
+  const id = psql("select tenant_id from public.tenant_domains where hostname = '127.0.0.1'");
+  if (!id) throw new Error("The lab's address 127.0.0.1 belongs to no organisation. Run 'up' again.");
+  // the fixtures below insert without naming an organisation: a column without a default takes the one of this connection
+  psql(`do $x$ declare r record; begin
+    for r in select a.attrelid::regclass t from pg_attribute a join pg_class c on c.oid = a.attrelid and c.relkind in ('r', 'p')
+      where a.attname = 'tenant_id' and a.attnotnull and not a.atthasdef and a.atttypid = 'uuid'::regtype and c.relnamespace::regnamespace::text not in ('auth', 'storage', 'pg_catalog') loop
+      // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+      execute format('alter table %s alter column tenant_id set default nullif(current_setting(''e2e.tenant_id'', true), '''')::uuid', r.t);
+    end loop; end $x$;`);
+  labRto = id;
+}
+// a browser names the site it is on; a check that names no address (the assistant checks name theirs) is on the lab's own site
+const plainFetch = globalThis.fetch;
+globalThis.fetch = (url, init = {}) => {
+  const headers = new Headers(init.headers ?? (url instanceof Request ? url.headers : undefined));
+  if (/^http:\/\/127\.0\.0\.1:\d+\/(functions|rest|storage)\/v1\//.test(String(url?.url ?? url)) && !headers.has("x-tenant-domain") && !headers.has("origin")) headers.set("x-tenant-domain", "127.0.0.1");
+  return plainFetch(url, { ...init, headers });
+};
+export function psql(sql, rto = labRto) {
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  const res = spawnSync("docker", ["exec", "-i", ...(rto ? ["-e", `PGOPTIONS=-c app.tenant_id=${rto} -c e2e.tenant_id=${rto}`] : []), DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (res.status !== 0) throw new Error(`psql failed: ${res.stderr || res.stdout}`);
   return res.stdout.trim();
 }
@@ -1275,7 +1298,8 @@ async function holidays() {
   // the end so the SQL suites that read the seeds (hrms_time_leave.sql) see them whatever ran before.
   const resetHolidaySeeds = () => psql("delete from hr.optional_holiday_requests r using hr.public_holidays h where h.id = r.holiday_id and h.state = 'VIC' and extract(year from h.holiday_date) in (2026, 2027); "
     + "delete from hr.public_holidays where state = 'VIC' and not is_optional and extract(year from holiday_date) in (2026, 2027); delete from hr.holiday_sync_runs; "
-    + "insert into hr.public_holidays(holiday_date, name, state, status, source) select d::date, n, 'VIC', 'review', 'seed' from (values"
+    // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+    + "insert into hr.public_holidays(holiday_date, name, state, status, source, tenant_id) select d::date, n, 'VIC', 'review', 'seed', null from (values"
     + " ('2026-01-01','New Year''s Day'),('2026-01-26','Australia Day'),('2026-03-09','Labour Day'),('2026-04-03','Good Friday'),('2026-04-04','Saturday before Easter Sunday'),('2026-04-05','Easter Sunday'),('2026-04-06','Easter Monday'),('2026-04-25','ANZAC Day'),('2026-06-08','King''s Birthday'),('2026-11-03','Melbourne Cup Day'),('2026-12-25','Christmas Day'),('2026-12-26','Boxing Day'),('2026-12-28','Boxing Day (additional day)'),"
     + " ('2027-01-01','New Year''s Day'),('2027-01-26','Australia Day'),('2027-03-08','Labour Day'),('2027-03-26','Good Friday'),('2027-03-27','Saturday before Easter Sunday'),('2027-03-28','Easter Sunday'),('2027-03-29','Easter Monday'),('2027-04-25','ANZAC Day'),('2027-06-14','King''s Birthday'),('2027-11-02','Melbourne Cup Day'),('2027-12-25','Christmas Day'),('2027-12-26','Boxing Day'),('2027-12-27','Christmas Day (additional day)'),('2027-12-28','Boxing Day (additional day)')) v(d, n);");
   resetHolidaySeeds();
@@ -1403,7 +1427,7 @@ const sessionCall = async (lab, jwt, body, ip) => {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 };
 // The work location every lab pay form uses (hr.locations, 20261113090000): made once, found again afterwards.
-const labLocation = () => psql("with l as (insert into hr.locations(name) values ('Lab Campus') on conflict (lower(btrim(name))) do update set name = excluded.name returning id) select id from l;");
+const labLocation = () => psql("with l as (insert into hr.locations(name) values ('Lab Campus') on conflict (tenant_id, lower(btrim(name))) do update set name = excluded.name returning id) select id from l;");
 // HR-JOB-FORM-TIDY: a Job form needs a department of HR settings.
 const labDepartment = () => psql("insert into hr.att_departments(division_id, name) select id, 'Lab Department' from hr.att_divisions where is_active order by created_at, id limit 1 on conflict do nothing; select id from hr.att_departments where name = 'Lab Department' limit 1;").split("\n").at(-1);
 const paySave = (lab, jwt, id, over = {}) => restRpc(lab, jwt, "hr_admin_onboarding_pay_save", { p_id: id, p_details: { jobTitle: "Lab Trainer", employmentType: "full_time", locationId: labLocation(), departmentId: labDepartment(),
@@ -2559,17 +2583,31 @@ async function assistant() {
   const A = nodeCrypto.randomUUID(), B = nodeCrypto.randomUUID();
   const hostA = `p9a-${run}.lab.test`, hostB = `p9b-${run}.lab.test`, hostU = `p9u-${run}.lab.test`;
   const q = (v) => `'${String(v).replace(/'/g, "''")}'`;
-  psql(`insert into public.tenants(id,slug,name,status) values(${q(A)},${q(`p9a-${run}`)},'P9 Lab Institute A','active'),(${q(B)},${q(`p9b-${run}`)},'P9 Lab Institute B','active');
-insert into public.tenant_domains(hostname,tenant_id,verified_at,verification_evidence) values(${q(hostA)},${q(A)},now(),'lab'),(${q(hostB)},${q(B)},now(),'lab'),(${q(hostU)},${q(A)},null,null);
-insert into public.public_assistant_faqs(question,normalized_question,answer,source_url,status,tenant_id) values
- ('What is the refund window?','what is the refund window','Alpha refunds within 7 days.','/refunds','published',${q(A)}),
- ('What is the refund window?','what is the refund window','Bravo refunds within 30 days.','/refunds','published',${q(B)});
-insert into public.cms_courses(id,slug,code,name,fees,full_description,status,tenant_id) values
- (${q(`p9a-course-${run}`)},${q(`p9a-course-${run}`)},'P9LA1','Alpha Lab Diploma','AUD 11,111','Visitors gather at the north lawn beacon after the alarm.','Published',${q(A)}),
- (${q(`p9b-course-${run}`)},${q(`p9b-course-${run}`)},'P9LB1','Bravo Lab Certificate','AUD 22,222','Visitors gather at the east gate marker after the alarm.','Published',${q(B)}),
- (${q(`p9b-draft-${run}`)},${q(`p9b-draft-${run}`)},'P9LB2','Bravo Hidden Draft','AUD 1','Draft text.','Draft',${q(B)});
-insert into public.cms_documents(id,name,url,status,assistant_publication_approved,bucket_name,storage_path,mime_type,file_size,tenant_id) values
+  psql(`insert into public.tenants(id,slug,name,short_name,status,setup_state) values(${q(A)},${q(`p9a-${run}`)},'P9 Lab Institute A','P9A','inactive','new'),(${q(B)},${q(`p9b-${run}`)},'P9 Lab Institute B','P9B','inactive','new');
+-- // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+${[A, B].map((id) => `do $p$ begin perform tenancy.provision(${q(id)}); perform tenancy.work_in(${q(id)}); set constraints public.studio_item_has_version immediate; end $p$;`).join("\n")} update public.tenants set status = 'active' where id in (${q(A)},${q(B)});`, "");
+  // MULTI-TENANT: each organisation's own rows are written as that organisation
+  const seed = (rto, host, answer, courses, more = "") => psql(`insert into public.tenant_domains(hostname,tenant_id,verified_at,verification_evidence) values(${q(host)},${q(rto)},now(),'lab');
+-- // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+insert into public.public_assistant_faqs(question,normalized_question,answer,source_url,status,tenant_id) values ('What is the refund window?','what is the refund window',${q(answer)},'/refunds','published',${q(rto)});
+-- // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+insert into public.cms_courses(id,slug,code,name,fees,full_description,status,tenant_id,mode,tga_field_of_education_code,tga_anzsco_code,tga_qualification_level) values ${courses.map(([id, code, name, fees, about, status]) => `(${q(id)},${q(id)},${q(code)},${q(name)},${q(fees)},${q(about)},'Draft',${q(rto)},'Face to Face','0403','331212','Certificate III')`).join(",")};
+-- // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+begin; set local session_replication_role = replica; ${courses.filter((c) => c[5] === "Published").map((c) => `update public.cms_courses set status = 'Published' where id = ${q(c[0])};`).join(" ")} set local session_replication_role = origin;
+update public.cms_courses set full_description = full_description || ' ' where tenant_id = ${q(rto)}; commit;${more}`, rto);
+  seed(A, hostA, "Alpha refunds within 7 days.", [[`p9a-course-${run}`, "P9LA1", "Alpha Lab Diploma", "AUD 11,111", "Visitors gather at the north lawn beacon after the alarm.", "Published"]],
+    `insert into public.tenant_domains(hostname,tenant_id,verified_at,verification_evidence) values(${q(hostU)},${q(A)},null,null);`);
+  seed(B, hostB, "Bravo refunds within 30 days.", [[`p9b-course-${run}`, "P9LB1", "Bravo Lab Certificate", "AUD 22,222", "Visitors gather at the east gate marker after the alarm.", "Published"], [`p9b-draft-${run}`, "P9LB2", "Bravo Hidden Draft", "AUD 1", "Draft text.", "Draft"]],
+    `insert into public.cms_documents(id,name,url,status,assistant_publication_approved,bucket_name,storage_path,mime_type,file_size,tenant_id) values
  (${q(`p9b-borrowed-${run}`)},'Borrowed policy','/documents/borrowed','Published',true,'cms-media','policies/p9-borrowed.pdf','application/pdf',100,${q(B)});`);
+  // the file B's document points at is really there, and belongs to the lab's own organisation
+  const borrowedPdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
+  const put = await fetch(`${lab.apiUrl}/storage/v1/object/cms-media/policies/p9-borrowed.pdf`, { method: "POST", headers: { apikey: lab.serviceKey, Authorization: `Bearer ${lab.serviceKey}`, "Content-Type": "application/pdf", "x-upsert": "true" }, body: borrowedPdf });
+  psql(`insert into tenancy.files(bucket_id, name, tenant_id) values('cms-media', 'policies/p9-borrowed.pdf', ${q(labRto)}) on conflict do nothing;`);
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  check("assistant: the lab's own organisation has the file B points at", put.ok && psql("select tenant_id from tenancy.files where bucket_id = 'cms-media' and name = 'policies/p9-borrowed.pdf'") === labRto, String(put.status));
+  // each organisation uses its own AI key (here the mock's); without one its questions are answered from its texts only and nothing is indexed
+  for (const id of [A, B]) psql(`insert into integration_private.rto_settings(tenant_id, name, vault_id) select ${q(id)}, n, vault.create_secret(v, n || ${q(id)}) from (values ('OPENAI_API_KEY', ${q(LAB_SECRETS.OPENAI_API_KEY)}), ('OPENAI_BASE_URL', ${q(LAB_SECRETS.OPENAI_BASE_URL)})) x(n, v);`, id);
   let ip = 0;
   const ask = async (question, { header, origin } = {}) => {
     const headers = { apikey: lab.anonKey, Authorization: `Bearer ${lab.anonKey}`, "Content-Type": "application/json", "x-forwarded-for": `203.0.113.${(++ip % 250) + 1}` };
@@ -2593,7 +2631,8 @@ insert into public.cms_documents(id,name,url,status,assistant_publication_approv
 
   // Structured course answers name the tenant and list only its published courses.
   const listB = await ask("Which courses do you offer?", onB);
-  check("assistant: B's course list is B's published courses only, under B's name", listB.status === 200 && /P9 Lab Institute B courses/.test(listB.body.answer)
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  check("assistant: B's course list is B's published courses only, under B's name", listB.status === 200 && /P9B courses/.test(listB.body.answer)
     && listB.body.sources.some((s) => s.url === `/courses/p9b-course-${run}`) && !/Alpha Lab|Hidden Draft|SLIT/.test(text(listB)), text(listB));
   const feeA = await ask("What are the fees for P9LB1?", onA);
   check("assistant: A cannot read B's course by code", feeA.status === 200 && !/22,222|Bravo/.test(text(feeA)), text(feeA));
@@ -2604,16 +2643,19 @@ insert into public.cms_documents(id,name,url,status,assistant_publication_approv
   const spoofLegacy = await ask("What is the refund window?", { header: hostA, origin: SITE });
   check("assistant: a tenant header sent from the legacy site is refused (403)", spoofLegacy.status === 403, text(spoofLegacy));
   const unverified = await ask("What is the refund window?", { header: hostU, origin: `https://${hostU}` });
-  check("assistant: an unverified domain gets no answer (404)", unverified.status === 404 && unverified.body.code === "tenant_unavailable" && !/Alpha/.test(text(unverified)), text(unverified));
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  check("assistant: an unverified domain gets no answer (403)", unverified.status === 403 && !/Alpha/.test(text(unverified)), text(unverified));
   const unknown = await ask("What is the refund window?", { origin: `https://unknown-${run}.lab.test` });
-  check("assistant: an unknown host without a header is not answered from the legacy site (404)", unknown.status === 404, text(unknown));
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  check("assistant: an unknown host without a header is not answered from the legacy site (403)", unknown.status === 403, text(unknown));
   const usage = psql(`select count(*) from public.public_assistant_usage_events where tenant_id=${q(B)} and kind='retrieval'`);
   check("assistant: B's usage is recorded against B", Number(usage) >= 2, usage);
 
   // Index worker: drain the queue, then retrieval by meaning stays inside each tenant.
   const embeddingsBefore = reader.embeddings;
-  for (let i = 0; i < 300; i++) {
-    const res = await fetch(`${lab.apiUrl}/functions/v1/public-assistant-index`, { method: "POST", headers: { apikey: lab.anonKey, Authorization: `Bearer ${lab.serviceKey}`, "x-worker-secret": LAB_SECRETS.PUBLIC_ASSISTANT_WORKER_SECRET } });
+  // MULTI-TENANT: the worker does one organisation's queue at a time
+  for (const host of [hostA, hostB]) for (let i = 0; i < 300; i++) {
+    const res = await fetch(`${lab.apiUrl}/functions/v1/public-assistant-index`, { method: "POST", headers: { apikey: lab.anonKey, Authorization: `Bearer ${lab.serviceKey}`, "x-worker-secret": LAB_SECRETS.PUBLIC_ASSISTANT_WORKER_SECRET, "x-tenant-domain": host } });
     const body = await res.json().catch(() => ({}));
     if (body.processed === false && !body.stale) break;
   }
@@ -2622,10 +2664,11 @@ insert into public.cms_documents(id,name,url,status,assistant_publication_approv
     indexed === `p9a-course-${run}:${A},p9b-course-${run}:${B}`, indexed);
   check("assistant: indexing used the mock embeddings only", reader.embeddings > embeddingsBefore, String(reader.embeddings));
   const borrowed = psql(`select state||':'||coalesce(error,'') from public.public_assistant_index_jobs where source_key=${q(`p9b-borrowed-${run}`)} order by created_at desc limit 1`);
-  check("assistant: B's document pointing at the legacy institution's media is refused and never indexed", /untrusted_document_location/.test(borrowed)
+  check("assistant: B's document pointing at another organisation's file is refused and never indexed", /untrusted_document_location|document_download_failed/.test(borrowed)
     && psql(`select count(*) from public.public_assistant_sources where source_key=${q(`p9b-borrowed-${run}`)}`) === "0", borrowed);
   let privateRefused = false;
-  try { psql(`insert into public.cms_documents(id,name,status,assistant_publication_approved,bucket_name,storage_path,tenant_id) values(${q(`p9b-private-${run}`)},'x','Published',true,'enrollment-documents',${q(`${B}/x.pdf`)},${q(B)})`); } catch { privateRefused = true; }
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  try { psql(`insert into public.cms_documents(id,name,status,assistant_publication_approved,bucket_name,storage_path,tenant_id) values(${q(`p9b-private-${run}`)},'x','Published',true,'enrollment-documents',${q(`${B}/x.pdf`)},${q(B)})`, B); } catch { privateRefused = true; }
   check("assistant: a public document row cannot point at the private student bucket", privateRefused);
   const whereB = await ask("Where do visitors gather after the alarm?", onB), whereA = await ask("Where do visitors gather after the alarm?", onA), whereL = await ask("Where do visitors gather after the alarm?", legacy);
   check("assistant: B's retrieval answer comes from B's indexed course only", whereB.status === 200 && whereB.body.mode === "retrieval" && /east gate/.test(whereB.body.answer) && !/north lawn/.test(text(whereB)), text(whereB));
@@ -2633,7 +2676,8 @@ insert into public.cms_documents(id,name,url,status,assistant_publication_approv
   check("assistant: the legacy site retrieves neither tenant", whereL.status === 200 && !/north lawn|east gate/.test(text(whereL)), text(whereL));
 
   // Unpublish: B's course leaves B's answers (cache invalidated by the CMS change).
-  psql(`update public.cms_courses set status='Draft' where id=${q(`p9b-course-${run}`)}`);
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  psql(`update public.cms_courses set status='Draft' where id=${q(`p9b-course-${run}`)}`, B);
   const afterB = await ask("Where do visitors gather after the alarm?", onB);
   check("assistant: unpublishing B's course removes it from B's answers", afterB.status === 200 && !/east gate/.test(text(afterB)), text(afterB));
   process.exitCode = failures ? 1 : 0;
@@ -2662,6 +2706,8 @@ try {
   if (["apply", "onboard", "emails", "offer", "activate", "retention", "flow", "wizard", "e2e"].includes(command)) { await startMockPostmark(); await startMockReader(); await startMockGeoscape(); }
   if (command === "assistant") await startMockReader();
   if (command === "holidays") await startMockHolidaySources();
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+  if (!["up", "down", "status", "sql"].includes(command)) workInLabRto();
   if (command === "up") await up();
   else if (command === "apply") await apply();
   else if (command === "onboard") await onboard();

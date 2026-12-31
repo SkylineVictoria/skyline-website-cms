@@ -4,6 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
 import { rtoEnv } from "../_shared/per-rto.ts";
+import { publicTenantSelector } from "../_shared/public-tenant.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "",
   serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
@@ -183,6 +184,10 @@ Deno.serve(forTenant(async (request) => {
   if (request.method !== "POST") {
     return reply({ error: "Method not allowed." }, 405);
   }
+  // MULTI-TENANT: a visitor's question names the website it is asked on; one website cannot ask in the name of another
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): the address in the header is the browser's own; no configurable value.
+  const from = publicTenantSelector(request.headers.get("x-tenant-domain"), request.headers.get("Origin"));
+  if (!from.ok) return reply({ error: from.status === 403 ? "This request does not match the website it came from." : "Invalid request origin.", code: from.code }, from.status);
   const body = await request.json().catch(() => ({}));
   const question = typeof body.question === "string"
     ? body.question.trim().slice(0, 500)

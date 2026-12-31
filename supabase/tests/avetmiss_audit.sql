@@ -52,7 +52,7 @@ select is((public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 
 select is((public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"2012"')->>'changed')::boolean, false, 'saving the same value changes nothing');
 select throws_ok($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"1990"')$$, '23514',
   'Year school level completed cannot be before the student''s year of birth.', 'a year before the year of birth is refused');
-select throws_ok(format($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"%s"')$$, extract(year from current_date)::int + 2), '23514',
+select throws_ok(format($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"%s"')$$, extract(year from now() at time zone 'Australia/Melbourne')::int + 2), '23514',
   'Year school level completed cannot be in the future.', 'a future year is refused');
 select is((public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'sex_code', '"F"')->>'to'), 'F', 'a code column is saved through the same function');
 select throws_ok($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'usi', '"ABC"')$$, '22023', null, 'a USI in the wrong format is refused');
@@ -67,7 +67,7 @@ select is((select jsonb_agg(jsonb_build_object('f', before->>'field', 'from', be
   'one audit row per change, old -> new per field (none for an unchanged or refused save)');
 select is((select count(*)::int from public.lms_audit_log where action = 'student_avetmiss_updated' and entity_id = '26000000-0000-0000-0000-000000000003'
             and actor = '26000000-0000-0000-0000-0000000000a1'), 3, 'each audit row names who made the change');
-select throws_ok(format($$update public.enrollment_students set school_level_year = '%s' where id = '26000000-0000-0000-0000-000000000003'$$, extract(year from current_date)::int + 1),
+select throws_ok(format($$update public.enrollment_students set school_level_year = '%s' where id = '26000000-0000-0000-0000-000000000003'$$, extract(year from now() at time zone 'Australia/Melbourne')::int + 1),
   '23514', 'Year school level completed cannot be in the future.', 'the database refuses a future year on any write');
 update public.enrollment_students set details = coalesce(details, '{}') || '{"year_completed": "1980"}' where id = '26000000-0000-0000-0000-000000000003';
 select is((select school_level_year from public.enrollment_students where id = '26000000-0000-0000-0000-000000000003'), '2012', 'the details sync does not copy a year before the year of birth (and the save is not refused)');

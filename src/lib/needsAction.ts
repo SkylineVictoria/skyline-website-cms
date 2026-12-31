@@ -53,6 +53,20 @@ export function refreshNeedsAction(): Promise<NeedsToday | null> {
   return loading;
 }
 
+/** Who may read the Overview data: an Admin, or an Editor who is RTO Manager (asked once per login). Anyone else is not asked for it at all, so
+ *  their screens make no refused requests. undefined while asking. */
+export function useSeesNeeds(user: { id: string; role: string; mustChangePassword?: boolean } | null | undefined): boolean | undefined {
+  const who = user && !user.mustChangePassword ? user.id : null, admin = user?.role === "Admin";
+  const [manager, setManager] = useState<{ who: string; yes: boolean } | null>(null);
+  useEffect(() => {
+    if (!who || admin) return;
+    let live = true;
+    void supabase.rpc("lms_me").then(({ data }) => { if (live) setManager({ who, yes: Boolean((data as { rtoManager?: boolean } | null)?.rtoManager) }); });
+    return () => { live = false; };
+  }, [who, admin]);
+  return !who ? false : admin ? true : manager?.who === who ? manager.yes : undefined;
+}
+
 /** The Overview data, loaded again after any write (undefined while the first load runs, null when this login cannot read it). */
 export function useNeedsAction(enabled = true): NeedsToday | null | undefined {
   const [data, setData] = useState<NeedsToday | null | undefined>(latest);

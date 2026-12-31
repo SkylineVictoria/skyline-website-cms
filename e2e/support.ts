@@ -92,8 +92,17 @@ export function rtoOf(): string {
   return rto;
 }
 
+const runSql = (query: string, more: string[] = []) => execFileSync("docker", ["exec", "-i", "-e", `PGOPTIONS=-c app.tenant_id=${rtoOf()} -c e2e.tenant_id=${rtoOf()}`, E2E_DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1", ...more], { input: query, encoding: "utf8", stdio: "pipe" }).trim();
+/**
+ * Runs as the lab's owner, who sees every RTO. For another RTO than the first (E2E_RTO) "the attendance letter" would then also find SLIT's, so a
+ * statement about the app's own rows runs as the role that row security holds to this RTO; what that role may not do is done as the owner.
+ */
 export function sql(query: string): string {
-  return execFileSync("docker", ["exec", "-i", "-e", `PGOPTIONS=-c app.tenant_id=${rtoOf()} -c e2e.tenant_id=${rtoOf()}`, E2E_DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1"], { input: query, encoding: "utf8" }).trim();
+  if (process.env.E2E_RTO && !/\bcms_users\b|\b(auth|storage|vault|cron|net)\.|session_replication_role|\bbegin\b|\balter\b|\btenancy\./i.test(query)) {
+    try { return runSql(`set role tenant_definer;\n${query}`, ["-1", "-q"]); }
+    catch (error) { if (!/permission denied|must be owner|row-level security/.test(String((error as { stderr?: string }).stderr ?? error))) throw error; }
+  }
+  return runSql(query);
 }
 const q = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
@@ -339,7 +348,7 @@ export async function staffAt(adminClient: SupabaseClient, label: string, target
   form.set("action", "offer_upload"); form.set("profileId", p.id); form.set("file", new Blob([await offerPdf()], { type: "application/pdf" }), "offer.pdf");
   await staffAdmin(adminClient, form);
   await staffAdmin(adminClient, { action: "offer_send", profileId: p.id });
-  const offerToken = linkToken((await waitForHrMail(p.email, /offer letter from Skyline/i)).text);
+  const offerToken = linkToken((await waitForHrMail(p.email, /offer letter from /i)).text);
   if (target === "offer_sent") return { ...p, token, offerToken };
   const signed = await onboard({ action: "offer_sign", t: offerToken, name: `E2E ${label}`, consent: true });
   if (signed.status !== 200) throw new Error(`sign: ${JSON.stringify(signed.body)}`);
@@ -364,6 +373,9 @@ export async function latestLink(address: string): Promise<string> {
       const link = message.HTML.match(/href="([^"]*\/auth\/v1\/verify[^"]*)"/)?.[1];
       if (link) return link.replace(/&amp;/g, "&");
     }
+    // another RTO than the first sends these emails itself, from its own sender
+    const own = process.env.E2E_RTO ? (await hrMails(address)).at(-1)?.text.match(/https?:\/\/\S*\/auth\/v1\/verify\S*/)?.[0] : undefined;
+    if (own) return own;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error(`No link arrived for ${address}`);

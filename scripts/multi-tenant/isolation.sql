@@ -18,7 +18,7 @@ insert into _i select 'the two server roles obey row security', count(*) = 2, nu
 insert into _i select 'no view goes around row security', count(*) = 0, string_agg(c.relname, ', ') from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_roles r on r.oid = c.relowner
   where c.relkind = 'v' and n.nspname in ('public','hr') and r.rolbypassrls and not coalesce('security_invoker=true' = any(c.reloptions) or 'security_invoker=on' = any(c.reloptions), false);
 do $t$
-declare a uuid; b uuid; ua uuid := gen_random_uuid(); ub uuid := gen_random_uuid(); xa uuid; r record; n bigint; m bigint; bad text; seen integer; ro text; c text;
+declare a uuid; b uuid; ua uuid := gen_random_uuid(); ub uuid := gen_random_uuid(); xa uuid; r record; n bigint; m bigint; bad text; seen integer; ro text; c text; j jsonb;
 begin
   -- A is the RTO with the most records, B the one made here
   select id into a from public.tenants where is_founding;
@@ -97,6 +97,19 @@ begin
   begin insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'staff', true); c := c || ' added as staff;'; exception when check_violation then null; end;
   begin insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'tenant_admin', true); delete from public.tenant_memberships where tenant_id = b and auth_user_id = ua; exception when others then c := c || ' refused as an admin: ' || sqlerrm; end;
   insert into _i values ('one sign-in has one role at every organisation', c = '', c);
+  -- somebody who works at A and B and is switched off at B: inactive there, no longer named as an Admin to choose, and can be given access again there
+  c := '';
+  insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'tenant_admin', false);
+  perform set_config('request.headers', '{"x-tenant-domain":"zz-iso-b.invalid"}', true); execute 'set local role authenticated';
+  begin
+    j := public.people_list();
+    if (select x ->> 'cmsStatus' from jsonb_array_elements(j -> 'people') x where x ->> 'cmsId' = 'zz-iso-a') is distinct from 'Inactive' then c := c || ' listed as active;'; end if;
+    if (public.comm_staff_options())::text like '%"zz-iso-a"%' then c := c || ' can be chosen;'; end if;
+    perform public.people_access_set((select x ->> 'key' from jsonb_array_elements(j -> 'people') x where x ->> 'cmsId' = 'zz-iso-a'), 'Admin', 'Back at work');
+    if (select x ->> 'cmsStatus' from jsonb_array_elements(public.people_list() -> 'people') x where x ->> 'cmsId' = 'zz-iso-a') is distinct from 'Active' then c := c || ' not given back;'; end if;
+  exception when others then c := c || ' ' || sqlerrm; end;
+  execute 'reset role'; delete from public.tenant_memberships where tenant_id = b and auth_user_id = ua;
+  insert into _i values ('somebody switched off at one organisation is inactive there only, and can be given access again', c = '', c);
   -- the wrong address, no address, access switched off, RTO suspended
   execute 'set local role authenticated'; c := '';
   perform set_config('request.headers', '{"x-tenant-domain":"zz-iso-a.invalid"}', true); if public.cms_is_admin() or (select count(*) from public.agencies) > 0 then c := c || ' admin of B at A;'; end if;

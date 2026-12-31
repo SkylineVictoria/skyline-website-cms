@@ -35,6 +35,9 @@ function adminPathFor(pathname: string): string {
   return "/admin";
 }
 
+// rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the pages about the signed-in student's own studies; no configurable value.
+const STUDENT_PAGE = /^\/agency\/(assessments|learning|practice|certificates|my-id|letters|career|qualification|study-plan|schedule|timetable|fees|attendance|hours|messages)\/?$/;
+
 /**
  * Auth + authorization gate for every /agency workspace route.
  *  - Not signed in            → the portal sign-in page.
@@ -114,5 +117,7 @@ export default function RequirePortal() {
 
   // SLIT administrators work only in the CMS: any portal address opens its CMS counterpart.
   if (role === "slit_admin") return <Navigate to={adminPathFor(location.pathname) + location.search} replace />;
+  // a student's own page has nothing to show to anyone else (it ended in an error): their own start page
+  if (role !== "student" && STUDENT_PAGE.test(location.pathname)) return <Navigate to="/agency" replace />;
   return <PortalLayout />;
 }

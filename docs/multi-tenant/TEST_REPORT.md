@@ -190,7 +190,7 @@ Totals: 105 tests: 102 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | two new organisations | visitor | Chatbot of two organisations: answers, cache, course lists, index, documents, unknown address, another website's name | PASS | 21 of 21, MOCKED AI provider; found and fixed: a question naming another website than its own was answered (main refuses it) |
-| SLIT | applicant, HR | Staff wizard from first page to HR | PASS | 51 of 52, MOCKED email, address search and reader; the last line looks for test numbers in the server log and finds the database suites' own (52 of 52 on main's lab, where no suite ran) |
+| SLIT | applicant, HR | Staff wizard from first page to HR | PASS | 52 of 52, MOCKED email, address search and document reader |
 | SLIT | applicant, HR | staff-lab commands apply, onboard, emails, offer, activate, retention, flow, signing | FAIL | the same lines fail on main's code: these tests are older than later decisions (bank details at the offer, one certificate, wizard); the same journeys pass in the browser set and the database suites |
 | SLIT | HR | staff-lab command holidays | FAIL | the mock knows 2026 and 2027 only, and the sync now asks for 2027 and 2028; fails on main too; the rules pass in hrms_time_leave |
 
@@ -236,5 +236,5 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | qualification: link to one Qualification | /admin/qualifications/<id> opens its own page | It opens the student's record at that Qualification | STUDENT-FOUR-FOLDERS |
 | multi-tenant: first administrator | "Set your password", then signs in again | "Set a new password", then straight in | The CMS password page |
 | test-public-assistant-local-acceptance | one 190-letter line in the made-up PDF; fixed lab name; no organisation | lines of 70 letters; lab and organisation can be named | the PDF reader leaves out text beyond the page edge; the platform refuses a call without an organisation |
-| acm 580 (next January in the calendar)	looked 366 days ahead	looks 400 days ahead	in January the next 31 January is more than 366 days away; the calendar itself is right |
-| avetmiss_audit 24, 25 and acm workforce years	year of the server (UTC)	year in Melbourne	on New Years Day the two differ for 11 hours; the rule itself uses Melbourne |
+| acm 580 (next January in the calendar) | looked 366 days ahead | looks 400 days ahead | in January the next 31 January is more than 366 days away; the calendar itself is right |
+| avetmiss_audit 24, 25 and acm workforce years | year of the server (UTC) | year in Melbourne | on New Years Day the two differ for 11 hours; the rule itself uses Melbourne |

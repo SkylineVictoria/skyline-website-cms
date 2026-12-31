@@ -4,7 +4,8 @@ import { ruleNumber } from "@/lib/businessRules";
 import { QUALIFICATION_WORKSPACE_ROUTE } from "@/lib/qualification";
 import { routeOn } from "@/lib/modules";
 import { otherRto } from "@/lib/rto";
-import { needsTotal, useNeedsAction } from "@/lib/needsAction";
+import { needsTotal, useNeedsAction, useSeesNeeds } from "@/lib/needsAction";
+import { useAuth } from "@/pages/admin/lib/authContext";
 
 const AREAS: { key: string; label: string; icon: string; to: string; tone: string; empty: string }[] = [
   // PLAN-CEO-CHANGES (owner 2026-12-18): payment plan changes waiting for the CEO (shown to the CEO only)
@@ -41,8 +42,9 @@ const ago = (iso?: string | null) => {
 /** Dashboard: what needs action today (admin_today and the cards' own reads, shared with the Overview menu badge: NEEDS-ACTION-COUNT).
  *  Hidden for roles that cannot read it (website editors). */
 export default function NeedsActionBoard() {
-  const data = useNeedsAction();
-  if (data === null) return null;
+  const { user } = useAuth(), sees = useSeesNeeds(user);
+  const data = useNeedsAction(Boolean(sees));
+  if (data === null || sees === false) return null;
   const total = needsTotal(data);
 
   return (

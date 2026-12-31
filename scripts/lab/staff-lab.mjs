@@ -197,10 +197,13 @@ function workInLabRto() {
   psql(`do $x$ declare r record; begin
     for r in select a.attrelid::regclass t from pg_attribute a join pg_class c on c.oid = a.attrelid and c.relkind in ('r', 'p')
       where a.attname = 'tenant_id' and a.attnotnull and not a.atthasdef and a.atttypid = 'uuid'::regtype and c.relnamespace::regnamespace::text not in ('auth', 'storage', 'pg_catalog') loop
-      // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
+      -- // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): lab test values only; no configurable value.
       execute format('alter table %s alter column tenant_id set default nullif(current_setting(''e2e.tenant_id'', true), '''')::uuid', r.t);
     end loop; end $x$;`);
   labRto = id;
+  // an organisation other than the first uses its own keys: here the same stand-ins, nothing reaches a provider
+  psql(`insert into integration_private.rto_settings(tenant_id, name, vault_id) select t.id, x.n, vault.create_secret(x.v, 'lab:' || t.id || ':' || x.n) from public.tenants t, (values ${Object.entries(LAB_SECRETS).map(([n, v]) => `('${n}', '${v}')`).join(", ")}) x(n, v)
+    where t.id = '${id}' and not t.is_founding and x.n in (select name from tenancy.setting_names()) and not exists (select 1 from integration_private.rto_settings s where s.tenant_id = t.id and s.name = x.n);`, id);
 }
 // a browser names the site it is on; a check that names no address (the assistant checks name theirs) is on the lab's own site
 const plainFetch = globalThis.fetch;

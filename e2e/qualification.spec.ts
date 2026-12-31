@@ -311,7 +311,7 @@ test.describe("Application form templates", () => {
     // re-runnable: copies made by an earlier run of this test are removed (lab data only)
     sql(`delete from hr.sign_template_versions where template_id in (select id from hr.sign_templates where category = 'application_form' and name like '%(standard) (copy)%');
       delete from hr.sign_templates where category = 'application_form' and name like '%(standard) (copy)%';
-      update hr.sign_templates set is_default = (id = 'a9f0e000-0000-4000-8000-000000000001') where category = 'application_form';`);
+      update hr.sign_templates set is_default = (name = 'Application for Enrolment (standard)') where category = 'application_form';`);
     const admin = await createAdmin("afm-admin");
     await signInAsAdmin(page, admin.email);
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -350,7 +350,8 @@ test.describe("Application form templates", () => {
 // DYNAMIC-DOCUMENTS (20261225150000): the enrolment form's fields follow a new document: read by the AI (mocked here; the lab has no AI key,
 // so the real function answers "off"), confirmed by an Admin, asked of the agent, the student and SLIT, kept by what was started before.
 test.describe("Fields of a document", () => {
-  const FORM = "a9f0e000-0000-4000-8000-000000000001";
+  let FORM = ""; // each organisation has its own copy of the standard enrolment form
+  test.beforeAll(() => { FORM = sql("select id from hr.sign_templates where category = 'application_form' and name = 'Application for Enrolment (standard)' and tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid"); });
   const snap = async (page: import("@playwright/test").Page, name: string) => { if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/${name}.png` }); };
   const clear = () => sql(`update hr.sign_templates set form = null, version = version + 1 where id = '${FORM}' and form is not null`);
   const version = () => sql(`select version_major || '.' || version_minor from hr.sign_templates where id = '${FORM}'`);
@@ -710,10 +711,11 @@ test.describe("Letterhead designer", () => {
   test.use({ deviceScaleFactor: 2 });
   test("five designs (Classic, Modern, Minimal, Bold, Formal), each passing the checks; Select all; applied as new versions", async ({ page }) => {
     test.setTimeout(240_000);
-    sql(`insert into public.cms_settings (id, name, legal_name, address, phone, email, website, rto, cricos, abn, primary_color)
-      values (1, 'Skyline Institute of Technology', 'ZZ Legal Name Pty Ltd', 'Level 8, 310 King Street, Melbourne VIC 3000', '03 9125 1661', 'info@example.test', 'https://example.test/', '45989', '04114B', '20 643 760 721', '#ea6619')
-      on conflict (id) do update set name = coalesce(nullif(cms_settings.name, ''), excluded.name), rto = coalesce(nullif(cms_settings.rto, ''), excluded.rto), cricos = coalesce(nullif(cms_settings.cricos, ''), excluded.cricos),
-        address = coalesce(nullif(cms_settings.address, ''), excluded.address), legal_name = coalesce(cms_settings.legal_name, excluded.legal_name), website = coalesce(cms_settings.website, excluded.website), abn = coalesce(cms_settings.abn, excluded.abn)`);
+    // what the designs print is filled in where the organisation left it empty
+    const mine = "tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid";
+    sql(`insert into public.cms_settings (id, name, short_name) select 1, 'Skyline Institute of Technology', 'SLIT' where not exists (select 1 from public.cms_settings where ${mine})`);
+    sql(`update public.cms_settings set name = coalesce(nullif(name, ''), 'Skyline Institute of Technology'), rto = coalesce(nullif(rto, ''), '45989'), cricos = coalesce(nullif(cricos, ''), '04114B'), address = coalesce(nullif(address, ''), 'Level 8, 310 King Street, Melbourne VIC 3000'),
+      legal_name = coalesce(nullif(legal_name, ''), 'ZZ Legal Name Pty Ltd'), website = coalesce(nullif(website, ''), 'https://example.test/'), abn = coalesce(nullif(abn, ''), '20 643 760 721') where ${mine}`);
     const admin = await createAdmin("letterhead-admin");
     await signInAsAdmin(page, admin.email);
     await page.setViewportSize({ width: 1400, height: 1000 });

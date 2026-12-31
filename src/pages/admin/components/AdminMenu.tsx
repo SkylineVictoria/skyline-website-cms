@@ -415,7 +415,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   // LMS-RESTRUCTURE phase 3: live counts for the workspace badges and who is signed in (a trainer who is not an Admin or RTO Manager gets the
   // trainer menu). Either call failing only hides the badges.
   const [counts, setCounts] = useState<Counts | null>(null);
-  const [me, setMe] = useState<{ admin: boolean; rtoManager: boolean; trainer: boolean } | null>(null);
+  const [me, setMe] = useState<{ admin: boolean; rtoManager: boolean; trainer: boolean; staffProfileId?: string | null } | null>(null);
+  const seesNeeds = Boolean(user && !user.mustChangePassword && (user.role === "Admin" || me?.rtoManager));
   const [layout, setLayout] = useState<MenuLayout | null>(null);
   const [editing, setEditing] = useState(false);
   useEffect(() => {
@@ -427,9 +428,9 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     void supabase.from("admin_menu_layout").select("layout").maybeSingle().then(({ data }) => { if (live) setLayout((data?.layout as MenuLayout | undefined) ?? null); });
     const fetchCounts = () => void supabase.rpc("lms_menu_counts").then(({ data }) => { if (live && data) setCounts(data as Counts); });
     fetchCounts();
-    const timer = window.setInterval(() => { fetchCounts(); void refreshNeedsAction(); }, 120000);
+    const timer = window.setInterval(() => { fetchCounts(); if (seesNeeds) void refreshNeedsAction(); }, 120000);
     return () => { live = false; window.clearInterval(timer); };
-  }, [identity, user]);
+  }, [identity, user, seesNeeds]);
   const socialState = useSocialState(Boolean(user && !user.mustChangePassword) && moduleOn("social"));
   const boardState = useBoardState(Boolean(user && !user.mustChangePassword) && moduleOn("board"));
   const friendState = useFriendState(Boolean(user && !user.mustChangePassword) && moduleOn("board"));
@@ -441,7 +442,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   const nodes = result?.identity === identity ? menuTree(result.rows).map(fromMenu) : null;
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
   // NEEDS-ACTION-COUNT (owner 2026-12-21): the Overview badge is the same total as the Overview cards ("n things waiting"), from the same data
-  const needs = useNeedsAction(Boolean(user && !user.mustChangePassword));
+  const needs = useNeedsAction(seesNeeds);
   const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: needs ? needsTotal(needs) || undefined : undefined }));
   const trainerMenu: Entry[] = [
     // rule-policy: technical simple-menu One shortcut to the existing trainer timetable and register screen.
@@ -513,7 +514,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
           <i className="ri-drag-move-2-line admin-nav-icon" aria-hidden="true" /><span className="admin-nav-label">Edit menu</span>
         </button> : null}
         {/* INSTALL-BUTTON (owner 2026-12-24): the phone app on a phone, the desktop app or an install button on a computer; an Admin also sees that it is off */}
-        {collapsed || terms.length ? null : <div className="px-2 pt-2"><AppMenuItems staff /></div>}
+        {collapsed || terms.length ? null : <div className="px-2 pt-2"><AppMenuItems staff={user?.role === "Admin" || Boolean(me?.staffProfileId)} /></div>}
       </div>
       {editing ? <MenuEditorDialog menu={arranged(standardMenu, layout, true)} standard={standardMenu} layout={layout} onClose={() => setEditing(false)}
         onSaved={(saved) => { setLayout(saved); setEditing(false); }} /> : null}

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
+import { institutionToday } from "@/lib/timeZone";
 
 type BreakDays = { label: string; startDate: string; endDate: string };
 const DAY = 86_400_000;
@@ -38,7 +39,7 @@ interface PickerProps {
 }
 
 export default function BreakDatePicker({ value, onChange, breaks, taken, takenLabel = "Taken", today, breakNote = "no intake can start", earlyNote = "In the past", mondaysOnly, max, lateNote = "Too late", allowed, notAllowedNote = "Cannot be picked" }: PickerProps) {
-  const [month, setMonth] = useState(() => monthStart(value || today || iso(new Date())));
+  const [month, setMonth] = useState(() => monthStart(value || today || institutionToday()));
   // Show the month of a date filled in from outside (such as the suggested next term start).
   useEffect(() => { if (value) setMonth(monthStart(value)); }, [value]);
   const shown = month;

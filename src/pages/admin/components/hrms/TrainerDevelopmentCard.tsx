@@ -33,7 +33,7 @@ export default function TrainerDevelopmentCard({ profileId }: { profileId: strin
   }, [profileId]);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load);
-  const since = new Date(`${today}T00:00:00`); since.setMonth(since.getMonth() - months);
+  const since = new Date(`${today}T00:00:00Z`); since.setUTCMonth(since.getUTCMonth() - months);
   const cutoff = since.toISOString().slice(0, 10);
   const recent = (k: Row["kind"]) => rows.some((r) => r.kind === k && r.activity_on >= cutoff);
 

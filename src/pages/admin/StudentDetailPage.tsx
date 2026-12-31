@@ -54,6 +54,7 @@ import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import StudentChangeLog from "@/components/students/StudentChangeLog";
 import CoeExceptionsCard from "@/pages/admin/students/CoeExceptionsCard";
 import EnrolmentCommission from "@/pages/admin/finance/commissions/EnrolmentCommission";
+import { institutionToday } from "@/lib/timeZone";
 
 // STUDENT-FOUR-FOLDERS (owner 2026-12-23): the More menu jumps to a folder's section (Commission, Signing, aXcelerate record) as before.
 const MORE_LINKS = ([
@@ -325,7 +326,7 @@ function StudyBox({ quals, studentId, studentName, agency, agent, onOpen, onChan
   useEffect(() => {
     let live = true;
     // rule-policy: technical student-lean-view 2026-12-11 owner (STUDENT-LEAN-VIEW): the existing admin_student_schedule; display only, no configurable value.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = institutionToday();
     const to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
     void supabase.rpc("admin_student_schedule", { p_student: studentId, p_from: today, p_to: to }).then(({ data }) => {
       if (live) setNext(((data ?? []) as { date: string; start: string; end: string; status: string; unitCode: string | null; room: string | null }[]).find((c) => c.status !== "cancelled") ?? null);

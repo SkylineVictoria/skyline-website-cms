@@ -48,6 +48,7 @@ import {
   EMAIL_KIND_LABEL, EMPLOYEE_ACTION, EXPIRING_SOON_DAYS, EMPLOYEE_ACTION_TARGET, ONBOARDING_STAGE_HINT, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, employeeActions, expiryState, staffChecklist, staffDocSlug,
   type EmployeeAction, type StaffDocCategory, type StaffRole,
 } from "@/lib/staffStatus";
+import { institutionToday } from "@/lib/timeZone";
 
 /**
  * HRMS > Employees > one person's onboarding (HR-02g; restored 2026-11-10 next to the simple Employees page, shown for anyone not yet
@@ -83,7 +84,7 @@ const ACTION_ICON: Record<EmployeeAction, string> = {
   send_documents_link: "ri-mail-send-line", resend_documents_link: "ri-mail-send-line", revoke_link: "ri-link-unlink", send_reupload_link: "ri-upload-2-line", add_pay_details: "ri-money-dollar-circle-line", edit_pay_details: "ri-money-dollar-circle-line", send_offer: "ri-file-paper-2-line", resend_offer: "ri-mail-send-line",
   resend_login: "ri-login-circle-line", withdraw_offer: "ri-arrow-go-back-line", activate: "ri-user-follow-line", resend_activation: "ri-mail-send-line", reject: "ri-close-circle-line", deactivate: "ri-user-unfollow-line", reactivate: "ri-user-follow-line", reopen: "ri-restart-line",
 };
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => institutionToday();
 
 // STAFF-TIDY (owner 2026-12-22, "don't show garbage"): a field with nothing in it is left out instead of showing a dash.
 function Row({ label, children }: { label: string; children: ReactNode }) {

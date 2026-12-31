@@ -24,6 +24,7 @@ import ChangeInductionDate from "@/components/shared/induction/ChangeInductionDa
 import InductionSetupChecklist from "@/components/shared/induction/InductionSetupChecklist";
 import { useToast } from "@/pages/admin/components/toastContext";
 import InductionStudentsTab from "./InductionStudentsTab";
+import { institutionToday } from "@/lib/timeZone";
 
 type ListSession = Omit<SessionsPageRow, keyof SessionCounts> & Partial<SessionCounts>;
 const PAGE = 25;
@@ -321,7 +322,8 @@ function SessionTimeEdit({ session, onDone }: { session: ListSession; onDone: ()
     <p className="text-sm font-semibold text-foreground-900">Edit session</p>
     <div className="grid gap-3 sm:grid-cols-3">
       <div><label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-edit-day">Date</label>
-        <DatePicker id="session-edit-day" type="date" required value={day} min={isoDay(new Date())} onChange={(e) => setDay(e.target.value)} className={INPUT} data-testid="session-edit-day" /></div>
+        {/* // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged. */}
+        <DatePicker id="session-edit-day" type="date" required value={day} min={institutionToday()} onChange={(e) => setDay(e.target.value)} className={INPUT} data-testid="session-edit-day" /></div>
       <div><label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-edit-start">Start time</label>
         <DatePicker id="session-edit-start" type="time" required value={start} onChange={(e) => setStart(e.target.value)} className={INPUT} /></div>
       <div><label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-edit-end">End time</label>

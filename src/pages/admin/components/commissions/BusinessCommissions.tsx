@@ -5,6 +5,7 @@ import { qualificationLabel } from "@/lib/qualification";
 import { Button, Card, ConfirmDialog, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { formatMoney } from "@/lib/signingApi";
+import { institutionToday } from "@/lib/timeZone";
 
 /**
  * AVETMISS-UI (2026-11-25): Agencies › {business} › Commissions (admins only; RLS agent_commissions_admin = cms_is_admin). Benefits
@@ -41,7 +42,8 @@ const toCents = (value: string): number | null => { const v = value.replace(/[$,
 const dateText = (v: string) => new Date(`${v}T00:00:00`).toLocaleDateString("en-AU", { dateStyle: "medium" });
 
 interface Draft { id?: string; agentId: string; studentId: string; enrolmentId: string; benefit: Benefit; description: string; amount: string; gst: string; paidOn: string; reference: string }
-const blank = (): Draft => ({ agentId: "", studentId: "", enrolmentId: "", benefit: "monetary_direct", description: "", amount: "", gst: "0.00", paidOn: iso(new Date()), reference: "" });
+// rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+const blank = (): Draft => ({ agentId: "", studentId: "", enrolmentId: "", benefit: "monetary_direct", description: "", amount: "", gst: "0.00", paidOn: institutionToday(), reference: "" });
 
 export default function BusinessCommissions({ agencyId }: { agencyId: string }) {
   const [rows, setRows] = useState<Commission[] | null>(null);

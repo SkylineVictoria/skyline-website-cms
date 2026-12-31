@@ -25,6 +25,7 @@ import RefundsView from "@/pages/admin/finance/payments/RefundsView";
 import DebtView from "@/pages/admin/finance/payments/DebtView";
 import ReportsView from "@/pages/admin/finance/payments/ReportsView";
 import ScholarshipsView from "@/pages/admin/finance/payments/ScholarshipsView";
+import { institutionToday } from "@/lib/timeZone";
 
 type Preset = "today" | "7d" | "month" | "custom" | "all";
 const PAGE_SIZE = 25;
@@ -32,7 +33,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** A preset as a [from, to) range of local days (the server compares against the paid date, else the created date). */
 function presetRange(preset: Preset, custom: { from: string; to: string }): { from?: string; to?: string } {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const today = new Date(`${institutionToday()}T00:00:00`);
   const plus = (d: Date, days: number) => { const n = new Date(d); n.setDate(n.getDate() + days); return n; };
   if (preset === "today") return { from: isoDay(today), to: isoDay(plus(today, 1)) };
   if (preset === "7d") return { from: isoDay(plus(today, -6)), to: isoDay(plus(today, 1)) };
@@ -175,7 +176,7 @@ function PaymentsReceived() {
         if (chunk.rows.length < 500 || rows.length >= chunk.total) break;
       }
       if (!rows.length) { setError("Nothing to export for these filters."); return; }
-      downloadCsv(`payments-${isoDay(new Date())}.csv`, rows);
+      downloadCsv(`payments-${institutionToday()}.csv`, rows);
     } catch (e) { setError(e instanceof Error ? e.message : "The export failed."); } finally { setBusy(false); }
   };
 

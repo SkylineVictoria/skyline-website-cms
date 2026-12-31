@@ -4,6 +4,7 @@ import { listHolidays, type Holiday } from "@/lib/hrmsApi";
 import { ALERT, Badge } from "@/components/hr/HrUi";
 import { addDays, fmtDate } from "@/lib/hrTime";
 import { hrNumber } from "@/lib/hrRules";
+import { institutionToday } from "@/lib/timeZone";
 
 /** My HR > Holidays: the coming public holidays (Business Rule hrms.holidays_list_days_ahead; confirmed ones are paid days). */
 export default function HolidaysList() {
@@ -12,7 +13,7 @@ export default function HolidaysList() {
   const ahead = hrNumber("hrms.holidays_list_days_ahead", 365);
   const period = ahead === 365 ? "12 months" : `${ahead} days`;
   useEffect(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = institutionToday();
     listHolidays(today, addDays(today, ahead)).then(setRows, (e: unknown) => setError(e instanceof Error ? e.message : "The holidays could not be loaded."));
   }, [ahead]);
   return (

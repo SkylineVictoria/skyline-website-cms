@@ -67,7 +67,7 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       const plan = vs.error ? null : (vs.data as { overdue?: number } | null);
       validationOverdue = typeof plan?.overdue === "number" ? plan.overdue
         : ((vc.data ?? []) as Row[]).filter((c) => { const due = validationDue(last.get(String(c.id)) ?? null); return !due || due < today; }).length;
-      const since = new Date(`${today}T00:00:00`); since.setMonth(since.getMonth() - currencyMonths);
+      const since = new Date(`${today}T00:00:00Z`); since.setUTCMonth(since.getUTCMonth() - currencyMonths);
       const cut = since.toISOString().slice(0, 10);
       trainersNotCurrent = ((tc.data ?? []) as Row[]).filter((t) => !t.last_vet_pd || String(t.last_vet_pd) < cut || !t.last_industry || String(t.last_industry) < cut).length;
     } catch { validationOverdue = null; trainersNotCurrent = null; }
@@ -78,7 +78,7 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       const { data: gi, error: ge } = await supabase.from("governance_items").select("kind,status,raised_on,review_due_on,due_on,person_name").limit(5000);
       if (ge) throw ge;
       const g = (gi ?? []) as Row[];
-      const yearAgo = new Date(`${today}T00:00:00`); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+      const yearAgo = new Date(`${today}T00:00:00Z`); yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
       const ya = yearAgo.toISOString().slice(0, 10);
       const declared = new Set(g.filter((x) => x.kind === "conflict_of_interest" && String(x.raised_on) >= `${year}-01-01`).map((x) => String(x.person_name ?? "").trim().toLowerCase()));
       governance = {

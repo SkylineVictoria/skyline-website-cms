@@ -7,6 +7,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import VicBreaksReview from "./VicBreaksReview";
 import { useSidePopups } from "@/pages/admin/components/sidePopups";
 import DatePicker from "@/components/ui/DatePicker";
+import { institutionToday } from "@/lib/timeZone";
 
 /** Every break belongs to one course (owner, 2026-11-26; migration 20261127040517). courseId null only on a database without course_id. */
 interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null }
@@ -16,7 +17,7 @@ const DAY = 86_400_000;
 const parse = (s: string) => new Date(s + "T00:00:00Z");
 const fmt = (s: string) => parse(s).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const days = (a: string, b: string) => Math.round((parse(b).getTime() - parse(a).getTime()) / DAY) + 1;
-const today = new Date().toISOString().slice(0, 10);
+const today = institutionToday;
 const inputClass = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 
 /** Term breaks: no classes are generated on these days. RTO Managers add, change and remove them; other staff can view. */
@@ -61,21 +62,21 @@ export default function LmsTermBreaksPage() {
   }, [load]);
 
   const courseLabel = (id: string | null) => !id ? "All courses" : (courses.find(c => c.id === id)?.code ?? "Course");
-  const shown = useMemo(() => rows.filter(r => (showPast || r.endDate >= today) && (!filter || !r.courseId || r.courseId === filter)), [rows, showPast, filter]);
-  const pastCount = rows.length - rows.filter(r => r.endDate >= today).length;
+  const shown = useMemo(() => rows.filter(r => (showPast || r.endDate >= today()) && (!filter || !r.courseId || r.courseId === filter)), [rows, showPast, filter]);
+  const pastCount = rows.length - rows.filter(r => r.endDate >= today()).length;
   // Only breaks that apply to the same courses can overlap.
   const overlaps = (r: { id: string | null; startDate: string; endDate: string; courseId: string | null }) =>
     rows.filter(o => o.id !== r.id && o.startDate <= r.endDate && r.startDate <= o.endDate && (!o.courseId || !r.courseId || o.courseId === r.courseId));
 
   /** Re-plans every intake that has classes from today on, or class times in an intake still running, so they follow the breaks. */
   const replanClasses = async () => {
-    const until = new Date(parse(today).getTime() + 399 * DAY).toISOString().slice(0, 10);
+    const until = new Date(parse(today()).getTime() + 399 * DAY).toISOString().slice(0, 10);
     const [upcoming, intakes] = await Promise.all([
-      loadClassSessions(null, today, until).catch(() => []),
+      loadClassSessions(null, today(), until).catch(() => []),
       rto<RtoIntake[]>("intake_list").catch(() => [] as RtoIntake[]),
     ]);
     const ids = new Set(upcoming.map(s => s.batchId));
-    for (const i of intakes) if (!i.endDate || i.endDate >= today) for (const b of i.batchList ?? []) if (b.isActive && b.days.length) ids.add(b.id);
+    for (const i of intakes) if (!i.endDate || i.endDate >= today()) for (const b of i.batchList ?? []) if (b.isActive && b.days.length) ids.add(b.id);
     let done = 0;
     for (const id of ids) { try { await generateClassSessions(id); done += 1; } catch { /* an intake without class times has nothing to plan */ } }
     return done;
@@ -98,7 +99,7 @@ export default function LmsTermBreaksPage() {
         : await supabase.from("academic_breaks").insert(values);
       if (e) throw new Error(e.message);
       await load();
-      const touchesFuture = values.end_date >= today || rows.some(r => r.id === draft.id && r.endDate >= today);
+      const touchesFuture = values.end_date >= today() || rows.some(r => r.id === draft.id && r.endDate >= today());
       const n = touchesFuture ? await replanClasses() : 0;
       setNotice(`${values.label} saved.${replanNote(n)}`);
       setDraft(null);
@@ -112,7 +113,7 @@ export default function LmsTermBreaksPage() {
       const { error: e } = await supabase.from("academic_breaks").delete().eq("id", r.id);
       if (e) throw new Error(e.message);
       await load();
-      const n = r.endDate >= today ? await replanClasses() : 0;
+      const n = r.endDate >= today() ? await replanClasses() : 0;
       setNotice(`${r.label} deleted.${replanNote(n)}`);
       if (draft?.id === r.id) setDraft(null);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to delete the break"); }
@@ -129,7 +130,7 @@ export default function LmsTermBreaksPage() {
       </div>
       <div className="flex flex-wrap gap-2">
       <AxcelerateImportButton entities={["breaks"]} label="Import breaks from aXcelerate" onDone={() => void load()} />
-      {canEdit && perCourse && !vic && <button type="button" onClick={() => { setVic({ courseId: filter, from: today, to: new Date(parse(today).getTime() + 365 * DAY).toISOString().slice(0, 10) }); setNotice(""); }}
+      {canEdit && perCourse && !vic && <button type="button" onClick={() => { setVic({ courseId: filter, from: today(), to: new Date(parse(today()).getTime() + 365 * DAY).toISOString().slice(0, 10) }); setNotice(""); }}
         className="inline-flex items-center gap-1.5 rounded-lg border border-background-300 bg-background-50 px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100">
         <i className="ri-sparkling-2-line" aria-hidden="true" />Fill term breaks with Victorian holidays</button>}
       {canEdit && !draft && <button type="button" onClick={() => { setDraft({ id: null, label: "", startDate: "", endDate: "", courseId: filter || null, locationId: null }); setNotice(""); }}
@@ -197,7 +198,7 @@ export default function LmsTermBreaksPage() {
           const list = groups.get(key) ?? [];
           const course = key ? courses.find(c => c.id === key) : undefined;
           const open = single || openGroups.has(key);
-          const next = list.find(r => r.endDate >= today);
+          const next = list.find(r => r.endDate >= today());
           const toggle = () => setOpenGroups(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
           return <div key={key || "all"} className="overflow-hidden rounded-xl border border-background-200">
             <button type="button" onClick={toggle} disabled={single} aria-expanded={open}
@@ -213,8 +214,8 @@ export default function LmsTermBreaksPage() {
                 <th className="px-2 py-2 text-right font-semibold">Days</th><th className="px-4 py-2" /></tr></thead>
               <tbody>{list.map(r => {
                 const clash = overlaps(r);
-                const now = r.startDate <= today && today <= r.endDate;
-                return <tr key={r.id} className={`border-b border-background-100 last:border-0 ${r.endDate < today ? "text-foreground-400" : ""}`}>
+                const now = r.startDate <= today() && today() <= r.endDate;
+                return <tr key={r.id} className={`border-b border-background-100 last:border-0 ${r.endDate < today() ? "text-foreground-400" : ""}`}>
                   <td className="px-4 py-2 font-semibold text-foreground-900">{r.label}
                     {r.locationId ? <span className="ml-2 text-xs font-normal text-foreground-500">{campuses.find(c => c.id === r.locationId)?.name ?? "One campus"}</span> : null}
                     {now && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Now</span>}

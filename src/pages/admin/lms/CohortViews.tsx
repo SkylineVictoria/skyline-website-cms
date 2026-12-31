@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
 import { LAYOUTS, type CohortsLayout } from "@/pages/admin/lib/cohortsLayout";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { institutionToday } from "@/lib/timeZone";
 
 export function LayoutSwitch({ value, onChange }: { value: CohortsLayout; onChange: (v: CohortsLayout) => void }) {
   return <div role="group" aria-label="View" className="inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" data-testid="cohorts-layout">
@@ -154,7 +155,7 @@ function BoardView({ p }: { p: ViewsProps }) {
             <div className="flex justify-between text-xs text-foreground-700"><span>Seats</span><b>{filled}{allowed ? ` / ${allowed}` : ""}</b></div>
             <div className="mt-1 h-2 rounded-full bg-background-200"><div className={`h-2 rounded-full ${pct >= 100 ? "bg-red-600" : "bg-primary-500"}`} style={{ width: `${pct}%` }} /></div>
           </div> : <p className="text-xs text-foreground-700">{p.studentsOf(b)} student{p.studentsOf(b) === 1 ? "" : "s"}</p>}
-          <p className="text-sm text-foreground-800">{b.currentUnit ? <>Now: <b>{b.currentUnit.code}</b></> : b.start && b.start.slice(0, 10) > new Date().toISOString().slice(0, 10) ? <>Starts {fmtY(b.start)}</> : <span className="text-foreground-500">No unit running now</span>}</p>
+          <p className="text-sm text-foreground-800">{b.currentUnit ? <>Now: <b>{b.currentUnit.code}</b></> : b.start && b.start.slice(0, 10) > institutionToday() ? <>Starts {fmtY(b.start)}</> : <span className="text-foreground-500">No unit running now</span>}</p>
           {pr ? <p className="text-xs font-semibold text-red-700">{problemText(pr)}</p> : null}
           <p className="border-t border-background-200 pt-2 text-xs text-foreground-600">
             <i className="ri-user-star-line mr-0.5" aria-hidden="true" />{who.trainer ?? <span className="text-amber-800">No trainer</span>}
@@ -195,7 +196,7 @@ function TimelineView({ p }: { p: ViewsProps }) {
   const span = to.getTime() - from.getTime();
   const pos = (s: string) => ((new Date(s.slice(0, 10) + "T00:00:00Z").getTime() - from.getTime()) / span) * 100;
   const monthCols = Array.from({ length: months }, (_, i) => new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + i, 1)));
-  const today = pos(new Date().toISOString().slice(0, 10));
+  const today = pos(institutionToday());
   const waiting = p.waitingOf(p.pickCourse);
   const sides = f.side === "both" ? (["coe", "voe"] as const) : [f.side];
   return <div className="space-y-3" data-testid="cohorts-timeline">

@@ -13,6 +13,7 @@ import MyAttendance from "./MyAttendance";
 import { RateBadge } from "@/pages/admin/lms/AttendanceSummary";
 import type { AttendanceCounts } from "@/pages/admin/lms/attendanceRate";
 import { isMissingDbObject } from "@/lib/dbErrors";
+import { institutionToday } from "@/lib/timeZone";
 
 type Item = { id: string; kind: "text" | "link" | "video" | "file"; title: string; body: string; url: string | null; path: string | null; fileName: string | null; sizeBytes: number | null };
 type Unit = { unitId: string; code: string; name: string; startDate: string | null; endDate: string | null; items: Item[] };
@@ -75,7 +76,7 @@ export default function StudentLearningPage() {
     setError("");
     const list = ((data as { courses?: Course[] } | null)?.courses ?? []);
     setCourses(list);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = institutionToday();
     const current = list[0]?.units.find((u) => u.startDate && u.endDate && u.startDate <= today && today <= u.endDate) ?? list[0]?.units[0];
     if (current) setOpen((o) => o ?? `${list[0].enrolmentId}:${current.unitId}`);
   }, []);

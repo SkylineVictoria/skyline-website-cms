@@ -3,6 +3,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
 import DatePicker from "@/components/ui/DatePicker";
+import { institutionToday } from "@/lib/timeZone";
 
 interface Unit { unitId: string; code: string; name: string; status: string; attempts: number; batchStart: string | null; batchEnd: string | null; batchType: "prerequisite" | "regular" | "catchup" | null; isPrerequisite: boolean }
 interface ClassRow { date: string; start: string; end: string; unit: string; unitName?: string; room: string | null; batchType: string }
@@ -52,7 +53,7 @@ function PlanCard({ plan: p, onChanged }: { plan: Plan; onChanged: () => void })
   const prereq = p.units.filter((u) => u.isPrerequisite);
   const prereqDone = prereq.filter((u) => done.includes(u));
   const pct = p.units.length ? Math.round((done.length / p.units.length) * 100) : 0;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = institutionToday();
   const current = p.units.find((u) => u.batchStart && u.batchEnd && u.batchStart <= today && u.batchEnd >= today && !done.includes(u));
   const catchups = outstanding.filter((u) => u.batchType === "catchup");
   const [showCalendar, setShowCalendar] = useState(false);

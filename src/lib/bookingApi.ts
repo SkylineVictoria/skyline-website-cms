@@ -2,6 +2,7 @@
 // ones (host page, free slots, create, manage by emailed token) work signed out.
 import { supabase } from "@/pages/admin/lib/supabase";
 import { institutionTimeZone } from "@/lib/timeZone";
+import { institutionToday } from "@/lib/timeZone";
 
 export type LocationKind = "phone" | "video" | "in_person" | "teams";
 export interface BookingIdentity { name: string; email: string; kind: "staff" | "agent" | "student" | "other" }
@@ -45,7 +46,8 @@ export const bookingDirectory = (search: string) => call<DirectoryHost[]>("booki
 export const publicHost = (handle: string) => call<PublicHost | null>("booking_public_host", { p_handle: handle });
 /** Asks for as many days as allowed: booking_slots caps it at Business Rule booking.slot_lookup_days (max, 62 today). */
 export const freeSlots = (handle: string, type: string, token?: string) =>
-  call<string[]>("booking_slots", { p_handle: handle, p_type: type, p_from: new Date().toISOString().slice(0, 10), p_days: 365, p_token: token ?? null });
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+  call<string[]>("booking_slots", { p_handle: handle, p_type: type, p_from: institutionToday(), p_days: 365, p_token: token ?? null });
 export const createBooking = (handle: string, type: string, start: string, who: { name: string; email: string; phone: string; note: string }) =>
   call<BookingRow>("booking_create", { p_handle: handle, p_type: type, p_start: start, p_name: who.name, p_email: who.email, p_phone: who.phone, p_note: who.note, p_timezone: viewerTimezone() });
 /** PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): a guest (not signed in) books through the booking-guest function, which runs the human

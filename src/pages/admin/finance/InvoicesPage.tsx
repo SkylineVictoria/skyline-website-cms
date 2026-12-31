@@ -9,6 +9,7 @@ import { INVOICE_STATUS, financeInvoices, type Invoice, type InvoicePage, type I
 import { InvoiceCard } from "@/components/finance/StudentFeesPanel";
 import { InvoiceEditorModal } from "@/components/finance/InvoiceEditor";
 import StudentFeesStatusView from "@/components/finance/StudentFeesStatus";
+import { institutionToday } from "@/lib/timeZone";
 
 const PAGE_SIZE = 25;
 const day = (value: string | null) => (value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { dateStyle: "medium" }) : "—");
@@ -43,7 +44,7 @@ export default function InvoicesPage() {
           credited: (r.creditedCents / 100).toFixed(2), balance: (r.balanceCents / 100).toFixed(2), status: INVOICE_STATUS[r.status].label, source: r.source });
         if (chunk.rows.length < 200 || rows.length >= chunk.total) break;
       }
-      if (rows.length) downloadCsv(`invoices-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+      if (rows.length) downloadCsv(`invoices-${institutionToday()}.csv`, rows);
     } catch (e) { setError(e instanceof Error ? e.message : "The export failed."); } finally { setBusy(false); }
   };
   const s = data?.summary;

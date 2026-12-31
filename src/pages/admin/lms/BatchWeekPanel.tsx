@@ -14,6 +14,8 @@ import BatchSlotPlanner from "@/pages/admin/lms/BatchSlotPlanner";
 import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
 import { Modal } from "@/pages/admin/components/ui";
 import { timesOnlyAvailability, toMin, useWeekAvailability, weekHours, weekProblems, WEEK_DAYS, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { institutionToday } from "@/lib/timeZone";
+import { addDays } from "@/lib/hrTime";
 
 interface WeekSession { weekday: number; startTime: string; endTime: string; type: WeekRow["type"]; roomId: string | null; room: string | null; trainerId: string | null; trainer: string | null; unitCode?: string }
 interface BatchWeek { batchId: string; type: string; editable: boolean; active: boolean; calendar: "coe" | "voe" | null; weeklyHours?: number | null; sessions: WeekSession[] }
@@ -22,7 +24,8 @@ const KIND: Record<string, string> = { theory: "Theory", practical: "Practical",
 const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`; };
 const hoursOf = (s: { startTime: string; endTime: string }) => (toMin(s.endTime) - toMin(s.startTime)) / 60;
 const fmtD = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
-const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
+// rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+const tomorrow = () => addDays(institutionToday(), 1);
 
 // BATCH-STAFF-ONCE (owner 2026-12-09: "don't display room and trainer at 2 places in batch"): hideResources when the screen shows the panel itself.
 export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideResources = false }: { batchId: string; canManage: boolean; end: string | null; onSaved?: () => void | Promise<void>; hideResources?: boolean }) {

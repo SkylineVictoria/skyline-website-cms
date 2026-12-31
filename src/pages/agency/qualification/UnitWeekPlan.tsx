@@ -4,6 +4,7 @@
 // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { institutionToday } from "@/lib/timeZone";
 
 type Session = { id: string; date: string; start: string; end: string; type: string; status: string; unitCode: string | null; room: string | null; campus: string | null; trainers: string;
   movedFrom?: { date: string; start: string; end: string; reason: string | null } | null; waiting?: boolean };
@@ -34,7 +35,7 @@ async function classesBetween(from: string, to: string): Promise<Session[]> {
 
 /** One unit's classes, one row per week (Mon to Sun) with the week's hours, as the admin's master calendar shows a unit. */
 export default function UnitWeekPlan({ code, start, end, batch }: { code: string; start: string | null; end: string | null; batch?: string | null }) {
-  const today = iso(new Date());
+  const today = institutionToday();
   const [days, setDays] = useState<Session[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {

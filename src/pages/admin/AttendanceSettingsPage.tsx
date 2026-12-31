@@ -12,6 +12,7 @@ import { attConfig, mb, saveConfig, storagePerMonth, uploadRelease, whereAmI, ty
 import { listLocations, type HrLocation } from "@/lib/hrmsApi";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
 import { fmtDate, fmtDateTime, weekdayNames, WEEKDAY_SHORT } from "@/lib/hrTime";
+import { institutionToday } from "@/lib/timeZone";
 import { showTime12 } from "@/lib/attendanceTable";
 import { showName } from "@/lib/personName";
 import PaySchedulesPanel from "./PaySchedulesPage";
@@ -72,7 +73,7 @@ function OwnRules({ at, base, busy, save, onClose }: { at: Scope; base: AttRules
 
 function DivisionDrawer({ division, config, busy, save, onClose }: { division: AttConfig["divisions"][number] | null; config: AttConfig; busy: boolean; save: Save; onClose: () => void }) {
   const model = config.divisions[0];
-  const today = division?.today ?? model?.today ?? "";
+  const today = division?.today ?? model?.today ?? institutionToday();
   const [name, setName] = useState(division?.name ?? "");
   const [address, setAddress] = useState(division?.address ?? "");
   const [state, setState] = useState(division?.state ?? "NSW");
@@ -81,7 +82,8 @@ function DivisionDrawer({ division, config, busy, save, onClose }: { division: A
   useEffect(() => { let live = true; listLocations().then((l) => { if (live) setPlaces(l); }, () => undefined); return () => { live = false; }; }, []);
   const [active, setActive] = useState(division?.active ?? true);
   const [from, setFrom] = useState(today);
-  const [r, setR] = useState<AttRules>(division?.rules ?? { ...model?.rules, lat: undefined, lng: undefined, radius: 150, outside: "block", timeZone: "Australia/Sydney", breaks: (model?.rules.breaks ?? []).map((b) => ({ ...b })) });
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+  const [r, setR] = useState<AttRules>(division?.rules ?? { start: "09:00", finish: "17:00", lateMinutes: 10, workDays: [1, 2, 3, 4, 5], ...model?.rules, lat: undefined, lng: undefined, radius: 150, outside: "block", timeZone: "Australia/Sydney", breaks: (model?.rules.breaks ?? []).map((b) => ({ ...b })) });
   const [note, setNote] = useState("");
   const set = (c: Partial<AttRules>) => setR((o) => ({ ...o, ...c }));
   const changed = !division || JSON.stringify(r) !== JSON.stringify(division.rules) || from !== today;

@@ -20,6 +20,7 @@ import { useDataVersion } from "@/lib/liveData";
 import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseRooms } from "@/pages/admin/lib/courseStaffChoice";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { institutionToday } from "@/lib/timeZone";
 
 type Res = { id: string; name: string; free: boolean; why: string | null; taken?: string };
 type Claim = { kind: "t" | "r"; id: string; weekday: number; start: string; end: string; batchId: string; batch: string };
@@ -65,7 +66,7 @@ function busyWhy(av: Av, wd: number, start: string, end: string, batchId: string
   return null;
 }
 async function loadLocal(courseId: string, from: string | null): Promise<Local> {
-  const today = isoDay(new Date());
+  const today = institutionToday();
   const f = from && from > today ? from : today;
   const to = isoDay(new Date(Date.parse(`${f}T00:00:00Z`) + 83 * 86400000));
   const avail = async (kind: "trainer" | "room", id: string) => {
@@ -158,7 +159,7 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
       setBoxOf(k); setBx({ t: sl?.trainers.some((x) => x.id === a.t) ? a.t : "", r: sl?.rooms.some((x) => x.id === a.r) ? a.r : "" }); } setBxScope("weekly"); setBxClass(""); setError("");
     if (onPick) return;
     void supabase.rpc("batch_resources_classes", { p_batch: batchId }).then(({ data }) => {
-      const [wd, p] = k.split(":").map(Number), today = new Date().toISOString().slice(0, 10);
+      const [wd, p] = k.split(":").map(Number), today = institutionToday();
       const all = ((data as { classes?: (BxClass & { soft: boolean })[] } | null)?.classes ?? []);
       setBxClasses(all.filter((c) => !c.soft && c.session_date >= today && ((new Date(`${c.session_date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 === wd && partOf(c.start_time) === p)
         .sort((a, b) => a.session_date.localeCompare(b.session_date)));

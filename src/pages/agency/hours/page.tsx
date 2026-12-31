@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useDataVersion } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
+import { institutionToday } from "@/lib/timeZone";
 
 interface Cls { id: string; date: string; start: string; end: string; hours: number; trainer: string | null; room: string | null; online: boolean;
   // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
@@ -49,7 +50,7 @@ export default function MyHoursPage() {
       if (e) { setError(e.message); setUnits([]); return; }
       const list = (data as Unit[]) ?? [];
       setUnits(list);
-      const today = new Date().toISOString().slice(0, 10);
+      const today = institutionToday();
       setOpen((old) => old && list.some((u) => u.unitBatchId === old) ? old : (list.find((u) => (u.start ?? "") <= today && (u.end ?? "9999") >= today) ?? list[0])?.unitBatchId ?? "");
     });
   }, [dataVersion]);

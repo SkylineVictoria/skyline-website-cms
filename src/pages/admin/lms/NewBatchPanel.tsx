@@ -28,6 +28,7 @@ import { useSideHours, weekJsonWithStaff, weekShort } from "@/pages/admin/lib/ba
 import { toMin, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import NewBatchSlotGrid from "@/pages/admin/lms/NewBatchSlotGrid";
 import { switchIfNewRelease } from "@/lib/autoUpdate";
+import { institutionToday } from "@/lib/timeZone";
 
 export interface MasterStart { date: string; end?: string; units: string }
 export interface PreBatchOption { id: string; name: string; start: string | null; end: string | null; staff: string; seats: string }
@@ -39,7 +40,7 @@ export interface NewBatchSpec {
 }
 
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => institutionToday();
 const stepTitle = "mb-1 text-sm font-semibold text-foreground-900";
 const radio = (on: boolean) => `flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm ${on ? "border-primary-400 bg-primary-50" : "border-background-200 hover:bg-background-100"}`;
 

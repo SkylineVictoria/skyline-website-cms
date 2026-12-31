@@ -13,6 +13,7 @@ import {
 } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { addDays } from "@/lib/hrTime";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
@@ -278,7 +279,8 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   // rule-policy: technical deferral-guards 2026-12-04 owner (DEFERRAL-GUARDS): no change dated inside an earlier break; no configurable value.
   const breakFloor = q.history.filter((h) => ["deferred", "suspended"].includes(h.to) || ["deferred", "suspended"].includes(h.from ?? ""))
     .map((h) => h.effectiveOn?.slice(0, 10)).filter(Boolean).sort().pop() || undefined;
-  const nextDay = (d: string) => { if (!d) return undefined; const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10); };
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+  const nextDay = (d: string) => (d ? addDays(d, 1) : undefined);
   const save = async () => {
     if (!ready || busy) return;
     setBusy(true); setError("");

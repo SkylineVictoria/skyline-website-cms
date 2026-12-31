@@ -149,3 +149,11 @@ test("ID photo: a centred 3:4 portrait, never enlarged; camera problems say what
   assert.match(x.cameraProblem("NotAllowedError"), /Allow the camera/);
   assert.match(x.cameraProblem("NotFoundError"), /No camera/);
 });
+test("MULTI-TENANT: no screen takes today from London's clock (in Melbourne that is yesterday until 11 in the morning)", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.endsWith("MfaStepUp.tsx"));
+  assert.deepEqual(files.filter((f) => /new Date\(\)\.toISOString\(\)\.slice\(0, ?10\)/.test(readFileSync(path.join("src", f), "utf8"))), []);
+  const { institutionToday } = await load.import<typeof import("../src/lib/timeZone.ts")>("../src/lib/timeZone.ts");
+  assert.equal(institutionToday(new Date("2026-12-31T13:30:00Z")), "2027-01-01");
+  assert.equal(institutionToday(new Date("2026-12-31T12:30:00Z")), "2026-12-31");
+});

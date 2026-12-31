@@ -11,6 +11,7 @@ import { listHolidays, saveHoliday, deleteHoliday } from "@/lib/hrmsApi";
 import { fetchVicTerms, newBreaks, schoolBreaks } from "@/pages/admin/lib/schoolTerms";
 import { vicFetch } from "@/pages/admin/lib/vicTermsFetch";
 import DatePicker from "@/components/ui/DatePicker";
+import { institutionToday } from "@/lib/timeZone";
 
 export interface HolidayRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null }
 const empty = { label: "", startDate: "", endDate: "" };
@@ -63,7 +64,7 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
   // HOLIDAYS-WHOLE-PLAN (owner 2026-12-09: "it can't stop at 28, it needs to fill the whole cycles"): up to a year past the calendars' end
   // (the breaks push the units later), else ten years; years Victoria has not published yet are predicted from the latest full year.
   // rule-policy: technical holidays-from-victoria 2026-12-09 owner (HOLIDAYS-WHOLE-PLAN): the school holidays cover every cycle of the plan; no configurable value.
-  const fillTo = planEnd && planEnd > from ? later(planEnd, 1) : later(from || new Date().toISOString().slice(0, 10), 10);
+  const fillTo = planEnd && planEnd > from ? later(planEnd, 1) : later(from || institutionToday(), 10);
   const fetchVic = async (current: HolidayRow[]) => {
     if (!from || vicBusy) return;
     setVicBusy(true); setError(""); setVicNote("");

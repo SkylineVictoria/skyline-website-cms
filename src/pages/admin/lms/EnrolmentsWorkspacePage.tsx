@@ -27,6 +27,8 @@ import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import EnrolmentsEmptyState from "@/pages/admin/lms/EnrolmentsEmptyState";
 import EnrolmentsTable from "@/pages/admin/lms/EnrolmentsTable";
 import { mergeEnrolmentRows, TASK_FILTERS, type Row } from "@/pages/admin/lms/enrolmentRows";
+import { institutionToday } from "@/lib/timeZone";
+import { addDays } from "@/lib/hrTime";
 export type { Row } from "@/pages/admin/lms/enrolmentRows";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
@@ -531,7 +533,7 @@ interface ReturnPlan {
 }
 export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expectedReturn, pauseStart, onClose, onDone }: { enrolmentId: string; studentName: string; studentId: string; coe: boolean; expectedReturn: string | null;
   /** REJOIN-NEXT-UNITS: the day the deferral / suspension began; the return date can't be before it. */ pauseStart?: string | null; onClose: () => void; onDone: (msg: string) => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = institutionToday();
   const [step, setStep] = useState(1);
   const [date, setDate] = useState(expectedReturn && expectedReturn > today ? expectedReturn : today);
   const [plan, setPlan] = useState<ReturnPlan | null>(null);
@@ -800,7 +802,7 @@ export function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single 
   // Friday to start with; each day its times, kind, room and trainer (only free ones offered); remove a day with ✕, add one with + Add a class.
   // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): a starting week offered; every value is changed by the admin. No configurable value.
   const [week, setWeek] = useState<WeekRow[]>(() => [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "09:00", end: "13:00", type: "theory" as const, roomId: "", trainerId: "" })));
-  const tomorrow = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); })();
+  const tomorrow = addDays(institutionToday(), 1);
   const [start, setStart] = useState(tomorrow);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -822,7 +824,7 @@ export function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single 
   // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): weeks needed, shown only; no configurable value.
   const weeks = perWeek > 0 ? Math.ceil(total / perWeek) : 0;
   // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the availability window and the week sent; the database checks it. No configurable value.
-  const until = (() => { const d = new Date(`${start}T00:00:00`); d.setDate(d.getDate() + Math.max(weeks, 1) * 7 + 42); return d.toISOString().slice(0, 10); })();
+  const until = addDays(start, Math.max(weeks, 1) * 7 + 42);
   const av = useWeekAvailability(week, start, until);
   const problems = weekProblems(week, av);
   // rule-policy: technical catch-up-after-return 2026-12-07 owner (CATCH-UP-WHERE-AND-RETURN): no start before the student is back (the earliest the server gives); no configurable value.
@@ -1065,7 +1067,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = institutionToday();
   // RESULT-DATES-FIX (owner, 2026-12-01: "allow the admin to modify the dates in case a mistake was made when marking"): a finished unit's
   // activity start and end dates (NAT00120) and its result date, corrected with a reason (unit_result_dates_fix; kept in the LMS audit).
   const [fixing, setFixing] = useState<{ unitId: string; code: string; start: string; end: string; reason: string } | null>(null);

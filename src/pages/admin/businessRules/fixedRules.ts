@@ -1472,4 +1472,8 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "classes", name: "When the first class of a unit is full, the student gets the next class of that unit with a seat", why: "It looks only at classes in the same batch. If every class is full, the student is not placed and the message says the batch is full.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "classes", name: "Every active trainer can open Trainer workspace, with or without a CMS account", why: "A trainer sees only their own classes, attendance, marking and students. Only an Admin or RTO Manager can choose another trainer.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Somebody switched off at one organisation is inactive there, whatever their account says at another", why: "They cannot sign in there, are not offered as an Admin or team member and get none of its staff emails. Give them access again from the people list.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Today is the day in the organisation's own time zone", why: "A new day starts at midnight where the organisation is, in every list, form and check, not at midnight in London.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

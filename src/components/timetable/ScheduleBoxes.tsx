@@ -20,6 +20,7 @@ import { RequestDeferral, type DeferralInfo, type MyQualification } from "@/page
 import type { AbsenceRequest, RescheduleRequest } from "@/pages/admin/lms/ScheduleApprovalsPage";
 import StudentLeaveDrawer from "@/components/timetable/StudentLeave";
 import { ABSENCE_LABEL, ABSENCE_TONE } from "@/components/timetable/absenceLabels";
+import { institutionToday } from "@/lib/timeZone";
 
 type Session = { id: string; date: string; start: string; end: string; type: string; status: string; batchName: string; courseName: string; courseCode: string;
   unitCode: string | null; unitName: string | null; room: string | null; campus: string | null; trainers: string; prerequisite?: boolean;
@@ -105,7 +106,7 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
   const [absence, setAbsence] = useState<{ reasons: string[]; requests: AbsenceRequest[] }>({ reasons: [], requests: [] });
   const [absenceFrom, setAbsenceFrom] = useState<string | null>(null);
   const version = useDataVersion();
-  const today = iso(new Date());
+  const today = institutionToday();
   const openId = params.get("open");
 
   // the range shown: one week, or the month's whole Monday-to-Sunday grid

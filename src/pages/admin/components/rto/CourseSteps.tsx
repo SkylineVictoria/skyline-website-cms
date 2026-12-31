@@ -5,6 +5,7 @@ import { Button, Card, EmptyState, Field, Select, StatusBadge, TextArea, TextInp
 import { courseCategories } from "@/pages/admin/lib/seed";
 import { mayRefresh, useAutosave } from "@/pages/admin/lib/useAutosave";
 import { money, shortDate, stepPath, type CourseDetail, type CourseStep, type RtoCourse, type RtoUnit } from "@/pages/admin/lib/rto";
+import { institutionToday } from "@/lib/timeZone";
 
 function SaveHint({ autosave, busy, dirty, onSave, disabled, label }: { autosave: boolean; busy: boolean; dirty: boolean; onSave: () => void; disabled: boolean; label: string }) {
   if (autosave) return <p className="text-xs text-foreground-500">{busy ? "Saving…" : dirty ? "Changes are saved automatically." : "All changes saved."}</p>;
@@ -174,7 +175,8 @@ export function WebsiteTab({ detail, busy, onSave, autosave = false }: { detail:
   const sent = useAutosave(form, { enabled: autosave, dirty, valid: true, save: (v) => onSave(v) });
   useEffect(() => { if (mayRefresh(sent, formRef.current)) setForm(initial); sent.current = null; }, [c]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
-  const open = detail.intakes.filter((i) => i.status === "open" && i.startDate >= new Date().toISOString().slice(0, 10)).slice(0, 3);
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+  const open = detail.intakes.filter((i) => i.status === "open" && i.startDate >= institutionToday()).slice(0, 3);
   const checklist = [
     { ok: Boolean(c.image), label: "Image", where: "Media & Files" }, { ok: Boolean(c.shortDescription), label: "Overview", where: "Overview" },
     { ok: Boolean(c.category), label: "Category", where: "Details" },

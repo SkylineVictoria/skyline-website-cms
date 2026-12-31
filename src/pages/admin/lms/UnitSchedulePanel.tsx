@@ -22,6 +22,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import PrereqSourceDrawer from "./PrereqSourceDrawer";
 import { PREREQ_SOURCE_LABEL, prereqSourceGet, type PrereqSourceState } from "@/pages/admin/lib/prereqSource";
 import { useDataChanged } from "@/lib/liveData";
+import { institutionToday } from "@/lib/timeZone";
 
 interface CoeRow { unitId: string; code: string; name: string; weeks: number; startDate: string | null; endDate: string | null; block?: number | null; hoursWeek?: number | null; gapDays?: number; extDays?: number }
 interface VoeRow { unitId: string; cycle: number; rates: number[]; startDate: string; endDate: string }
@@ -39,7 +40,7 @@ const ms = (d: string) => Date.parse(d + "T00:00:00Z");
 const dayDiff = (a: string, b: string) => Math.round((ms(b) - ms(a)) / 86400000);
 const addDays = (d: string, n: number) => new Date(ms(d) + n * 86400000).toISOString().slice(0, 10);
 const weeks = (a: string, b: string) => Math.round((dayDiff(a, b) + 1) / 7 * 10) / 10;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => institutionToday();
 
 async function loadAll(courseId: string): Promise<Data> {
   const [m, v, p, b, last, cyc] = await Promise.all([

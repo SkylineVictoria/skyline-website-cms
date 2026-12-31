@@ -14,6 +14,9 @@ insert into _i select 'every owner column is required and linked to an RTO', cou
 insert into _i select 'no function goes around row security without a listed reason', count(*) = 0, string_agg(distinct s.nspname || '.' || p.proname, ', ') from pg_proc p join pg_namespace s on s.oid = p.pronamespace join pg_roles r on r.oid = p.proowner
   where s.nspname in ('public','hr','skyline_private','integration_private','lms_allocation_private') and p.prosecdef and (r.rolbypassrls or r.rolsuper) and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
     and not exists (select 1 from tenancy.bypass_functions b where b.function_name = s.nspname || '.' || p.proname);
+insert into _i select 'today is the organisation''s own day, never the server''s', count(*) = 0, string_agg(s.nspname || '.' || p.proname, ', ') from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+  where s.nspname in ('public','hr','skyline_private','integration_private','lms_allocation_private') and p.prosrc ~* '(^|[^''"_[:alnum:]])current_date([^''"_[:alnum:]]|$)' and p.proname not in (
+    'cron_http_collect','cron_http_health_check','offer_payment_copy_health','public_assistant_take_generation_slot','board_settings_save','board_settings_json','admin_today'); -- upkeep of the system itself
 insert into _i select 'the two server roles obey row security', count(*) = 2, null from pg_roles where rolname in ('tenant_definer','tenant_service') and not rolbypassrls and not rolsuper;
 insert into _i select 'no view goes around row security', count(*) = 0, string_agg(c.relname, ', ') from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_roles r on r.oid = c.relowner
   where c.relkind = 'v' and n.nspname in ('public','hr') and r.rolbypassrls and not coalesce('security_invoker=true' = any(c.reloptions) or 'security_invoker=on' = any(c.reloptions), false);

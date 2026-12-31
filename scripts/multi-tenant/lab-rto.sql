@@ -14,6 +14,15 @@ end $$;
 -- A new RTO starts with the rule values of the live site; the browser tests expect the lab's own (the ones the migrations set for the first RTO).
 -- A new RTO starts in testing mode (nothing leaves); the lab's mail goes to a mock, as for the first RTO.
 update public.comms_testing_mode set enabled = false where tenant_id = (select id from public.tenants where slug = :'slug');
+-- The attendance tests know one office, "Melbourne", with the first RTO's hours, breaks and place.
+begin; set local session_replication_role = replica;
+insert into hr.att_divisions(id, tenant_id, name, state, address, is_active) select gen_random_uuid(), t.id, 'Melbourne', 'VIC', '', true from public.tenants t
+  where t.slug = :'slug' and not t.is_founding and not exists (select 1 from hr.att_divisions d where d.tenant_id = t.id and d.name = 'Melbourne');
+insert into hr.att_rules(tenant_id, scope, scope_id, starts_on, rules, id) overriding system value
+  select t.id, 'division', d.id, date '2026-12-01', x.rules, nextval(pg_get_serial_sequence('hr.att_rules', 'id')) from public.tenants t join hr.att_divisions d on d.tenant_id = t.id and d.name = 'Melbourne',
+    lateral (select r.rules from hr.att_rules r join public.tenants f on f.id = r.tenant_id and f.is_founding where r.scope = 'division' order by r.id limit 1) x
+  where t.slug = :'slug' and not t.is_founding and not exists (select 1 from hr.att_rules r where r.scope_id = d.id);
+commit;
 begin; set local session_replication_role = replica;
 update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', x.definition -> 'value')
   from public.business_rules r, public.business_rules o, public.tenants f, public.business_rule_versions x

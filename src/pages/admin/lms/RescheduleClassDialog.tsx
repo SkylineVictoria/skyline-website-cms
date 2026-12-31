@@ -11,6 +11,8 @@ import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekCla
 import { addTrainerToCourse, courseTrainerCandidates, resolveCourse, splitTrainers, useCourseTrainers, useTrainerHours } from "@/pages/admin/lib/courseTrainers";
 import { courseRoomCandidates } from "@/pages/admin/lib/courseLocations";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { institutionToday } from "@/lib/timeZone";
+import { addDays } from "@/lib/hrTime";
 
 interface Slot { date: string; start: string; end: string; rooms: string[]; trainers: string[] }
 interface Session { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; unitCode: string | null; unitEnds?: string | null }
@@ -21,7 +23,7 @@ const clock = (t: string) => { if (!t) return "—"; const m = toMin(t); const h
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): start times offered every 30 minutes; the database checks the room's hours. No configurable value.
 const CLASS_TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
-const tomorrow = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
+const tomorrow = () => addDays(institutionToday(), 1);
 const field = "mt-1 block w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
 
 export default function RescheduleClassDialog({ sessionId, onClose, onDone, startMode = "once" }: { sessionId: string; onClose: () => void; onDone: (msg: string) => void;
@@ -50,7 +52,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
       setS(d.session); setReasons(d.reasons ?? []); setReason(d.reasons?.[0]?.key ?? "");
       // RESCHEDULE-AUTO-PICK (owner, 2026-12-03: "when the admin picks a new date, the start is picked from availability, the room and
       // trainer too; no error shown"): a one-time move is from tomorrow on, inside the unit's dates.
-      setDate(d.session.date > tomorrow ? d.session.date : tomorrow); setWeekday(isoDow(d.session.date)); setStart(hhmm(d.session.start));
+      setDate(d.session.date > tomorrow() ? d.session.date : tomorrow()); setWeekday(isoDow(d.session.date)); setStart(hhmm(d.session.start));
       setRoomId(d.session.roomId ?? ""); setTrainerId(d.session.trainerId ?? "");
     });
     return () => { live = false; };
@@ -282,7 +284,8 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone, star
   const groups = [["Morning", 0, 12 * 60], ["Afternoon", 12 * 60, 17 * 60], ["Evening", 17 * 60, 24 * 60]] as const;
   const step = (n: number, label: string, done: boolean) => <p className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground-600">
     <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] ${done ? "bg-green-600 text-white" : "bg-background-200 text-foreground-700"}`}>{done ? "✓" : n}</span>{label}</p>;
-  const newWhen = mode === "once" ? (date ? fmt(date) : "") : `Every ${WEEK_DAYS[weekday - 1]} from ${fmt(s?.date ?? tomorrow)}`;
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+  const newWhen = mode === "once" ? (date ? fmt(date) : "") : `Every ${WEEK_DAYS[weekday - 1]} from ${fmt(s?.date ?? tomorrow())}`;
   return <Modal open title="Reschedule a class" width="max-w-4xl" onClose={onClose}
     footer={<div className="flex items-center justify-end gap-2">
       <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100">Cancel</button>

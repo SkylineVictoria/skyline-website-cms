@@ -3,6 +3,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import TodayClasses from "@/components/timetable/TodayClasses";
+import { institutionToday } from "@/lib/timeZone";
 
 type Session = { id: string; date: string; start: string; end: string; type: string; status: string; batchName: string; courseName: string; courseCode: string;
   unitCode: string | null; unitName: string | null; room: string | null; campus: string | null; trainers: string; prerequisite?: boolean };
@@ -55,7 +56,7 @@ export default function ClassTimetable({ who }: { who: "student" | "trainer" }) 
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Session | null>(null);
   const [marking, setMarking] = useState<Session | null>(null);
-  const today = iso(new Date());
+  const today = institutionToday();
   const startKey = iso(start);
 
   useEffect(() => {

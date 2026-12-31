@@ -451,7 +451,7 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await page.goto("/admin/assessments");
   await page.getByRole("button", { name: "New assessment" }).first().click();
   await dialog.getByTestId("new-assessment-file").setInputFiles(CPC_PDF!);
-  await expect(dialog.getByTestId("new-assessment-note")).toContainText("CPCCPD2012 (read from the workbook) is not a unit of CPC30620 in Skyline: choose the unit.", { timeout: 30_000 });
+  await expect(dialog.getByTestId("new-assessment-note")).toContainText(/CPCCPD2012 \(read from the workbook\) is not a unit of CPC30620 in \S+: choose the unit\./, { timeout: 30_000 });
   await expect(selectOf(dialog.getByRole("combobox", { name: "Unit" }))).toHaveValue("");
   await expect(dialog.getByTestId("new-assessment-next")).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -716,7 +716,7 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
 // ASM-THREE-ATTEMPTS (owner 2026-11-30): CPCCPD2012 (course CPC30620) assigned to a unit batch whose trainer is a non-aXcelerate staff member with
 // the trainer role; three Not Yet Satisfactory attempts end the attempts (no attempt 4 without an administrator's audited override); a
 // Satisfactory on attempt 2 closes it; late work is accepted after the due date until "Late until" and refused after it.
-async function cpcSubmit(page: Page, email: string, base: string, attemptNo: number, prefilled = false): Promise<void> {
+async function cpcSubmit(page: Page, email: string, base: string, attemptNo: number, prefilled = false, late = false): Promise<void> {
   await signInStaff(page, email, base);
   await expect(page.getByTestId("pdf-wizard")).toBeVisible({ timeout: 30_000 });
   if (prefilled) await expect(page.getByTestId("reset-note")).toBeVisible({ timeout: 30_000 }); // a Keep reset carries the latest answers into attempt 1
@@ -744,6 +744,8 @@ async function cpcSubmit(page: Page, email: string, base: string, attemptNo: num
   await page.goto(`${base}?step=review`);
   await signHere(page, page.getByTestId("sign-once"));
   await expect(page.getByTestId("sign-once").getByTestId("signed")).toBeVisible({ timeout: 10_000 });
+  // MULTI-TENANT (2026-12-31): after "Late until" the button is off and says why, instead of refusing once it is pressed
+  if (late) { await expect(page.getByTestId("submit")).toBeDisabled(); return; }
   await expect(page.getByTestId("review-ready")).toBeVisible({ timeout: 10_000 });
   await page.getByTestId("submit").click();
 }
@@ -1026,8 +1028,8 @@ test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; t
 
   step("7b late: after Late until, student 3's submission is refused and nothing is submitted");
   sql(`update public.asm_assignments set available_from = now() - interval '2 days', due_at = now() - interval '1 day', late_until = now() - interval '1 hour' where id = '${a3}'`);
-  await cpcSubmit(page, s3.email, base3, 1);
-  await expect(page.getByText("The due date has passed and late submissions are not accepted").first()).toBeVisible({ timeout: 20_000 });
+  await cpcSubmit(page, s3.email, base3, 1, false, true);
+  await expect(page.getByTestId("late-note")).toContainText("has passed, so this cannot be submitted", { timeout: 20_000 });
   expect(attempts(s3.student)).toBe("1:draft:-");
 
   step("7c extension: the admin overrides student 3's dates (Override dates, a reason, audited); the submission then goes through");

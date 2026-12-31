@@ -8,6 +8,7 @@ import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { useClosedDays } from "@/pages/admin/lib/closedDays";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import { autoWeek, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { addDays } from "@/lib/hrTime";
 
 interface UnitWeek { code: string; start: string; end: string; firstHeld: string | null; today: string; students: number;
   week: { weekday: number; start: string; end: string; type: WeekRow["type"]; roomId: string | null; trainerId: string | null }[] }
@@ -53,7 +54,7 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
   // its own classes are not busy while they are changed
   const own = useMemo<Reserved[]>(() => (data?.week ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId ?? "", trainerId: w.trainerId ?? "" })), [data]);
   // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value.
-  const avUntil = (() => { if (end) return end; if (!start) return ""; const d = new Date(`${start}T00:00:00`); d.setDate(d.getDate() + 84); return d.toISOString().slice(0, 10); })();
+  const avUntil = end || (start ? addDays(start, 84) : "");
   const av = useWeekAvailability(week, start, avUntil, [], own);
   const problems = [
     // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value.

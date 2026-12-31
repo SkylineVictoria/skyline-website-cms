@@ -5,6 +5,7 @@ import { addDays, generateClassSessions, listBreaks, loadClassSessions, resetCla
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import { InheritSign } from "@/components/ui/InheritSign";
 import { sign } from "@/components/ui/inheritSigns";
+import { institutionToday } from "@/lib/timeZone";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const parse = (s: string) => new Date(s + "T00:00:00Z");
@@ -70,7 +71,7 @@ export default function BatchCourseCalendar({ batchId, courseId, intakeStart, in
       // SOFT-HOLD-UI (owner, 2026-12-07): the batch's classes are soft together (no students yet); read through resource_calendar for the
       // week of its next class (rto_class_sessions_list has no soft flag). Unknown (no access, no class ahead): shown as booked.
       // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): display of the database's soft flag; no configurable value.
-      const today = new Date().toISOString().slice(0, 10);
+      const today = institutionToday();
       const next = list.find((x) => x.status === "scheduled" && x.date >= today);
       const soft = next ? await tentativeIds(next.date, addDays(next.date, 6)).catch(() => new Set<string>()) : new Set<string>();
       if (live) setTentative(!!next && soft.has(next.id));

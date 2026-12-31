@@ -11,6 +11,7 @@ import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError } from "@/lib/identity/email";
 import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { institutionToday } from "@/lib/timeZone";
 
 /** Edit a student's details: name, email, mobile, date of birth, passport, nationality and agent. */
 export default function EditStudentDialog({ student, onClose, onSaved }: { student: StudentRow | null; onClose: () => void; onSaved: () => void }) {
@@ -126,7 +127,7 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
             <PhoneInput kind="mobile" key={student?.id ?? "none"} id="edit-student-mobile" name="student_mobile" value={mobile} required locked={busy} placeholder="0412 345 678" />
           </div>
         </div> : null}
-        <Field label="Date of birth"><TextInput type="date" value={dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDateOfBirth(e.target.value)} /></Field>
+        <Field label="Date of birth"><TextInput type="date" value={dateOfBirth} max={institutionToday()} onChange={(e) => setDateOfBirth(e.target.value)} /></Field>
         <Field label="Passport number"><TextInput value={passportNumber} onChange={(e) => setPassportNumber(e.target.value.toUpperCase())} maxLength={40} /></Field>
         <Field label="Nationality"><TextInput value={nationality} onChange={(e) => setNationality(e.target.value)} maxLength={100} /></Field>
         <Field label="Consultant">

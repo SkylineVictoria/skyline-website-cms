@@ -7,6 +7,7 @@ import { downloadCsv } from "@/pages/admin/lib/assessments";
 import { formatMoney } from "@/lib/signingApi";
 import { STUDENT_FEES_STATUS, financeStudentFees, type StudentFeesPage, type StudentFeesRow, type StudentFeesStatus } from "@/pages/admin/lib/invoices";
 import StudentFeesPanel from "./StudentFeesPanel";
+import { institutionToday } from "@/lib/timeZone";
 
 const PAGE_SIZE = 25;
 const day = (value: string | null) => (value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { dateStyle: "medium" }) : "—");
@@ -44,7 +45,7 @@ export default function StudentFeesStatusView() {
           last_payment: r.lastPaymentAt?.slice(0, 10) ?? "", status: STUDENT_FEES_STATUS[r.status].label });
         if (chunk.rows.length < 200 || rows.length >= chunk.total) break;
       }
-      if (rows.length) downloadCsv(`student-fees-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+      if (rows.length) downloadCsv(`student-fees-${institutionToday()}.csv`, rows);
     } catch (e) { setError(e instanceof Error ? e.message : "The export failed."); } finally { setBusy(false); }
   };
   const s = data?.summary;

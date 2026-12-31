@@ -41,6 +41,8 @@ import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
 import { useSideHours, weekJson, weekShort } from "@/pages/admin/lib/batchWeek";
 import DatePicker from "@/components/ui/DatePicker";
 import PrereqSourceDrawer from "./PrereqSourceDrawer";
+import { institutionToday } from "@/lib/timeZone";
+import { addDays } from "@/lib/hrTime";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -544,7 +546,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   }, [addBatchFor, enrolOpts]);
   const quickStart = (st: EnrolStudent, courseId: string, cal: "coe" | "voe") => {
     const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = institutionToday();
     const pres = side?.hasPrereq ? side.prereqStarts : [];
     const preFor = (d: string) => pres.find((x) => x.target === d && x.date >= today);
     const regs = (side?.regularStarts ?? []).filter((x) => x.date >= today && (!pres.length || !!preFor(x.date)));
@@ -610,7 +612,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
       if (!g) return;
       const regs = lines.filter((l) => l.c && l.c.type === "regular"), pres = lines.filter((l) => l.c && l.c.type === "prerequisite").map((l) => l.c!);
       const first = batchOf(g, "regular");
-      const today = new Date().toISOString().slice(0, 10);
+      const today = institutionToday();
       const side = enrolOpts?.sides.find((x) => x.courseId === courseId && x.calendar === cal);
       const staffOf = (id: string) => `${batchStaff[id]?.trainer ? trainerNames[batchStaff[id]!.trainer!] ?? "A trainer" : "No trainer"} · ${batchStaff[id]?.room ? roomNames[batchStaff[id]!.room!] ?? "A room" : "No room"}`;
       setNewReg({ kind, groupId: g.id, courseId, cal, nextName: `R${regs.length + 1} (Regular)`, nextPreName: `P${pres.length + 1} (PreReq)`, nextCuName: `C${lines.filter((l) => l.c && l.c.type === "catch_up").length + 1} (Catch-up)`, first: !first,
@@ -936,8 +938,9 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): the batch badge follows the database's soft flag; no configurable value.
   const [hold, setHold] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    const from = new Date().toISOString().slice(0, 10), d = new Date(); d.setDate(d.getDate() + 92);
-    void loadRcClasses(from, d.toISOString().slice(0, 10)).then((list) => {
+    const from = institutionToday();
+    // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+    void loadRcClasses(from, addDays(from, 92)).then((list) => {
       const m: Record<string, boolean> = {};
       for (const x of list) if (x.cohortId) m[x.cohortId] = (m[x.cohortId] ?? true) && !!x.tentative;
       setHold(m);
@@ -1391,7 +1394,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
       const allPres = side?.hasPrereq ? side.prereqStarts : [];
       // ASSIGN-3-MONTHS (owner, 2026-12-02: "give me the upcoming 3 months' options"): every start in the next 3 months (the next one when none).
-      const today = new Date().toISOString().slice(0, 10);
+      const today = institutionToday();
       // ASSIGN-THREE-STARTS (owner 2026-12-09: "allow 3 units to show here as start date so the admin can change it"): the next 3 starts.
       // UNIT-WEEK-ALIGN (owner 2026-12-11: "PreReq batch should be set based on the regular batch: it starts the week before"): the PreReq
       // is the run planned for the picked Regular start (whole Monday-Sunday weeks ending the Sunday before it); a Regular start too soon
@@ -1568,7 +1571,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
 function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string; onCreated: (label: string) => void; onCancel: () => void }) {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [units, setUnits] = useState<{ id: string; code: string; name: string }[]>([]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = institutionToday();
   // In a cohort, a Prerequisite unit runs alongside the Regular batch: it starts on the cohort's start date unless changed.
   const first = group && type === "prerequisite" && group.start > today ? group.start : today;
   const [f, setF] = useState({ course: initialCourse ?? "", unit: "", start: first, end: first, capacity: "15", name: "" });
@@ -1639,7 +1642,7 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
   }, [cuMode, f.start, f.course, cuHours, week]);
   // AVAILABILITY (owner, 2026-11-30): only free times, rooms and trainers (WeekClassesEditor, shared with the PreReq master calendars).
   // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
-  const avUntil = f.end || (() => { const d = new Date(`${f.start}T00:00:00`); d.setDate(d.getDate() + 84); return d.toISOString().slice(0, 10); })();
+  const avUntil = f.end || (f.start ? addDays(f.start, 84) : "");
   const av = useWeekAvailability(week, f.start, cuMode ? avUntil : f.end);
 
   const create = async () => {
@@ -1747,7 +1750,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   // side's hours a week, or copied from another batch); the course has no weekly class times any more.
   // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): a new batch's week entered when it is made; no configurable value.
   const [week, setWeek] = useState<WeekRow[]>([]);
-  const [f, setF] = useState({ course: initialCourse ?? "", calendar: "voe" as "coe" | "voe", start: new Date().toISOString().slice(0, 10), slot: "", name: "", capacity: "20", reason: "" });
+  const [f, setF] = useState({ course: initialCourse ?? "", calendar: "voe" as "coe" | "voe", start: institutionToday(), slot: "", name: "", capacity: "20", reason: "" });
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1798,7 +1801,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
     void supabase.from(f.calendar === "coe" ? "course_coe_units" : "course_voe_units").select("start_date, end_date").eq("course_id", f.course).then(({ data }) => {
       if (!live) return;
       const rows = (data ?? []) as { start_date: string; end_date: string }[];
-      const from = new Date().toISOString().slice(0, 10);
+      const from = institutionToday();
       const ahead = [...new Set(rows.map((r) => r.start_date).filter((d) => d >= from && (!scope?.endDate || d <= scope.endDate)))].sort();
       setStarts(ahead);
       setF((x) => ({ ...x, start: ahead.includes(x.start) ? x.start : ahead[0] ?? "" }));
@@ -1808,7 +1811,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
     });
     return () => { live = false; };
   }, [f.course, f.calendar, scope?.endDate]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = institutionToday();
   const dateProblem = scopeEnded ? `${SCOPE_ENDED_TEXT}.`
     : !f.start ? "Pick the date the cohort starts on or after."
     : scope?.endDate && f.start > scope.endDate ? `The qualification's scope ends on ${scopeDay(scope.endDate)}: an intake can't start after it.`
@@ -1947,10 +1950,10 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUni
         <p className="text-sm font-semibold text-foreground-900">Change the start date</p>
         <p className="text-xs text-foreground-600">The cohort is planned again from the {cohort.calendar?.toUpperCase() ?? ""} master calendar and its weekly class times, from the first unit start on or after this date. Its current classes are replaced.</p>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs font-medium text-foreground-700">Starts on or after<DatePicker type="date" min={new Date().toISOString().slice(0, 10)} className={`${input} mt-1`} value={move.start} onChange={(e) => setMove({ ...move, start: e.target.value })} /></label>
+          <label className="text-xs font-medium text-foreground-700">Starts on or after<DatePicker type="date" min={institutionToday()} className={`${input} mt-1`} value={move.start} onChange={(e) => setMove({ ...move, start: e.target.value })} /></label>
           {move.clash ? <label className="min-w-64 flex-1 text-xs font-medium text-foreground-700">Reason to go ahead despite the room clash<input className={`${input} mt-1`} value={move.reason} onChange={(e) => setMove({ ...move, reason: e.target.value })} /></label> : null}
           <button className={btn} disabled={busy} onClick={() => setMove(null)}>Cancel</button>
-          <button className={btnPrimary} disabled={busy || !move.start || move.start < new Date().toISOString().slice(0, 10) || (move.clash && !move.reason.trim())}
+          <button className={btnPrimary} disabled={busy || !move.start || move.start < institutionToday() || (move.clash && !move.reason.trim())}
             onClick={() => void (async () => {
               setBusy(true); setError(""); setNotice("");
               const { error: e } = await supabase.rpc("cohort_change_start", { p_cohort: cohort.id, p_start: move.start, p_reason: move.reason.trim() || null });

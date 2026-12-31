@@ -26,6 +26,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import SessionScreen from "@/pages/admin/inductions/SessionScreen";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { institutionToday } from "@/lib/timeZone";
 
 const BTN = "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY = `${BTN} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`;
@@ -39,9 +40,9 @@ export default function InductionDrawer() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [ticked, setTicked] = useState<Set<string> | null>(null);
-  const [startDay, setStartDay] = useState(() => isoDay(new Date()));
+  const [startDay, setStartDay] = useState(() => institutionToday());
   const [start, setStart] = useState(() => defaultSessionStart());
-  const [endDay, setEndDay] = useState(() => isoDay(new Date()));
+  const [endDay, setEndDay] = useState(() => institutionToday());
   const [end, setEnd] = useState(defaultSessionEnd());
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
@@ -198,7 +199,7 @@ export default function InductionDrawer() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-foreground-600" htmlFor="session-start-day">Start date</label>
-              <DatePicker id="session-start-day" type="date" value={startDay} min={isoDay(new Date())} onChange={(e) => { setStartDay(e.target.value); if (e.target.value > endDay) setEndDay(e.target.value); }}
+              <DatePicker id="session-start-day" type="date" value={startDay} min={institutionToday()} onChange={(e) => { setStartDay(e.target.value); if (e.target.value > endDay) setEndDay(e.target.value); }}
                 className="w-full rounded-md border border-background-300 px-2 py-1.5 text-sm" data-testid="session-start-day" />
             </div>
             <div>

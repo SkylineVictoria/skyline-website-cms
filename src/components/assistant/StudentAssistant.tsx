@@ -11,6 +11,7 @@ import { statusLabel, useStatusCatalog } from "@/pages/agency/lib/statusCatalog"
 import type { MyAssessment } from "@/pages/agency/assessments/page";
 import type { AbsenceRequest } from "@/pages/admin/lms/ScheduleApprovalsPage";
 import { isDraftStatus } from "@/lib/applicationStatuses";
+import { institutionToday } from "@/lib/timeZone";
 
 // ASSISTANT-EVERYWHERE (owner 2026-12-11: "Put chatbot on student ... page also I don't want them to go over app related tasks which they
 // need to click everywhere chatbot should be enough / I don't want no body to fill forms bot should handle with few clicks"): the Student
@@ -53,7 +54,7 @@ export default function StudentAssistant({ applicantOnly }: { applicantOnly: boo
   const ticketPath = (id: string) => `/agency/tickets/${id}`;
 
   const classes = async (bot: Bot, when: "today" | "tomorrow" | "week" | "next") => {
-    const today = isoDay(new Date());
+    const today = institutionToday();
     if (when === "next") {
       const now = new Date(); const clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
       const rows = (await classesBetween(today, isoDay(plusDays(60)))).filter((s) => s.date > today || hm(s.end) > clock);
@@ -111,7 +112,7 @@ export default function StudentAssistant({ applicantOnly }: { applicantOnly: boo
   };
 
   const due = async (bot: Bot) => {
-    const today = isoDay(new Date());
+    const today = institutionToday();
     const [asm, pay, cls] = await Promise.all([
       asmStudent<MyAssessment[]>("my_assessments").catch(() => [] as MyAssessment[]),
       myPayments().catch(() => null),

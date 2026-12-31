@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { canOpenDocument, type PublishedDocument } from "@/lib/inductionInteractive";
 import { publishedDocuments, buildInductionPdf, inductionTemplate, initialsOf, SAMPLE_DETAILS, saveInductionTemplate, type InductionContent, type InductionTemplate, type InductionTopic } from "@/lib/induction";
+import { institutionToday } from "@/lib/timeZone";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm";
 const LABEL = "mb-1 block text-xs font-semibold text-foreground-700";
@@ -53,7 +54,8 @@ export default function InductionTemplateDrawer({ onClose }: { onClose: () => vo
       const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
       const pdf = await buildInductionPdf({ form: { template: { version: tpl.version, content: c, headerHtml: header.trim() || tpl.defaultHeaderHtml, footerHtml: footer.trim() || null },
         letterValues: values, details: SAMPLE_DETAILS, initials: initialsOf(SAMPLE_DETAILS.fullName), domestic: false },
-        signedOn: new Date().toISOString().slice(0, 10), signature: png, oshc: { provider: "Sample OSHC", policyNumber: "P0000000", expiry: "2027-12-31" }, media: { publications: true, events: true } });
+        // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+        signedOn: institutionToday(), signature: png, oshc: { provider: "Sample OSHC", policyNumber: "P0000000", expiry: "2027-12-31" }, media: { publications: true, events: true } });
       window.open(URL.createObjectURL(new Blob([pdf], { type: "application/pdf" })), "_blank", "noopener");
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(""); }

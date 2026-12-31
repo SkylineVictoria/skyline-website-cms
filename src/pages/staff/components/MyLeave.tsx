@@ -10,6 +10,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/components/timetable/LeaveClassMoves";
 import { LEAVE_STATUS_LABEL, fmtDate, hoursLabel } from "@/lib/hrTime";
 import { UNPAID_CASUAL, unpaidForCasual } from "@/lib/leaveWords";
+import { institutionToday } from "@/lib/timeZone";
 
 // rule-policy: technical hr-casual-leave 2026-12-30 owner (HR-CASUAL-LEAVE): which two balances a casual does not build up; the database decides (hrms.casual_no_paid_leave).
 const PAID = ["annual", "personal"];
@@ -111,7 +112,8 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
                   <span className="text-foreground-800">{r.leaveTypeName}: {fmtDate(r.startDate)}{r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} · {hoursLabel(r.hours)}{r.casualUnpaid ? <span className="block text-xs text-foreground-600">{UNPAID_CASUAL}</span> : null}{r.decisionNote ? <span className="block text-xs text-foreground-500">{r.decisionNote}</span> : null}</span>
                   <span className="flex items-center gap-2">
                     <span data-testid={`my-leave-status-${r.id}`}><Badge tone={TONE[r.status]}>{LEAVE_STATUS_LABEL[r.status]}</Badge></span>
-                    {r.status === "pending" || (r.status === "approved" && r.startDate > new Date().toISOString().slice(0, 10)) ? <button type="button" className={`text-xs ${LINK}`} disabled={busy} onClick={() => setDropping(r)} data-testid={`my-leave-cancel-${r.id}`}>Cancel</button> : null}
+                    {/* // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged. */}
+                    {r.status === "pending" || (r.status === "approved" && r.startDate > institutionToday()) ? <button type="button" className={`text-xs ${LINK}`} disabled={busy} onClick={() => setDropping(r)} data-testid={`my-leave-cancel-${r.id}`}>Cancel</button> : null}
                   </span>
                 </li>
               ))}

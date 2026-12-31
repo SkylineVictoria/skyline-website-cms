@@ -21,6 +21,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { HrRows } from "@/components/hr/HrTable";
 import { showName } from "@/lib/personName";
 import { fmtDate, hoursLabel } from "@/lib/hrTime";
+import { institutionToday } from "@/lib/timeZone";
 
 const METHOD_LABEL: Record<LeaveType["accrualMethod"], string> = { progressive: "Builds up with every pay period", long_service: "Long service", entitlement: "A number of days every 12 months", per_occasion: "Each time it is needed", none: "No balance" };
 // LEAVE-AU (owner 2026-12-06): an Australian leave module (NES leave types, Victorian public holidays, Xero Payroll AU leave types);
@@ -341,7 +342,8 @@ function TypesAdmin({ types, onChanged }: { types: LeaveType[]; onChanged: (type
     } catch (e) { setError(e instanceof Error ? e.message : "The policy could not be saved."); }
     finally { setBusy(false); }
   };
-  const openPolicy = (t: LeaveType) => setPolicy({ typeId: t.id, form: { effectiveFrom: new Date().toISOString().slice(0, 10), hoursPerYear: t.policy?.hoursPerYear?.toString() ?? "", daysPerYear: t.policy?.daysPerYear?.toString() ?? "", daysPerOccasion: t.policy?.daysPerOccasion?.toString() ?? "", paidDaysPerOccasion: t.policy?.paidDaysPerOccasion?.toString() ?? "", accrualFraction: t.policy?.accrualFraction?.toString() ?? "", qualifyingYears: t.policy?.qualifyingYears?.toString() ?? "", note: "" } });
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+  const openPolicy = (t: LeaveType) => setPolicy({ typeId: t.id, form: { effectiveFrom: institutionToday(), hoursPerYear: t.policy?.hoursPerYear?.toString() ?? "", daysPerYear: t.policy?.daysPerYear?.toString() ?? "", daysPerOccasion: t.policy?.daysPerOccasion?.toString() ?? "", paidDaysPerOccasion: t.policy?.paidDaysPerOccasion?.toString() ?? "", accrualFraction: t.policy?.accrualFraction?.toString() ?? "", qualifyingYears: t.policy?.qualifyingYears?.toString() ?? "", note: "" } });
   const editingType = editing;
   return (
     <div className="space-y-4" data-testid="leave-types">

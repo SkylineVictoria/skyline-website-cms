@@ -6,9 +6,12 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import { timesOnlyAvailability, useWeekAvailability, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { institutionToday } from "@/lib/timeZone";
+import { addDays } from "@/lib/hrTime";
 
 interface Source { sessions: { weekday: number; startTime: string; endTime: string; type: WeekRow["type"] }[] }
-const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
+// rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the day in the organisation's own time zone instead of London's; the rule itself is unchanged.
+const tomorrow = () => addDays(institutionToday(), 1);
 
 export default function ParallelWeekForm({ sourceId, end, week, onChange, onProblems }: { sourceId: string; end: string | null; week: WeekRow[] | null;
   onChange: (w: WeekRow[]) => void; onProblems: (p: string[]) => void }) {

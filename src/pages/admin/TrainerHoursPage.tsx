@@ -19,6 +19,7 @@ import {
 } from "@/lib/hrmsApi";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { institutionToday } from "@/lib/timeZone";
 
 const INPUT = "mt-1 block rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal";
 const BAR = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
@@ -40,7 +41,7 @@ const STATUS: Record<TrainerWeekStatus, { label: string; tone: "muted" | "warn" 
 };
 
 function presets() {
-  const t = new Date(); const y = t.getFullYear(); const m = t.getMonth();
+  const t = new Date(`${institutionToday()}T00:00:00`); const y = t.getFullYear(); const m = t.getMonth();
   const mon = new Date(t); mon.setDate(t.getDate() - ((t.getDay() + 6) % 7));
   const back = (d: Date, n: number) => { const x = new Date(d); x.setDate(d.getDate() + n); return x; };
   return [

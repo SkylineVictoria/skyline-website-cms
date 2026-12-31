@@ -11,6 +11,7 @@ import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import { AUDIT_PARTS, PRIVACY_NOTE, parseAuditOpen, partLabel, sessionKey, type AuditPart } from "@/lib/complianceAuditor";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { institutionToday } from "@/lib/timeZone";
 
 type Contact = { name?: string; logo?: string | null; phone?: string | null; email?: string | null };
 type Meta = { state: "ok"; name: string; organisation: string; endsOn: string; parts: AuditPart[]; studentDownloads: boolean; contact: Contact };
@@ -229,7 +230,7 @@ function Part({ tab, data, meta, open, onOpen, onClose, openFile, token, session
   if (tab === "validation") {
     const rows = (data ?? []) as Row[]; const c = o?.kind === "course" ? rows.find((r) => r.code === o.id) : null;
     return <>
-      <ListBox rows={rows} testId="audit-validation" empty="No course on scope." filters={[["all", "All courses", () => true], ["overdue", "Overdue", (r) => String(r.due) < new Date().toISOString().slice(0, 10)]]}
+      <ListBox rows={rows} testId="audit-validation" empty="No course on scope." filters={[["all", "All courses", () => true], ["overdue", "Overdue", (r) => String(r.due) < institutionToday()]]}
         render={(r) => <RowBtn onClick={() => onOpen(`course:${r.code}`)} title={`${str(r.code)} ${str(r.name)}`} sub={`${String(r.risk ?? "").replace(/^./, (x) => x.toUpperCase())} risk · last validated ${r.last ? fmt(r.last) : "never"}`} right={`Due ${fmt(r.due)}`} />} />
       {o?.kind === "course" ? <Drawer title={c ? `${str(c.code)} ${str(c.name)}` : "Not found"} onClose={onClose} width="narrow" testId="audit-drawer">{c ? <div className="space-y-3 text-sm">
         <Facts rows={[["Risk", str(c.risk)], ["Last validated", c.last ? fmt(c.last) : "Never"], ["Next due", fmt(c.due)], ["Planned", fmt(c.plannedOn)]]} />

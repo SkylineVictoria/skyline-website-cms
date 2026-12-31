@@ -6,14 +6,14 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { generateClassSessions, rto, shortDate, type RtoIntake } from "@/pages/admin/lib/rto";
 import { listHolidays, type Holiday } from "@/lib/hrmsApi";
+import { institutionToday } from "@/lib/timeZone";
 
-const today = new Date().toISOString().slice(0, 10);
 const addYears = (iso: string, n: number) => `${Number(iso.slice(0, 4)) + n}${iso.slice(4)}`;
 
 export default function CourseHolidaysPanel({ courseId, courseCode, from, to, canEdit }: {
   courseId: string; courseCode: string; from?: string | null; to?: string | null; canEdit: boolean;
 }) {
-  const start = from || today;
+  const start = from || institutionToday();
   const end = to && to > start ? to : addYears(start, 2);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [teaching, setTeaching] = useState<Set<string>>(new Set());
@@ -37,7 +37,7 @@ export default function CourseHolidaysPanel({ courseId, courseCode, from, to, ca
   const replan = async () => {
     const intakes = await rto<RtoIntake[]>("intake_list").catch(() => [] as RtoIntake[]);
     let done = 0;
-    for (const i of intakes) if (i.courseId === courseId && (!i.endDate || i.endDate >= today))
+    for (const i of intakes) if (i.courseId === courseId && (!i.endDate || i.endDate >= institutionToday()))
       for (const b of i.batchList ?? []) if (b.isActive && b.days.length) { try { await generateClassSessions(b.id); done += 1; } catch { /* nothing to plan */ } }
     return done;
   };
@@ -51,7 +51,7 @@ export default function CourseHolidaysPanel({ courseId, courseCode, from, to, ca
       : await supabase.from("course_holiday_teaching").insert({ course_id: courseId, holiday_date: h.date });
     if (res.error) { setBusy(""); setNote({ ok: false, text: res.error.message }); return; }
     setTeaching(prev => { const next = new Set(prev); if (closing) next.delete(h.date); else next.add(h.date); return next; });
-    const n = h.date >= today ? await replan() : 0;
+    const n = h.date >= institutionToday() ? await replan() : 0;
     setBusy("");
     setNote({ ok: true, text: `${h.name} (${shortDate(h.date)}): ${closing ? "no classes" : "classes run"} for ${courseCode} only.${n ? ` Classes updated for ${n} intake${n === 1 ? "" : "s"}.` : ""}` });
   };

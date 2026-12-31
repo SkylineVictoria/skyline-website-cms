@@ -9,6 +9,7 @@ import { Button, Select, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError, rto, rtoFlow, shortDate, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { useCourseChoice } from "@/pages/admin/lib/courseLocations";
+import { institutionToday } from "@/lib/timeZone";
 
 interface Time { weekday: number; start: string; end: string; type: "theory" | "practical" | "assessment"; roomId: string | null }
 interface Member {
@@ -56,7 +57,7 @@ export default function PrerequisiteClassTab({ courseId, canEdit, onStudent }: {
   // FREE-ONLY-EVERYWHERE (owner, 2026-12-03): each class time is saved only when its room and the trainer are free then (Bookings, other
   // classes); the class's own saved times are not counted as busy.
   // rule-policy: technical free-only-everywhere 2026-12-03 owner (FREE-ONLY-EVERYWHERE): room and trainer both free for each class time; no configurable value.
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const today = useMemo(() => institutionToday(), []);
   const week: WeekRow[] = times.map((t) => ({ weekday: t.weekday, start: t.start.slice(0, 5), end: t.end.slice(0, 5), type: t.type, roomId: t.roomId ?? roomId, trainerId }));
   const own = useMemo(() => (data?.times ?? []).map((t) => ({ weekday: t.weekday, start: t.start.slice(0, 5), end: t.end.slice(0, 5), roomId: t.roomId ?? data?.class?.roomId ?? "", trainerId: data?.class?.trainerId ?? "" })), [data]);
   const av = useWeekAvailability(week, today, "", [], own);

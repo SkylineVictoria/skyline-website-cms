@@ -12,6 +12,7 @@ import { useDataVersion } from "@/lib/liveData";
 import { orgForAi, useLogiPlace, useLogiSettingsDesign } from "@/lib/designChat";
 import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { signingAction } from "@/lib/signingApi";
+import { institutionToday } from "@/lib/timeZone";
 
 /**
  * COURSE-FLYER-MAKE (owner 2026-12-22): makes a new branded flyer for a course from its record (Training.gov.au, CRICOS, website
@@ -52,7 +53,7 @@ async function loadFlyerData(courseId: string, photoUrl: string | null = null): 
   const row = c as Row, set = ((s ?? [])[0] ?? {}) as Row;
   const careers = [...lines(row.career), ...(Array.isArray(row.tga_occupations) ? row.tga_occupations.map(String) : [])]
     .filter((v, i, all) => all.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = institutionToday();
   const tuition = num(row.cricos_tuition_fee), nonTuition = num(row.cricos_non_tuition_fee);
   const [logo, photo] = await Promise.all([
     str(set.logo) ? loadLogo(set.logo, window.location.origin, fetch, window.location.protocol === "http:", rasteriseLogo).catch(() => null) : Promise.resolve(null),

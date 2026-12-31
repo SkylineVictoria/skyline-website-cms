@@ -475,7 +475,7 @@ export function resolveValues(c: TemplateContent, given: Record<string, string>,
   const vals: Record<string, string> = {};
   for (const v of vars) {
     if (v.source.kind === "fixed") vals[v.key] = String(v.source.value ?? "");
-    else if (v.source.kind === "system") vals[v.key] = v.source.field === "today" ? new Date().toISOString().slice(0, 10) : v.source.field === "now" ? new Date().toLocaleString("en-AU") : v.source.field === "template_version" ? ctx.versionNumber : v.source.field === "document_number" ? (ctx.documentNumber ?? "") : "";
+    else if (v.source.kind === "system") vals[v.key] = v.source.field === "today" ? new Intl.DateTimeFormat("en-CA", { timeZone: rtoZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) : v.source.field === "now" ? new Date().toLocaleString("en-AU", { timeZone: rtoZone() }) : v.source.field === "template_version" ? ctx.versionNumber : v.source.field === "document_number" ? (ctx.documentNumber ?? "") : "";
     else if (v.source.kind !== "calc") vals[v.key] = String(given[v.key] ?? (v.source.field ? given[v.source.field] ?? "" : ""));
   }
   for (let pass = 0; pass < 4; pass++) for (const v of vars) if (v.source.kind === "calc" && v.source.expr) vals[v.key] = evalExpr(v.source.expr, vals, byId);

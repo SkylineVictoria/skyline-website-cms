@@ -10,6 +10,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
 import CatchUpDaysPlanner, { type CatchUpDay, type WeekException } from "@/pages/admin/lms/CatchUpDaysPlanner";
 import { toMin } from "@/pages/admin/lib/weekClasses";
+import { institutionToday } from "@/lib/timeZone";
 
 const hrs = (h: number) => `${Math.round(h * 10) / 10} h`;
 const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -86,7 +87,7 @@ export default function CatchUpDaysDialog({ enrolmentId, groupId, studentId, coe
           })}</tbody>
         </table>
         {chosen.length ? <CatchUpDaysPlanner key={chosen.map((u) => u.unitId).join(",")} enrolmentId={enrolmentId} studentId={studentId} coe={coe} units={plannerUnits}
-          minStart={minStart || new Date().toISOString().slice(0, 10)} days={days} onChange={setDays} disabled={busy}
+          minStart={minStart || institutionToday()} days={days} onChange={setDays} disabled={busy}
           exceptions={exceptions} onExceptions={setExceptions} onOverCap={setOver} />
           : <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">Tick at least one unit to book its catch-up classes.</p>}
         {problems.length && sent.length ? <ul className="list-disc rounded-md bg-amber-50 py-1.5 pl-7 pr-2 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}

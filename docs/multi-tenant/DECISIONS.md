@@ -37,3 +37,11 @@
 | 33 | Modules were checked by running existing SQL suites as a demo RTO and rolling back. | Quick, and no edited tests. |
 | 34 | Desktop app: the API address stays fixed at build; the choice of RTO is kept in Windows Credential Manager; the app restarts on a change and clears sign-ins; the server got one new action, `leave`. | Data never moves between RTOs. |
 | 35 | Desktop app: an installation that already has a link or data opens SLIT without asking. So does an old version removed without deleting its data. | Owner decision 6; the second case cannot be told apart. |
+| 36 | The 26 migrations became 20270301010000 to 20270301260000, two months after main's latest; later ones start at 20270301015000 and 20270302010000. | A clear gap for main's own work before the merge. |
+| 37 | On the BRANCH main's four compliance migrations ran after this build's, adapted to it; on MAIN they are first. The two end states were compared and are the same. | The BRANCH already had the ownership rules. |
+| 38 | Each RTO has its own compliance values and policy links. The regulator's default, the legal limit and the source stay the same for all, and no RTO can go looser than the law. | The owner's request. |
+| 39 | Removing a person who also works at another RTO takes away only this RTO's access; the sign-in goes with the last one. | One RTO must not lock a person out of another. |
+| 40 | The RTO of a verified web address is worked out once per call, and "is this RTO active" once per transaction. | Placing a student took twice as long. Switching an RTO off still stops the next call. |
+| 41 | No expected answer was changed for the five cases left in phase2_authorization_red. | They are the owner's to decide. |
+| 42 | The journeys used made-up people. Set up by command, not on screen: SLIT's agency, trainer, student and signed offer; the USI marked as checked; the induction; the CEO right of the demo admin; the course calendar applied to SLIT's intake. | The BRANCH sends nothing and has no such records. |
+| 43 | A drawer opened from a step of another drawer now uses the whole screen; the training plan no longer says "finished" when the course has no dates. Main has both faults. | Journey 2 could not be finished. |

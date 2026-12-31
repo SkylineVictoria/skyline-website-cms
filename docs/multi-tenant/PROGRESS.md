@@ -14,10 +14,11 @@ State on 31 December 2026. "Done" means built, applied to the BRANCH and given t
 | 7 Demo RTOs | Done (Harbour, Outback) |
 | 8 Finish | Done |
 
-- **Next step:** the unexplained suite cases in TESTS_TO_RUN_LATER.md, the owner's steps in MANUAL_STEPS.md, the rest of the tests, then CUTOVER_AND_ROLLBACK.md.
+- **Second round (31 December 2026): done.** Migrations renumbered, main (6d8fc202) merged in, the compliance values made per RTO, every suite run and explained, the three missing journeys tried.
+- **Next step:** the owner's answers at the end of TESTS_TO_RUN_LATER.md, the owner's steps in MANUAL_STEPS.md, the rehearsal on a copy of MAIN (CUTOVER_AND_ROLLBACK.md, "Before the day").
 - **Blocked:** nothing.
-- **Last migration on the BRANCH:** 20270301260000 (26 in this build, 20270301010000 onwards).
-- **Functions deployed:** all 64 from 1a4b75ed, attendance-agent again from ecca9ada.
+- **Last migration on the BRANCH:** 20270302040000 (31 in this build, 20270301010000 onwards). The first 26 were 20261231010000 to 20261231260000 before the renumbering; main's own 20261231010000 to 20261231040000 are applied under main's numbers..
+- **Functions deployed:** all 64 from 1a4b75ed, attendance-agent again from ecca9ada. The second round changed no function.
 - **Website repository:** started at 9ccc647c; last commit: `git log` of feature/multi-tenant-saas. **Desktop repository:** 7926265 on feature/multi-tenant-saas; its main is untouched (aad1880).
 - **Restore point of the BRANCH:** taken before the first migration, kept outside the repository.
 
@@ -33,6 +34,12 @@ omara-abr-enrich and omara-ingest are switched off and answer 410. Every other f
 | Desktop, app | cargo test 24 pass, 1 ignored; test build driven through choosing, changing and updating |
 | Integrations with mocks | 17 of 17 |
 | Browser, demo RTOs | website, platform area, wizard, suspend, switcher, course set-up to publish, intakes, enrolment form, offer letter sent and accepted, plan library, employee, policy, portals; Outback's 65 admin screens open |
-| Browser, SLIT | website, sign-in and the main admin screens open; no record was made there |
-| Existing SQL suites as SLIT and Harbour | Partly: some cases fail and several are not explained yet, see the end of TESTS_TO_RUN_LATER.md |
-| Not tried in the browser | issuing a CoE, placing a student in a batch, a student's own payment plan |
+| Browser, SLIT | website, sign-in, the main admin screens; the three journeys below |
+| Order of the migrations (`order-test.mjs`: main's state, 4,842 made-up rows without an owner, then all 31) | Pass: none skipped, no row lost, every row SLIT's, every organisation table with owner, row security, rule and guard |
+| Numbers (`check-merge-order.mjs`) | Pass against main 6d8fc202 |
+| SQL suites on fresh labs, main's code and this code | 33 of 34 pass entirely; five cases of phase2_authorization_red are left, all explained in TESTS_TO_RUN_LATER.md |
+| Journey 1, issue a CoE | SLIT and Harbour: pass (with a made-up PDF; the mailbox step was skipped) |
+| Journey 2, PreReq and Regular batches | SLIT and Harbour: pass, after two faults were put right (tick boxes out of reach in a drawer inside a drawer; placing took twice as long as before) |
+| Journey 3, payment plan attached, changed, approved, seen by admin and student | SLIT and Harbour: pass |
+| One RTO in the other's screens during the journeys | Nothing found: students, applications, batches, invoices, payments, staff, plan library; a direct address answers "not found"; a student cannot sign in at the other RTO |
+| Compliance values | One value changed at Harbour stayed 30 days at SLIT; a looser value than the law is refused |

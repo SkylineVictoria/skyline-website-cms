@@ -44,7 +44,7 @@ export default function TrainingPlanDrawer({ enrolmentId, onClose, onDone }: { e
     : units.find((u) => u.endDate! < u.startDate!) ? "A unit ends before it starts."
     : changed && reason.trim().length < 3 ? "Give the reason for the changed dates." : null;
   const why = !plan ? "Loading…" : !plan.canAllocate ? "Only staff who manage Qualifications allocate a training plan, to a current Qualification."
-    : !units.length ? "The Qualification has no unit left to plan." : problem;
+    : !units.length ? "There is no unit to plan yet." : problem;
 
   const setDate = (unitId: string, key: "startDate" | "endDate", value: string) =>
     setUnits((list) => list.map((u) => (u.unitId === unitId ? { ...u, [key]: value || null } : u)));
@@ -76,7 +76,7 @@ export default function TrainingPlanDrawer({ enrolmentId, onClose, onDone }: { e
       </p> : null}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       {!plan ? <div className="h-32 animate-pulse rounded-xl bg-background-100" aria-busy="true" /> : !units.length
-        ? <p className="rounded-xl border border-dashed border-background-300 px-4 py-6 text-center text-sm text-foreground-600">Every unit of this Qualification is finished: there is nothing to plan.</p>
+        ? <p className="rounded-xl border border-dashed border-background-300 px-4 py-6 text-center text-sm text-foreground-600">There is no unit to plan: every unit is finished, or the course&apos;s dates are not set for this intake yet. Check the course in Master calendars and save it.</p>
         : <div className="overflow-x-auto rounded-xl border border-background-200">
           <table className="min-w-full text-sm" data-testid="training-plan-units">
             <thead className="bg-background-50 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500">

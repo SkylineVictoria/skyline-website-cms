@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-31 MULTI-TENANT-2: main brought in, migrations renumbered, every suite explained (branch feature/multi-tenant-saas and the Supabase BRANCH only; main and MAIN are unchanged)
+- The 26 multi-tenant migrations are now 20270301010000 to 20270301260000 (they clashed with main's 20261231010000 to 20261231040000). Five new ones: 20270301015000 and 20270302010000 (compliance values and policy links per RTO), 20270302020000 (faults the suites found), 20270302030000 and 20270302040000 (speed). No Edge Function changed.
+- New checks: scripts/multi-tenant/check-merge-order.mjs (required just before any merge) and order-test.mjs (main's state, rows without an owner, then all 31: pass).
+- Real faults of the build put right: applications of a switched-off agency, public holidays, the social topic list, notification settings per RTO, the published workflow and role list of an RTO, removing a CMS user, a permanent delete, the assistant and another RTO's file, helpers that answered without signing in, slow timetable lookups, slow placement (17.8 to 9.9 seconds in the lab; main 8.2).
+- Suites on fresh labs: 33 of 34 pass entirely; phase2_authorization_red 580 of 585 (one of the five fails on main too). Labels and changed expectations: docs/multi-tenant/TESTS_TO_RUN_LATER.md.
+- Browser, SLIT and Harbour, made-up people: CoE issued, PreReq and Regular batches, payment plan attached, changed, approved and seen by the student: pass. Isolation check 16 / 0. NOT RUN: full browser set, real providers, a rehearsal on a copy of MAIN.
+- Rules added in fixedRules.ts: compliance values per RTO; removing a person who works at two RTOs; email settings without naming an RTO; the assistant never reads another RTO's file.
+- rules-register: none documents and one message; each rule was added with its migration
+
 ## 2026-12-31 MULTI-TENANT: several RTOs from one codebase and one database (branch feature/multi-tenant-saas and the Supabase BRANCH only; main and MAIN are unchanged)
 Owner task "MODE B". Migrations 20270301010000 to 20270301260000 (26), all 64 Edge Functions, the frontend, and Skyline Desktop 1.1.0 on its own branch. Not released: docs/multi-tenant/CUTOVER_AND_ROLLBACK.md is the plan for that.
 - The database decides: every table is listed in tenancy.tables as owned, child, shared, platform or system; one restrictive policy and one guard trigger per table come from that list; security-definer functions run under a role that row security applies to. The page address chooses the RTO and gives no access; an unknown address is refused.

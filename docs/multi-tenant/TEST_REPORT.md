@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 76 tests: 75 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 84 tests: 83 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -66,6 +66,8 @@ Totals: 76 tests: 75 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | harbour | Admin, students, agent, visitor | Live updates (realtime) | PASS | BRANCH: a change at SLIT and Harbour reached Harbour's Admin only for Harbour; nobody received the other RTO's |
 | All | every role | every database function called as each role against another RTO's records (2,079 functions, about 21,500 calls a role) | PASS | 0 records of another RTO; what remains is what each organisation shows the public; internal helpers are no longer called directly (20270302170000, 20270302190000) |
 | All | suspended RTO | a suspended RTO's address names nobody | PASS | 1,688 answers, 0 hits after 20270302180000 (before: SLIT's name on the enquiry page and the sign-up form) |
+| All | Admin, agent, student, trainer, visitor | Search, lists and exports asked for the people of the other two organisations, on the own and the other address | PASS | BRANCH, 25 search functions and 4 exports, 7,156 requests, 0 answers with another organisation's people; own people found |
+| All | Admin, agent, student, trainer, visitor | Private files of another organisation: signed link, download, public address, picture service, details, copy, list | PASS | BRANCH, 8 doors, every one refused or empty |
 
 ## Automatic
 | RTO | Role | Test | Result | Evidence |
@@ -136,6 +138,28 @@ Totals: 76 tests: 75 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | SLIT | Admin | List, detail, defer with a PRISMS task, edit dates with a reason, student folder, application card | PASS | qualification.spec:21 |
+
+## Desktop app
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| - | - | Unit checks of the app | PASS | 24 passed; the signed-installer check is NOT RUN (needs a signed installer) |
+
+## Speed
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| made-up | Admin | 20 most used screens and 3 saves timed on main and here, 500 students, best of 4 | PASS | here quicker in 20 of 21 reads, equal in employees; main: applications list 7.4 s here 0.2 s; dashboard 2.1 s here 0.1 s; two lists were slower (Qualifications, Invoices), fixed by 20270302210000 |
+| made-up | Admin | The same with 2,000 students | PASS | Qualifications 1,243 to 62 ms; Applications 5,843 to 415 ms; Invoices 693 to 15 ms; main gives up after 60 s on Applications |
+| made-up | Admin | Placing a student with a new batch (360 classes) | PASS | here 7.2 s, main 7.3 s; with 20,000 other classes here 8.9 s, main 11.9 s (20270302220000) |
+
+## Lists
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| made-up | Admin | Applications, Qualifications and Invoices lists before and after the quicker versions | PASS | 10 comparisons (pages, searches, statuses, sort orders) identical |
+
+## Placement
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT | - | continuous_enrolment, studio_relations, bring_a_friend after 20270302220000 | PASS | 839, 449, 165 |
 
 ## Changed expected answers
 

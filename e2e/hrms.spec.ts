@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseGeoscapeResponse } from "../supabase/functions/_shared/validation/address";
-import { createAdmin, pick, pressNextTooOften, resetRateLimits, setHrMailMode, signInAsAdmin, signInThroughTheForm, signOutEverywhere, signedInClient, sql, staffAt, choose, selectOf, applyAsStaff, inDays, linkToken, onboard, pdfFor, staffAction, staffActions, staffAdmin, staffTab, waitForHrMail } from "./support";
+import { createAdmin, pick, pressNextTooOften, resetRateLimits, setHrMailMode, signInAsAdmin, signInThroughTheForm, signOutEverywhere, signedInClient, rtoOf, sql, staffAt, choose, selectOf, applyAsStaff, inDays, linkToken, onboard, pdfFor, staffAction, staffActions, staffAdmin, staffTab, waitForHrMail } from "./support";
 
 /**
  * HRMS (time & attendance, leave, public holidays, pay periods, Payroll and Xero) in the browser, against the LOCAL lab only.
@@ -49,7 +49,7 @@ function moveToEndedPeriod(): void {
 }
 
 test.beforeAll(async () => {
-  sql("update hr.att_settings set attendance_on = false"); // these tests use the old clock (ONE-PUNCH: while attendance is off)
+  sql(`update hr.att_settings set attendance_on = false where tenant_id = '${rtoOf()}'`); // these tests use the old clock (ONE-PUNCH: while attendance is off)
   admin = await createAdmin("hrms-admin");
   adminClient = await signedInClient(admin.email);
   manager = await staffAt(adminClient, "hrms-mgr", "active");
@@ -285,7 +285,7 @@ test("a monthly period with an 8-hour shift is approved, locked and exported too
   await page.goto(`/admin/staff/payroll?period=${monthlyPeriodId}`); await page.getByTestId("payroll-setup-open").click(); await page.getByTestId("setup-more").locator("summary").first().click();
   await page.getByTestId("xero-export").click();
   await page.getByRole("button", { name: "Export", exact: true }).click();
-  await expect.poll(() => sql(`select sum(split_part(l, ',', 5)::numeric) from hr.xero_exports x, regexp_split_to_table(x.csv, E'\\r?\\n') with ordinality q(l, n) where x.period_id = '${monthlyPeriodId}' and n > 1 and l <> ''`)).toBe("8.00");
+  await expect.poll(() => sql(`select sum(split_part(l, ',', 5)::numeric) from hr.xero_exports x, regexp_split_to_table(x.csv, E'\\r?\\n') with ordinality q(l, n) where x.period_id = '${monthlyPeriodId}' and n > 1 and l ilike '%ordinary%'`)).toBe("8.00"); // the month may also have public holidays (Christmas)
   expect(sql(`select status from hr.pay_periods where id = '${monthlyPeriodId}'`)).toBe("exported");
   expect(sql(`select count(*) from hr.xero_exports x join hr.pay_periods p on p.id = x.period_id where p.schedule_id in ('${fortnightlyId}', '${monthlyId}')`)).toBe("2");
   expect(today()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -520,8 +520,8 @@ const FUND = { id: "F-1", name: "Made-up Super", type: "REGULATED", abn: "657143
 const linkXero = (tenant: string, employees: unknown[], more: Record<string, unknown> = {}) => { sql(`set session_replication_role = replica; insert into public.integration_connections(connector_id, status) select 'xero', 'connected' where not exists (select 1 from public.integration_connections where connector_id = 'xero'); update public.integration_connections set status = 'connected' where connector_id = 'xero'`);
   askSql(`public.hr_xero_sync_store(${jsonb({ tenantId: tenant, tenantName: `Demo Company ${tenant}`, isDemo: true, canAdd: true, organisations: [{ id: tenant, name: "Demo" }], employees, rates: [{ id: "ORD", name: "Ordinary Hours", type: "ORDINARYTIMEEARNINGS", rateType: "RATEPERUNIT" }, { id: "TOOL", name: "Tool allowance", type: "ALLOWANCE", rateType: "FIXEDAMOUNT" }, { id: "KM", name: "Kilometres", type: "ALLOWANCE", rateType: "RATEPERUNIT" }],
     calendars: [{ id: "CAL", name: "Fortnightly", type: "FORTNIGHTLY", startDate: "2026-01-05" }], leaveTypes: [], superFunds: [FUND], deductionTypes: [{ id: "LAP", name: "Laptop repayment" }], reimbursementTypes: [], access: ["payroll.employees", "payroll.settings", "payroll.timesheets", "payroll.payruns", "payroll.payslip.read"], ...more })})`);
-  sql("update hr.xero_link set earnings_rate_id = 'ORD', payroll_calendar_id = 'CAL' where id"); };
-const unlinkXero = (before: string, people: string, sid: string) => sql(`set session_replication_role = replica; update public.integration_connections set status = '${before === "none" ? "disabled" : before}' where connector_id = 'xero'; update hr.pay_schedules set is_active = false where id::text = '${sid}'; delete from hr.xero_employee_links where profile_id in (${people}); update hr.staff_profiles set status = 'inactive' where id in (${people}); update hr.xero_link set tenant_id = '', tenant_name = '', synced_at = null, is_demo = false where id; delete from hr.xero_employees where true;`);
+  sql(`update hr.xero_link set earnings_rate_id = 'ORD', payroll_calendar_id = 'CAL' where id and rto_id = '${rtoOf()}'`); };
+const unlinkXero = (before: string, people: string, sid: string) => sql(`set session_replication_role = replica; update public.integration_connections set status = '${before === "none" ? "disabled" : before}' where connector_id = 'xero'; update hr.pay_schedules set is_active = false where id::text = '${sid}'; delete from hr.xero_employee_links where profile_id in (${people}); update hr.staff_profiles set status = 'inactive' where id in (${people}); update hr.xero_link set tenant_id = '', tenant_name = '', synced_at = null, is_demo = false where id and rto_id = '${rtoOf()}'; delete from hr.xero_employees where rto_id = '${rtoOf()}';`);
 /** PAYROLL-ADDRESS-TFN: the pretend address service. `down`: it does not answer. */
 async function playAddresses(page: Page) {
   const world = { down: false, asked: [] as string[] };
@@ -860,7 +860,7 @@ for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone
       insert into public.class_sessions(batch_id, intake_id, session_date, start_time, end_time, session_type, trainer_id) select '${batch}', '${batch}', '${now}'::date + n, '09:00', '12:00', 'theory', '${tia}' from unnest(array[2, 9, 16]) n;
       update hr.staff_profiles set auth_user_id = (select auth_user_id from public.cms_users where email = '${also.email}'), email = '${also.email}' where id = '${adm}'`);
     // one division on the desktop; on the phone there are two, so it is asked which one
-    const first = sql("select id from hr.att_divisions order by created_at, id limit 1"), linked = sql(`select coalesce(location_id::text, '') from hr.att_divisions where id = '${first}'`), others = sql(`select coalesce(string_agg(quote_literal(id::text), ','), '') from hr.att_divisions where is_active and id <> '${first}'`);
+    const first = sql(`select id from hr.att_divisions where tenant_id = '${rtoOf()}' order by created_at, id limit 1`), linked = sql(`select coalesce(location_id::text, '') from hr.att_divisions where id = '${first}'`), others = sql(`select coalesce(string_agg(quote_literal(id::text), ','), '') from hr.att_divisions where is_active and id <> '${first}'`);
     if (others) sql(`update hr.att_divisions set is_active = false where id in (${others})`); if (phone) sql(`insert into hr.att_divisions(name, state) values ('Zk Second ${word}', 'NSW')`); sql(`update hr.att_divisions set is_active = true, location_id = (select id from hr.locations where name = '${campus}') where id = '${first}'`);
     const shot = async (name: string) => { if (process.env.E2E_SHOTS_DIR) await takeShot(page, `${process.env.E2E_SHOTS_DIR}/jobform-${name}-${label}.png`); }, fits = (what: string) => fitsAll(page, size, what), job = (id: string, col: string) => sql(`select coalesce(e.${col}::text, '') from hr.employment e where profile_id = '${id}'`);
     try {

@@ -12,6 +12,17 @@ const signInAt = async (page: Page, host: string, email: string) => {
   await page.getByRole("button", { name: /^sign in$/i }).last().click();
 };
 
+/** The made-up organisations go away again (lab only): the other tests look their records up without naming an organisation. */
+const tidy = () => sql(`begin; set local session_replication_role = replica;
+  create temp table zz_gone on commit drop as select id from public.tenants where not is_founding and name ~ '^ZZ (College|Second) ';
+  do $tidy$ declare r record; begin
+    for r in select a.attrelid::regclass t, a.attname c from pg_attribute a join pg_class c on c.oid = a.attrelid and c.relkind in ('r', 'p') and not c.relispartition
+      where a.attname in ('tenant_id', 'rto_id') and not a.attisdropped and a.atttypid = 'uuid'::regtype and c.relnamespace::regnamespace::text in ('public', 'hr', 'tenancy', 'skyline_private') loop
+      execute format('delete from %s where %I in (select id from zz_gone)', r.t, r.c);
+    end loop; end $tidy$;
+  delete from public.tenants where id in (select id from zz_gone); commit;`);
+test.beforeAll(tidy); test.afterAll(tidy);
+
 test("PLATFORM: an organisation is set up, its first administrator signs in, a part goes off and on, it is suspended and comes back, and somebody at two organisations changes over", async ({ page, browser }) => {
   test.setTimeout(300_000);
   const tag = Date.now().toString(36).slice(-5), name = `ZZ College ${tag}`, host = `zz-${tag}.localhost`, second = { name: `ZZ Second ${tag}`, host: `zz2-${tag}.localhost` };

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_API_URL } from "./env";
-import { PASSWORD, choose, createAdmin, createAuthUser, createStudentLogin, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, sql, staffAction } from "./support";
+import { PASSWORD, choose, createAdmin, createAuthUser, createStudentLogin, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, rtoOf, sql, staffAction } from "./support";
 
 /**
  * STAFF-ATTENDANCE / SKYLINE-DESKTOP (owner 2026-12-24) in the browser, against the LOCAL lab only: the switches, a punch from the website, the phone and the
@@ -38,7 +38,7 @@ const addColumns = async (page: Page, ...names: string[]) => { await page.getByT
 const picture = async (page: Page, name: string) => { const dir = process.env.SHOTS_DIR; if (!dir) return; mkdirSync(dir, { recursive: true }); await page.waitForTimeout(700); await page.screenshot({ path: path.join(dir, `${name}.png`) }); };
 
 test.beforeAll(async () => {
-  sql("set session_replication_role = replica; truncate hr.att_shot_views, hr.att_shots, hr.att_activity, hr.att_requests, hr.att_events, hr.att_devices, hr.att_days, hr.att_notice_acceptances, hr.att_people cascade; delete from hr.att_divisions where name <> 'Melbourne'; delete from hr.att_departments; delete from hr.att_releases; update hr.att_settings set attendance_on = false, agent_on = false, shots_on = false, download_on = false, shot_seconds = 300, ask_notice = false; select hr.att_notice_sync(); update hr.staff_profiles set first_name = 'Zz', last_name = 'Earlier run' where last_name = 'Example' and email like '%@example.test';");
+  sql(`set session_replication_role = replica; truncate hr.att_shot_views, hr.att_shots, hr.att_activity, hr.att_requests, hr.att_events, hr.att_devices, hr.att_days, hr.att_notice_acceptances, hr.att_people cascade; delete from hr.att_divisions where name <> 'Melbourne'; delete from hr.att_departments; delete from hr.att_releases; update hr.att_settings set attendance_on = false, agent_on = false, shots_on = false, download_on = false, shot_seconds = 300, ask_notice = false where tenant_id = '${rtoOf()}'; select hr.att_notice_sync(); update hr.staff_profiles set first_name = 'Zz', last_name = 'Earlier run' where last_name = 'Example' and email like '%@example.test';`);
   admin = await createAdmin("att-admin");
   worker = await staff("Alex", "Example"); manager = await staff("Morgan", "Example"); other = await staff("Riley", "Example");
   sql(`update hr.employment set manager_id = '${manager.id}' where profile_id = '${worker.id}'`);
@@ -429,7 +429,7 @@ test("ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, 
   test.setTimeout(180_000);
   // a past Monday to Sunday with made-up people
   const mon = sql("select date_trunc('week', now() at time zone 'Australia/Melbourne')::date - 21"), day = (n: number) => sql(`select '${mon}'::date + ${n}`);
-  const mel = sql("select id from hr.att_divisions where name = 'Melbourne'");
+  const mel = sql(`select id from hr.att_divisions where tenant_id = '${rtoOf()}' and (name = 'Melbourne')`);
   sql(`set session_replication_role = replica; update hr.att_rules set starts_on = '${mon}'::date - 60 where scope = 'division' and starts_on = (select min(starts_on) from hr.att_rules where scope_id = '${mel}') and scope_id = '${mel}';
     delete from hr.public_holidays where holiday_date between '${mon}' and '${mon}'::date + 6; insert into hr.public_holidays(holiday_date, name, state, status) values ('${mon}'::date + 4, 'Example Day', 'VIC', 'confirmed')`);
   sql(`set session_replication_role = replica; insert into hr.att_log(action, detail, at) values ('settings', '{"changed":{"attendance_on":{"from":false,"to":true}}}', '${mon}'::date - 60)`);
@@ -491,7 +491,7 @@ const punches = (id: string) => sql(`select count(*) || ':' || coalesce(string_a
 
 test("QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not from elsewhere", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
-  sql("update hr.att_settings set attendance_on = true, agent_on = true");
+  sql(`update hr.att_settings set attendance_on = true, agent_on = true where tenant_id = '${rtoOf()}'`);
   sql("insert into hr.att_office_codes(division_id) select id from hr.att_divisions d where name = 'Melbourne' and not exists (select 1 from hr.att_office_codes c where c.division_id = d.id and c.stopped_at is null)");
   const code = sql("select code from hr.att_office_codes c join hr.att_divisions d on d.id = c.division_id where d.name = 'Melbourne' and c.stopped_at is null");
   const scanned = async (page: Page) => {
@@ -513,7 +513,7 @@ test("QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-st
   await enter(p3, d.email, `/punch/${code}`); await expect(p3.getByRole("heading", { name: "You are not punched in" })).toBeVisible({ timeout: 45_000 }); expect(punches(d.id)).toBe("0:"); await expect(p3.getByTestId("start-computer")).toHaveCount(0);
   await c3.clearPermissions(); await p3.goto(`/punch/${code}`); await scanned(p3); await expect(p3.getByText(/so your manager will check this punch/)).toBeVisible(); expect(punches(d.id)).toBe("1:qr"); await c3.close();
   // two-step sign-in: the code, then the punch by itself
-  const e = await staff("Casey", "Example"), c4 = await browser.newContext({ baseURL, ...IPHONE }), p4 = await c4.newPage(), was = sql("select mode from public.staff_mfa_settings");
+  const e = await staff("Casey", "Example"), c4 = await browser.newContext({ baseURL, ...IPHONE }), p4 = await c4.newPage(), was = sql(`select mode from public.staff_mfa_settings where tenant_id = '${rtoOf()}'`);
   sql("set session_replication_role = replica; update public.staff_mfa_settings set mode = 'required'");
   try {
     await p4.goto(`/punch/${code}`); await p4.waitForURL(/\/login/); await signInHere(p4, e.email);
@@ -546,7 +546,7 @@ test("QR-TO-COMPUTER: the board says starting, not started and no computer linke
   await page.setViewportSize({ width: 1680, height: 1050 }); await page.getByTestId("att-table").scrollIntoViewIfNeeded(); await picture(page, "qr-board"); await page.setViewportSize({ width: 1280, height: 720 });
   await row("Late").click(); await expect(page.getByTestId("computer-gap")).toContainText("(8 min)"); await picture(page, "qr-day");
   await page.goto("/admin/settings/attendance"); const field = page.getByTestId("start-minutes"); await expect(field).toHaveValue("5", { timeout: 45_000 });
-  await field.fill("7"); await page.getByRole("button", { name: "Save", exact: true }).first().click(); await expect.poll(() => sql("select start_minutes from hr.att_settings")).toBe("7"); sql("update hr.att_settings set start_minutes = 5");
+  await field.fill("7"); await page.getByRole("button", { name: "Save", exact: true }).first().click(); await expect.poll(() => sql(`select start_minutes from hr.att_settings where tenant_id = '${rtoOf()}'`)).toBe("7"); sql(`update hr.att_settings set start_minutes = 5 where tenant_id = '${rtoOf()}'`);
 });
 
 test("MENU-ONE-ACTIVE: every admin menu link has one active link and one open group", async ({ page }) => {
@@ -571,8 +571,11 @@ test("MENU-ONE-ACTIVE: every admin menu link has one active link and one open gr
     await page.evaluate((u) => { window.history.pushState({}, "", u); window.dispatchEvent(new PopStateEvent("popstate")); }, to);
     await page.waitForTimeout(150);
     if (new URL(page.url()).pathname + new URL(page.url()).search !== to) continue; // an address that leads on to another page
-    const seen = await nav.evaluate((el) => ({ active: [...el.querySelectorAll('a.admin-nav-item[aria-current="page"]')].map((a) => a.getAttribute("href")), open: [...el.querySelectorAll('button.admin-nav-module[aria-expanded="true"]')].map((b) => b.getAttribute("title")) }));
-    if (seen.active.length !== 1 || seen.active[0] !== to || seen.open.length > 1 || (group && seen.open[0] !== group)) wrong.push(`${group} ${to}: ${JSON.stringify(seen)}`);
+    const look = () => nav.evaluate((el) => ({ active: [...el.querySelectorAll('a.admin-nav-item[aria-current="page"]')].map((a) => a.getAttribute("href")), open: [...el.querySelectorAll('button.admin-nav-module[aria-expanded="true"]')].map((b) => b.getAttribute("title")) }));
+    const off = (seen: Awaited<ReturnType<typeof look>>) => seen.active.length !== 1 || seen.active[0] !== to || seen.open.length > 1 || (group && seen.open[0] !== group);
+    let seen = await look();
+    for (let i = 0; i < 20 && off(seen); i++) { await page.waitForTimeout(150); seen = await look(); } // a slow computer: the menu follows a moment later
+    if (off(seen)) wrong.push(`${group} ${to}: ${JSON.stringify(seen)}`);
   }
   expect(wrong).toEqual([]);
   await page.goto("/admin/settings/attendance"); await expect(page.getByTestId("attendance-settings")).toBeVisible(); await picture(page, "10-menu-settings-attendance");

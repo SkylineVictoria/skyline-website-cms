@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
-import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
+import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, rtoOf, sql, choose, selectOf } from "./support";
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
@@ -5728,7 +5728,7 @@ test("FORM-WORDING-SHOWN: a person sees the form's wording, signs under its decl
 test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the default comes back", async ({ page }) => {
   test.setTimeout(120_000);
   const admin = await createAdmin("compliance-values");
-  sql(`update public.compliance_settings set value = default_value, needs_verification = true where key = 'complaints.start_working_days'`);  // lab only: earlier runs
+  sql(`update public.compliance_settings set value = default_value, needs_verification = true where key = 'complaints.start_working_days' and tenant_id = '${rtoOf()}'`);  // lab only: earlier runs
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/compliance?tab=rules");
@@ -5766,7 +5766,7 @@ test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › R
   // COMPLIANCE-VALUES-TABLE: the policy that depends on a value, Delete greyed with its reason, delete and put back
   await page.keyboard.press("Escape");
   sql(`insert into public.compliance_policies(slug, title, area, review_months) values ('zz-e2e-values-policy', 'ZZ e2e values policy', 'cricos', 12) on conflict (tenant_id, slug) do nothing`);
-  sql(`delete from public.compliance_setting_policies where setting_key = 'cricos.transfer_release_working_days'; update public.compliance_settings set removed_at = null where key = 'cricos.transfer_release_working_days'`);
+  sql(`delete from public.compliance_setting_policies where setting_key = 'cricos.transfer_release_working_days'; update public.compliance_settings set removed_at = null where key = 'cricos.transfer_release_working_days' and tenant_id = '${rtoOf()}'`);
   await page.goto("/admin/compliance?tab=rules");
   await expect(page.getByTestId("value-delete-complaints.start_working_days")).toBeDisabled({ timeout: 40_000 });
   await expect(page.getByTestId("value-delete-why-complaints.start_working_days")).toContainText("The law sets this number");

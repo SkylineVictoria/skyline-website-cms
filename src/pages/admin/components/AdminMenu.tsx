@@ -84,6 +84,9 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     { id: "compliance-more", label: "Plans and reviews", icon: "ri-briefcase-4-line", route: "/admin/compliance?tab=more" },
     { id: "compliance-pack", label: "Self-assurance pack", icon: "ri-file-list-3-line", route: "/admin/compliance?tab=pack" },
     { id: "compliance-auditor", label: "Auditor access", icon: "ri-user-shared-line", route: "/admin/compliance?tab=auditor" },
+    // COMPLIANCE-RULES-MENU (owner 2026-12-31: "I don't see rules on menu"): the Rules tab (the values an Admin can change and the five gate rules) has its own menu link
+    // rule-policy: technical compliance-rules-menu 2026-12-31 owner (COMPLIANCE-RULES-MENU): sidebar link to Compliance, Rules; no configurable value.
+    { id: "compliance-rules", label: "Rules", icon: "ri-ruler-2-line", route: "/admin/compliance?tab=rules" },
     { id: "compliance-notices", label: "Complaints and notices", icon: "ri-scales-3-line", route: "/admin/lms/compliance-registers" },
     { id: "compliance-settings", label: "Compliance settings", icon: "ri-settings-3-line", route: "/admin/lms/setup-compliance" }] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/commissions", "/admin/finance/invoices", "/admin/finance/payment-plans"] },

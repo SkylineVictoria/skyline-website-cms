@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-31 COMPLIANCE-VALUES-TABLE: the values table has Edit and Delete and shows the policies that depend on each value; Rules is in the left menu (migration 20261231030000, no Edge Function)
+Owner: "I don't see rules on menu"; then "make it table view with edit delete and if there are policy show dependency on it, on click open policy".
+- Left menu: "Rules" added under Compliance (it was only the ninth tab of a row that scrolls sideways).
+- Table (Compliance › Rules › Values you can change): Area, Value with its source, Regulator's default, Your value, What the law allows, Policies that depend on it, Checked, Actions (Edit, Delete).
+- Policies: public.compliance_setting_policies links a value to policies of the Compliance policy register. A policy chip opens that policy's own record (Compliance › Policies, its drawer). An Admin links and unlinks in the Edit drawer. The first links come from the policy titles (complaints and appeals, deferment, privacy, transfer, critical incident, course progress): 12 links on hosted; an Admin can change them.
+- Delete: only when the law sets no number, no gate rule uses the value and no policy depends on it; otherwise the button is grey with the reason under it. Asked in a drawer. A deleted value is kept under "Removed values" with Put back; meanwhile the check uses the regulator's default (compliance_int / _num / _text and the overview's limits ignore a removed value).
+- The new table has row security on and no access rule: it is read and written only through compliance_values_list, compliance_setting_policy_set, compliance_setting_delete and compliance_setting_restore (Admin for the three that write). phase2_storage_policy passes; no storage rule or existing access rule changed, so the signed-in file read on hosted was not needed.
+- Not done: a link to a Document Studio policy (only the Compliance register's policies can be linked); changing a value does not mark its policies for review by itself, the drawer tells the Admin to read them.
+- Rules added (3, fixedRules COMPLIANCE-VALUES-TABLE): each value shows its policies; deleted only when nothing needs it; a deleted value is kept and can be put back.
+- rules-register: COMPLIANCE-VALUES-TABLE
+
 ## 2026-12-31 COMPLIANCE-VALUES: the times and limits compliance uses are values an Admin changes on Compliance › Rules, with the regulator's defaults (migration 20261231020000, no Edge Function)
 Owner: "create rules which admin can change and insert default values given by ASQA ... under Compliance, Rules tab".
 - Compliance › Rules has a new section "Values you can change": 15 values, each with the regulator's default, the college's value, what the law allows, its source (official links only) and whether a person has checked it. A value opens in a drawer (?open=value:<key>): Save, Back to the default, I checked it against the law. Admin only; everyone else reads.

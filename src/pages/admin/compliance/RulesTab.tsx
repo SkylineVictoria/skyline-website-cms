@@ -54,7 +54,7 @@ export default function RulesTab({ open, onOpen, onClose }: { open: string | nul
 
       {/* // rule-policy: technical compliance-values 2026-12-31 owner (COMPLIANCE-VALUES): display / steps of the compliance values; the database checks the law's limit; no configurable value. */}
       {/* COMPLIANCE-VALUES (owner 2026-12-31): the times and limits an Admin can change, with the regulator's defaults */}
-      <ValuesPanel admin={list.access.admin} readOnly={list.access.switchView} open={open} onOpen={onOpen} onClose={onClose} />
+      <ValuesPanel readOnly={list.access.switchView} open={open} onOpen={onOpen} onClose={onClose} />
 
       <div>
         <h3 className="mb-2 font-heading text-base font-semibold text-foreground-950">All rules</h3>

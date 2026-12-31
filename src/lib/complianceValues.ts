@@ -9,7 +9,11 @@ export interface ComplianceValue {
   unit: string | null; help: string | null; needs_verification: boolean; verified_at: string | null; updated_at: string | null;
   // rule-policy: technical compliance-values 2026-12-31 owner (COMPLIANCE-VALUES): display / steps of the compliance values; the database checks the law's limit; no configurable value.
   limit_kind: "max" | "min" | null; limit_value: number | null; source: string | null; source_url: string | null;
+  // COMPLIANCE-VALUES-TABLE: the policies that depend on it, why it cannot be removed (null = it can), and when it was removed
+  policies: ValuePolicy[]; remove_block: string | null; removed_at: string | null; gate_rule: string | null;
 }
+export interface ValuePolicy { id: string; title: string; retired?: boolean }
+export interface ValuesList { admin: boolean; values: ComplianceValue[]; policies: ValuePolicy[] }
 
 /** A value as people read it: "10 working days", "80%", "permanent". */
 export function valueText(v: Pick<ComplianceValue, "value_type" | "unit">, value: unknown): string {

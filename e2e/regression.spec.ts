@@ -5830,6 +5830,37 @@ test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › R
   await expect(page.getByTestId("value-done")).toContainText("Marked as verified");
   expect(sql(`select needs_verification::text || '|' || (verified_by is not null)::text from public.compliance_settings where key = 'complaints.start_working_days'`)).toBe("false|true");
   await expect(page.getByTestId("rules-table")).toBeVisible();   // the five gate rules are still on the tab
+  // COMPLIANCE-VALUES-TABLE: the policy that depends on a value, Delete greyed with its reason, delete and put back
+  await page.keyboard.press("Escape");
+  sql(`insert into public.compliance_policies(slug, title, area, review_months) values ('zz-e2e-values-policy', 'ZZ e2e values policy', 'cricos', 12) on conflict (slug) do nothing`);
+  sql(`delete from public.compliance_setting_policies where setting_key = 'cricos.transfer_release_working_days'; update public.compliance_settings set removed_at = null where key = 'cricos.transfer_release_working_days'`);
+  await page.goto("/admin/compliance?tab=rules");
+  await expect(page.getByTestId("value-delete-complaints.start_working_days")).toBeDisabled({ timeout: 40_000 });
+  await expect(page.getByTestId("value-delete-why-complaints.start_working_days")).toContainText("The law sets this number");
+  await page.getByTestId("value-open-cricos.transfer_release_working_days").click();
+  await page.getByTestId("value-policy-pick").selectOption({ label: "ZZ e2e values policy" });
+  await page.getByTestId("value-policy-link").click();
+  await expect(page.getByTestId("value-done")).toContainText("The policy is linked");
+  await expect(page.getByTestId("value-policies-cricos.transfer_release_working_days")).toContainText("ZZ e2e values policy");   // in the table behind, in place
+  await expect(page.getByTestId("value-delete-why-cricos.transfer_release_working_days")).toContainText("1 policy depends on it");
+  await page.getByTestId("value-policy-remove").click();
+  await expect(page.getByTestId("value-policies-none")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("value-delete-cricos.transfer_release_working_days").click();
+  await expect(page.getByTestId("value-delete-drawer")).toBeVisible();
+  await page.getByTestId("value-delete-confirm").click();
+  await expect(page.getByTestId("values-removed")).toContainText("Decide a transfer release request within");
+  await expect(page.getByTestId("value-row-cricos.transfer_release_working_days")).toHaveCount(0);
+  await page.getByTestId("value-restore-cricos.transfer_release_working_days").click();
+  await expect(page.getByTestId("value-row-cricos.transfer_release_working_days")).toBeVisible();
+  // a linked policy opens its own record
+  sql(`insert into public.compliance_setting_policies(setting_key, policy_id) select 'cricos.transfer_release_working_days', id from public.compliance_policies where slug = 'zz-e2e-values-policy' on conflict do nothing`);
+  await page.goto("/admin/compliance?tab=rules");
+  await page.getByTestId("value-policies-cricos.transfer_release_working_days").getByRole("button", { name: "ZZ e2e values policy" }).click();
+  await expect(page).toHaveURL(/tab=policies/); await expect(page).toHaveURL(/open=policy(:|%3A)/);
+  await expect(page.getByTestId("policy-drawer")).toBeVisible({ timeout: 20_000 });
+  sql(`delete from public.compliance_setting_policies where setting_key = 'cricos.transfer_release_working_days'`);
+  await expect(page.locator('a[href*="tab=rules"]').filter({ hasText: "Rules" }).first()).toBeAttached();   // COMPLIANCE-RULES-MENU: the left menu link
   // COMPLIANCE-NO-MISS: the Overview counts from the server and shows the new course progress check
   await page.goto("/admin/compliance");
   await expect(page.getByTestId("compliance-tiles")).toBeVisible({ timeout: 40_000 });

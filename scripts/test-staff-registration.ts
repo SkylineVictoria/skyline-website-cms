@@ -7941,5 +7941,12 @@ test("COMPLIANCE-VALUES: a value reads in plain words, shows what the law allows
   assert.match(cc.complianceItems(base as never).find((i) => i.id === "certificates")!.detail, /2 completed students waiting more than 21 days/, "the certificates check uses the days set");
   const panel = read("src/pages/admin/compliance/ValuesPanel.tsx");
   assert.match(panel, /<Drawer title=\{v\.label\}/, "a value opens in a drawer, not a page or popup"); assert.match(panel, /useDataChanged\(load\)/);
-  assert.match(read("src/pages/admin/compliance/RulesTab.tsx"), /<ValuesPanel admin=\{list\.access\.admin\}/, "it is on Compliance > Rules");
+  assert.match(read("src/pages/admin/compliance/RulesTab.tsx"), /<ValuesPanel readOnly=\{list\.access\.switchView\}/, "it is on Compliance > Rules");
+  // COMPLIANCE-VALUES-TABLE: Edit and Delete on each row, the policies that depend on it, and the left menu link
+  assert.match(panel, /Policies that depend on it/); assert.match(panel, /data-testid=\{`value-delete-\$\{v\.key\}`\}/);
+  assert.match(panel, /disabled=\{!canChange \|\| Boolean\(v\.remove_block\)\}/, "Delete is greyed while the value cannot be removed");
+  assert.match(panel, /value-delete-why-/, "and the reason is shown, not only on hover");
+  assert.match(panel, /n\.set\("tab", "policies"\); n\.set\("open", `policy:\$\{id\}`\)/, "a policy opens its own record");
+  assert.match(panel, /testId="value-delete-drawer"/, "deleting asks in a drawer, not a popup");
+  assert.match(read("src/pages/admin/components/AdminMenu.tsx"), /id: "compliance-rules", label: "Rules", icon: "[^"]+", route: "\/admin\/compliance\?tab=rules"/, "Rules is in the left menu");
 });

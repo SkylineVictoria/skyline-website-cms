@@ -1465,4 +1465,6 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Email settings opened without naming an RTO are this RTO's own", why: "The sender, the attachment choice and pausing or starting email act on the RTO you are working in. A sender domain for any RTO other than SLIT is approved by the platform team.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "A document whose file belongs to another RTO is never read by the assistant", why: "The website assistant answers only from this RTO's own documents.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "The platform team's sign-in does not open student applications or their documents", why: "It sets up and looks after RTOs. Applications and their files are opened only by the RTO's own staff, the agency and the student.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

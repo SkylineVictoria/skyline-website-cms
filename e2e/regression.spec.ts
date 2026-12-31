@@ -128,10 +128,10 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   markStudentDocumentRead(applicationId, "Passport", { first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });
   markStudentDocumentRead(applicationId, "Visa", { visa_subclass: "500", visa_grant_number: "0012345678901", visa_stay_until: "2034-01-01" });
   markStudentDocumentRead(applicationId, "Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" });
-  // Only the English result is still needed; Continue waits for it and the residency answer.
+  // Only the English result is still needed; Continue waits for it. The student visa answers the residency question (TEMP-VISA-NOT-PR, owner 2026-12-21).
   await expect(page.getByTestId("bulk-continue")).toBeDisabled();
-  await wizard.getByRole("group", { name: /Australian permanent resident/ }).getByText("No", { exact: true }).click({ timeout: 30_000 });
-  await expect(wizard.getByTestId("bulk-item-english")).toHaveAttribute("data-state", "missing", { timeout: 30_000 });
+  await expect(wizard.getByTestId("bulk-item-english")).toHaveAttribute("data-state", "missing", { timeout: 60_000 });
+  await expect(wizard.getByRole("group", { name: /Australian permanent resident/ })).toHaveCount(0);
   for (const id of ["passport", "visa", "academic"]) await expect(wizard.getByTestId(`bulk-item-${id}`)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
   await expect(wizard.getByTestId("bulk-item-licence")).toHaveAttribute("data-state", "optional");
   await expect(page.getByTestId("bulk-continue")).toBeDisabled();
@@ -186,6 +186,8 @@ test("a student opening an application sent to them with documents missing gets 
     on conflict (application_id) do update set state = 'with_student', sent_at = now()`);
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes("wizard")) localStorage.removeItem(key); });
   await page.goto(`/agency/applications/${applicationId}`);
+  await expect(notice.or(page.getByRole("dialog").getByTestId("bulk-documents")).first()).toBeVisible({ timeout: 30_000 });
+  if (await notice.isVisible()) await notice.click();
   await expect(page.getByRole("dialog").getByTestId("bulk-documents")).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: "test-results/invite-docs-choice.png" });
   await expect(page.getByRole("dialog").getByTestId("bulk-choose")).toBeVisible();
@@ -1270,7 +1272,7 @@ test("assistant everywhere: a student asks for leave and sends a question from t
   await shot(page, "admin-assistant");
 });
 
-test("identity email: portal Add user flags another agency's agent live, and a student login on submit (one portal role per login)", async ({ page }) => {
+test("identity email: portal Add user flags another agency's agent and a student login live (one portal role per login)", async ({ page }) => {
   const admin = person("idx-portal-admin");
   const adminId = await createAuthUser(admin.email);
   const agency = sql(`insert into public.agencies(name, code, status) values ('E2E identity portal', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`).split("\n")[0];
@@ -1294,9 +1296,10 @@ test("identity email: portal Add user flags another agency's agent live, and a s
   await expect(dialog.getByRole("button", { name: "Send invitation" })).toBeDisabled();
   await shot(page, "identity-portal-taken");
   await email.fill(student.email);
-  await expect(dialog.getByTestId("email-available")).toBeVisible();
-  await dialog.getByRole("button", { name: "Send invitation" }).click();
+  // EMAIL-ONE-ROLE (owner 2026-11-25): a student's email is refused as it is typed, not only on Send.
   await expect(dialog.getByTestId("email-in-use")).toContainText(IN_USE);
+  await expect(dialog.getByTestId("email-available")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Send invitation" })).toBeDisabled();
   await expect(email).toHaveAttribute("aria-invalid", "true");
   expect(sql(`select count(*) from public.agency_invitations where email = '${student.email}' and role <> 'student'`)).toBe("0");
   await shot(page, "identity-portal-role-conflict");
@@ -1986,7 +1989,8 @@ test("AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to 
     const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values (${q(agency)}, ${q(name)}, ${q(email)}) returning id`).split("\n")[0];
     wfAvetmissStudent(student, name);
     const id = wfApplication(agency, "draft", name, { created_by: agent.profile, assigned_agent_id: agent.profile, student_id: student, student_email: email,
-      data: JSON.stringify({ values: { study_reason: "12" } }) });
+      // The form's own wording: a bare code is not one of its choices and is emptied when the agent opens the application.
+      data: JSON.stringify({ values: { study_reason: "For personal interest or self-development - 09" } }) });
     // The hand-off the agent's Send makes (the lab sends no invitation email): the status follows by itself, with a history line.
     sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${id}', 'with_student', now(), (select auth_user_id from public.portal_profiles where id = '${agent.profile}'))`);
     return { name, student, id };
@@ -2115,6 +2119,8 @@ test("SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft
   sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${full}', 'with_student', now(), '${fullAgent}')
     on conflict (application_id) do update set state = 'with_student', sent_at = now(), signed_at = null, submitted_at = null`);
   expect(sql(`select status from public.enrollment_applications where id = '${full}'`)).toBe("awaiting_student_signature");
+  // One login per student: an earlier run of this test on the same lab may have left one.
+  sql(`delete from public.agency_memberships where student_id = '${fullStudent}' and role = 'student'`);
   const fullLogin = await wfPortalUser("signbtn-full", fullAgency, "student", fullStudent);
 
   const studentPage = async (email: string) => {
@@ -2248,11 +2254,10 @@ test("status workflow: an offer letter is uploaded and sent to the agent who sta
   const id = wfApplication(agency, "submitted", name, { created_by: agent.profile, assigned_agent_id: agent.profile });
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  // Review: the staff action bar with the status, what comes next and Take action.
-  await page.goto(`/admin/applications/${id}?stage=review`);
-  const bar = page.getByTestId("staff-review-bar");
-  await expect(bar.getByTestId("status-hint")).toHaveText(wfStatusHint("submitted"));
-  await bar.getByTestId("take-action").click();
+  // The page header: what comes next and Take action (the separate review bar is gone from the page since 2026-12).
+  await page.goto(`/admin/applications/${id}`);
+  await expect(page.getByTestId("application-meta")).toContainText(`Next: ${wfStatusHint("submitted")}`);
+  await page.getByTestId("take-action").first().click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   const drawer = page.getByTestId("offer-letter-drawer");
   await expect(drawer.getByTestId("offer-recipient")).toContainText("Agent");
@@ -2637,7 +2642,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
   expect(all.split("Initial Deposit").length - 1, "the deposit is shown once").toBe(1);
   expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "MC-7: the first course's initial fees only ($750; the later course's material fee is Scheduled after signing)").toBe("75000");
   expect(all, "first start and last end across the courses").toContain("01/02/2027");
-  expect(all).toContain("02/02/2029");
+  expect(all, "COURSE-END-DATE (owner 2026-12-24): the second course's 52 weeks from 07/02/2028").toContain("05/02/2029");
 });
 
 test("offer letter: no active student template: the drawer offers Create template and Upload letter instead", async ({ page }) => {
@@ -5231,7 +5236,13 @@ test("STUDIO-FORMS-REST: the agent forms and the staff registration form are man
   } finally { end(); }
 });
 
-test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from a file, it is published to students, staff and agents, they answer it, and Studio counts the answers", async ({ page, browser }) => {
+/** STUDIO-SIMPLE (owner 2026-12-29): the answers of a fill-in form open from its row in the Forms table. */
+const openAnswers = async (page: import("@playwright/test").Page, name: string) => {
+  await page.goto("/admin/studio?s=forms");
+  await page.getByTestId("studio-row").filter({ hasText: name }).getByTestId("studio-row-answers").click({ timeout: 40_000 });
+  return page.getByTestId("studio-answers").getByTestId("fill-in-responses");
+};
+test("UNIVERSAL-FORMS: a new form is made in Studio step by step, with a question that depends on another, it is published to students, staff and agents, they answer it, and Studio counts the answers", async ({ page, browser }) => {
   test.setTimeout(240_000);
   const admin = await createAdmin("studio-uf");
   const tag = person("wf-uf").local.slice(-6), name = `ZZ Parking survey ${tag}`;
@@ -5245,16 +5256,6 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
     insert into hr.staff_applications(profile_id, requested_role) select id, 'admin' from p`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  // the file's questions are read by the reader the Fields editor uses; here its answer is given (no AI in the lab)
-  const asked: string[] = [];
-  await page.route("**/functions/v1/document-signing**", async (route) => {
-    const raw = route.request().postData() ?? "";
-    if (!raw.startsWith("{") || (JSON.parse(raw) as { action?: string }).action !== "document_read") return route.continue();
-    asked.push(raw);
-    return route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" }, body: JSON.stringify({ filled: false, fields: [
-      { label: "Do you drive to campus?", type: "yes_no", required: true }, { label: "Car number plate", type: "text", required: true, showIf: { label: "Do you drive to campus?", equals: ["Yes"] } },
-      { label: "Which campus?", type: "choice", choices: ["Melbourne", "Perth"], required: false }] }) });
-  });
   // 1. a new form, with no workflow
   await page.goto("/admin/studio?s=forms");
   await page.getByTestId("studio-new").click();
@@ -5267,22 +5268,23 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   const drawer = page.getByTestId("studio-item");
   await expect(drawer).toBeVisible({ timeout: 40_000 });
   const item = sql(`select id from public.studio_items where name = '${name}'`);
-  await expect(drawer.getByTestId("fill-in-intro")).toBeVisible();
-  await expect(drawer.getByTestId("studio-tab-questions")).toHaveText("Form Builder");
+  // FORM-STEPS (owner 2026-12-29): a fill-in form opens on Full Form and is made in steps; reading a file was taken out (STUDIO-SIMPLE, same day)
+  await expect(drawer.getByTestId("form-steps")).toBeVisible();
   await expect(drawer.getByTestId("studio-tab-content"), "it has no pages to design").toHaveCount(0);
-  // a new form opens for editing by itself
-  await expect(drawer.getByTestId("fill-in-file")).toBeVisible({ timeout: 30_000 });
-  // 2. its questions from an uploaded form
-  const { PDFDocument, StandardFonts } = await import("pdf-lib");
-  const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Helvetica), sheet = doc.addPage([595, 842]);
-  ["ZZ PARKING SURVEY", "Do you drive to campus?  Yes / No", "Car number plate: ____________", "Which campus?  Melbourne / Perth"].forEach((l, i) => sheet.drawText(l, { x: 40, y: 800 - i * 22, size: 11, font }));
-  await drawer.getByTestId("fill-in-file").setInputFiles({ name: "zz-parking.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
-  await expect(drawer.getByTestId("fill-in-read-note")).toContainText("3 questions were read from zz-parking.pdf", { timeout: 40_000 });
-  expect(asked.length, "the file's own text was sent to the reader").toBe(1); expect(asked[0]).toContain("Car number plate");
-  // 3. mandatory and dependent questions, as read and by hand
-  await drawer.getByTestId("form-add").click();
-  await drawer.getByTestId("field-label").fill("Anything else?");
-  await drawer.getByTestId("field-type").selectOption("long_text");
+  await drawer.getByTestId("studio-tab-questions").click();
+  await expect(drawer.getByTestId("fill-in-intro")).toBeVisible();
+  // 2-3. its questions: mandatory, and one that waits for another answer
+  const ask = async (label: string, type: string, required: boolean) => {
+    await drawer.getByTestId("form-add").click();
+    await drawer.getByTestId("field-label").fill(label);
+    await choose(drawer.getByTestId("field-type"), { value: type });
+    await drawer.getByTestId("field-required").setChecked(required);
+  };
+  await ask("Do you drive to campus?", "yes_no", true);
+  await ask("Car number plate", "text", true);
+  await choose(drawer.getByTestId("field-show"), { label: "Only when “Do you drive to campus?” is answered…" });
+  await choose(drawer.getByTestId("field-show-answer"), { value: "Yes" });
+  await ask("Anything else?", "long_text", false);
   await drawer.getByTestId("studio-tab-preview").click();
   const preview = drawer.getByTestId("form-preview");
   await expect(preview).toContainText("Do you drive to campus?");
@@ -5293,13 +5295,15 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   await expect(preview).toContainText("Car number plate");
   await expect(drawer.getByTestId("studio-form-pdf").locator("canvas").first()).toBeVisible({ timeout: 40_000 });
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/universal-form-preview.png` });
-  await page.getByTestId("studio-checkin-note").fill("First version");
+  // published from the last step; a first version needs no "what changed"
+  await drawer.getByTestId("studio-tab-publish").click();
+  await expect(drawer.getByTestId("form-publish-step")).toContainText("3 questions");
   await page.getByTestId("studio-publish-now").click();
   await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`), { timeout: 30_000 }).toBe("1");
-  expect(sql(`select (content #>> '{form,added,0,required}') || '|' || (content #>> '{form,added,1,showIf,equals,0}') || '|' || (content #>> '{form,added,1,showIf,field}' = content #>> '{form,added,0,key}')::text || '|' || jsonb_array_length(content #> '{form,added}') from public.studio_versions where item_id = '${item}' and state = 'published'`)).toBe("true|Yes|true|4");
+  expect(sql(`select (content #>> '{form,added,0,required}') || '|' || (content #>> '{form,added,1,showIf,equals,0}') || '|' || (content #>> '{form,added,1,showIf,field}' = content #>> '{form,added,0,key}')::text || '|' || jsonb_array_length(content #> '{form,added}') from public.studio_versions where item_id = '${item}' and state = 'published'`)).toBe("true|Yes|true|3");
   // 4. published to the three workspaces
   expect(sql(`select count(*) from public.studio_form_live where item_id = '${item}'`), "published in Studio is not yet in a workspace").toBe("0");
-  await drawer.getByTestId("studio-tab-connections").click();
+  await drawer.getByTestId("studio-tab-publish").click();
   for (const who of ["student", "staff", "agent"]) await drawer.getByTestId(`fill-in-audience-${who}`).check();
   await drawer.getByTestId("fill-in-publish-button").click();
   await expect(drawer.getByTestId("fill-in-state")).toContainText("Students, Staff, Agents", { timeout: 30_000 });
@@ -5335,8 +5339,7 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   await answer(agent.email, false, "universal-form-agent");
   expect(sql(`select string_agg(audience || ':' || (answers ->> (select content #>> '{form,added,0,key}' from public.studio_versions where id = r.version_id)), ',' order by audience) from public.studio_form_responses r where item_id = '${item}'`)).toBe("agent:No,staff:No,student:Yes");
   // the answers, counted, in Studio
-  await drawer.getByTestId("studio-tab-responses").click();
-  const responses = drawer.getByTestId("fill-in-responses");
+  const responses = await openAnswers(page, name);
   await expect(responses.getByTestId("fill-in-total")).toHaveText("3", { timeout: 30_000 });
   for (const who of ["student", "staff", "agent"]) await expect(responses.getByTestId(`fill-in-count-${who}`)).toHaveText("1");
   const first = responses.getByTestId("fill-in-question").filter({ hasText: "Do you drive to campus?" });
@@ -5347,7 +5350,8 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   await expect(responses.getByTestId("fill-in-row").filter({ hasText: "Student" })).toContainText("ZZ-123");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/universal-form-responses.png` });
   // the Forms table names it; closing it takes it out of the workspaces and keeps the answers
-  await drawer.getByTestId("studio-tab-connections").click();
+  await page.goto(`/admin/studio?s=forms&open=${item}`);
+  await drawer.getByTestId("studio-tab-publish").click();
   await drawer.getByTestId("fill-in-close").click();
   await expect(drawer.getByTestId("fill-in-state")).toContainText("Closed", { timeout: 30_000 });
   expect(sql(`select count(*) from public.studio_form_responses where item_id = '${item}'`)).toBe("3");
@@ -5376,16 +5380,18 @@ test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answ
   const drawer = page.getByTestId("studio-item");
   // published with "people can change their answer"; a form with a file or a signature cannot be anonymous
   await page.goto(`/admin/studio?s=forms&open=${item}`);
-  await drawer.getByTestId("studio-tab-connections").click();
+  await drawer.getByTestId("studio-tab-publish").click();
   await expect(drawer.getByTestId("fill-in-anonymous")).toBeDisabled();
   for (const who of ["student", "agent"]) await drawer.getByTestId(`fill-in-audience-${who}`).check();
+  await drawer.getByText("More options").click();
   await drawer.getByTestId("fill-in-allow-changes").check();
   await drawer.getByTestId("fill-in-publish-button").click();
   await expect(drawer.getByTestId("fill-in-state")).toContainText("Students, Agents", { timeout: 30_000 });
   // the other form: anonymous, for agents
   await page.goto(`/admin/studio?s=forms&open=${feedback}`);
-  await drawer.getByTestId("studio-tab-connections").click();
+  await drawer.getByTestId("studio-tab-publish").click();
   await drawer.getByTestId("fill-in-audience-agent").check();
+  await drawer.getByText("More options").click();
   await drawer.getByTestId("fill-in-anonymous").check();
   await expect(drawer.getByTestId("fill-in-allow-changes")).toBeDisabled();
   await drawer.getByTestId("fill-in-publish-button").click();
@@ -5422,8 +5428,7 @@ test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answ
 
   // Studio: who has not answered, the reminder, the answers with the file and the signature, the spreadsheet
   await page.goto(`/admin/studio?s=forms&open=${item}`);
-  await drawer.getByTestId("studio-tab-responses").click();
-  const responses = drawer.getByTestId("fill-in-responses");
+  const responses = await openAnswers(page, name);
   await expect(responses.getByTestId("fill-in-total")).toHaveText("1", { timeout: 30_000 });
   await expect(responses.getByTestId("fill-in-waiting")).toContainText(/Not answered yet: [1-9]\d* \(.*Agents [1-9]/);
   const row = responses.getByTestId("fill-in-row");
@@ -5437,7 +5442,8 @@ test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answ
   const csv = readFileSync((await file.path())!, "utf8");
   expect(file.suggestedFilename()).toBe(`${name} - answers.csv`);
   expect(csv).toContain('"Reference","Who","Workspace","Sent","Changed","Version","Where it stands","Outcome","Are you coming?","Permission slip","Your signature"'); expect(csv).toMatch(/"F\d\d-\d{6}","E2E ufm-student","Students",.*"Received","","No","slip\.pdf","Signed"/);
-  await drawer.getByTestId("studio-tab-connections").click();
+  await page.goto(`/admin/studio?s=forms&open=${item}`);
+  await drawer.getByTestId("studio-tab-publish").click();
   await drawer.getByTestId("fill-in-remind").click();
   await expect(drawer.getByTestId("fill-in-publish").getByRole("status")).toContainText("No email was sent", { timeout: 30_000 });
   await expect(drawer.getByTestId("fill-in-remind")).toBeDisabled();  // one a day
@@ -5456,10 +5462,9 @@ test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answ
   await expect(theirs.getByTestId("my-forms-bar")).toContainText("was sent", { timeout: 30_000 });
   await context2.close();
   expect(sql(`select coalesce(user_id::text, 'nobody') || '|' || person || '|' || (answers ->> 'x_zz_rate') || '|' || (select count(*) from public.studio_form_answered d where d.item_id = r.item_id) from public.studio_form_responses r where item_id = '${feedback}'`)).toBe("nobody||No|1");
-  await page.goto(`/admin/studio?s=forms&open=${feedback}`);
-  await drawer.getByTestId("studio-tab-responses").click();
-  await expect(drawer.getByTestId("fill-in-row")).toContainText("Anonymous", { timeout: 30_000 });
-  await expect(drawer.getByTestId("fill-in-row")).not.toContainText("ufm-agent");
+  const anonymous = await openAnswers(page, anon);
+  await expect(anonymous.getByTestId("fill-in-row")).toContainText("Anonymous", { timeout: 30_000 });
+  await expect(anonymous.getByTestId("fill-in-row")).not.toContainText("ufm-agent");
   sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ Excursion %' or name like 'ZZ Feedback %' or name like 'ZZ Parking survey %')");  // lab only: the next test starts with no form open
 });
 
@@ -5482,14 +5487,16 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await expect(page).toHaveURL(/\/admin/);
   const drawer = page.getByTestId("studio-item");
   await page.goto(`/admin/studio?s=forms&open=${item}`);
-  await expect(drawer.getByTestId("fill-in-action-select")).toHaveValue("leave_request", { timeout: 40_000 });  // Questions says what sending it does
-  await drawer.getByTestId("studio-tab-connections").click();
+  await drawer.getByTestId("studio-tab-questions").click({ timeout: 40_000 });
+  await expect(drawer.getByTestId("fill-in-action")).toContainText("Sending it makes a leave of absence request");  // Form Builder says what sending it does
+  await drawer.getByTestId("studio-tab-publish").click();
   await expect(drawer.getByTestId("fill-in-sends")).toBeVisible();
   await expect(drawer.getByTestId("fill-in-anonymous")).toBeDisabled();
   await drawer.getByTestId("fill-in-audience-student").check();
   await drawer.getByTestId("fill-in-audience-staff").check();
   await expect(drawer.getByTestId("fill-in-publish-button")).toBeDisabled();  // a student request goes to students only
   await drawer.getByTestId("fill-in-audience-staff").uncheck();
+  await drawer.getByText("More options").click();
   await drawer.getByTestId("fill-in-repeatable").check();
   await drawer.getByTestId("fill-in-publish-button").click();
   await expect(drawer.getByTestId("fill-in-state")).toContainText("Students", { timeout: 30_000 });
@@ -5537,16 +5544,14 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await context.close();
 
   // Studio: the answer with its reference and the workflow's status; the Forms table by audience
-  await page.goto(`/admin/studio?s=forms&open=${item}`);
-  await drawer.getByTestId("studio-tab-responses").click();
-  const row = drawer.getByTestId("fill-in-row");
+  const row = (await openAnswers(page, name)).getByTestId("fill-in-row");
   await expect(row.getByTestId("fill-in-row-reference")).toHaveText(/F\d\d-\d{6}/, { timeout: 30_000 });
   await expect(row.getByTestId("fill-in-row-state")).toContainText("Approved");
   await expect(row.getByTestId("fill-in-row-state")).toContainText("read from its workflow");
   await expect(row.getByTestId("fill-in-row-status")).toHaveCount(0);  // not processed twice
   await page.goto("/admin/studio?s=forms");
   const listed = page.getByTestId("studio-row").filter({ hasText: name });
-  await expect(listed.getByTestId("studio-row-department")).toHaveText("No department · Students", { timeout: 30_000 });
+  await expect(listed.getByTestId("studio-row-audience")).toHaveText("Students", { timeout: 30_000 });  // STUDIO-SIMPLE: the audience has its own column
   await expect(listed.getByTestId("studio-row-connected")).toContainText("Workspace: Students");
   await expect(listed.getByTestId("studio-row-connected")).toContainText("sends a leave of absence request");
   await expect(listed.getByTestId("studio-row-missing")).toContainText("no department");
@@ -5775,7 +5780,7 @@ test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › R
   // COMPLIANCE-NO-MISS: the Overview counts from the server and shows the new course progress check
   await page.goto("/admin/compliance");
   await expect(page.getByTestId("compliance-tiles")).toBeVisible({ timeout: 40_000 });
-  await expect(page.getByTestId("needs-action")).toContainText("Provider details held by ASQA and CRICOS are accurate and complete", { timeout: 40_000 });   // the checks have loaded
+  await expect(page.getByTestId("needs-action").locator("tbody tr").first()).toBeVisible({ timeout: 40_000 });   // the checks have loaded (which ones need work depends on what is filled in)
   await expect(page.getByText("Could not be checked")).toHaveCount(0);   // every count was read
 });
 
@@ -5922,9 +5927,11 @@ test("STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; 
   // the Fees policy relies on the Refund policy
   await page.goto("/admin/studio?s=policies");  // a policy is edited from its row
   await page.getByTestId("studio-row").filter({ hasText: `ZZ Fees policy ${tag}` }).getByTestId("studio-row-edit").click();
+  await page.getByTestId("studio-tab-relies").click();
   await page.getByTestId("studio-relies-add").selectOption(refund);
   await page.getByTestId("studio-relies-row").locator("select").selectOption("rely");  // needs review when it changes; nothing prints
   await expect(page.getByTestId("studio-relies-row")).toContainText(`ZZ Refund policy ${tag}`);
+  await page.getByTestId("studio-tab-content").click();  // the save bar is on the wording step
   await page.getByTestId("studio-checkin-note").fill("Relies on the refund policy");
   await page.getByTestId("studio-checkin").click();
   await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${fees}' and state = 'draft' and content -> 'parts' @> '[{"role":"relies_on"}]'`)).toBe("1");
@@ -5933,12 +5940,16 @@ test("STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; 
   // a circle is refused in plain words
   await page.goto("/admin/studio?s=policies");  // a policy is edited from its row
   await page.getByTestId("studio-row").filter({ hasText: `ZZ Refund policy ${tag}` }).getByTestId("studio-row-edit").click();
+  await page.getByTestId("studio-tab-relies").click();
   await page.getByTestId("studio-relies-add").selectOption(fees);
   await page.getByTestId("studio-relies-row").locator("select").selectOption("rely");
+  await page.getByTestId("studio-tab-content").click();
   await page.getByTestId("studio-checkin-note").fill("circle");
   await page.getByTestId("studio-checkin").click();
   await expect(page.getByText("A component cannot link one that already uses it.")).toBeVisible();
+  await page.getByTestId("studio-tab-relies").click();
   await page.getByTestId("studio-relies-remove").click();
+  await page.getByTestId("studio-tab-content").click();
   // STUDIO-NEEDS-REVIEW: the Refund policy changes; the Fees policy relying on it is NOT updated, it is flagged for review
   const words = page.getByRole("dialog").last().locator('[contenteditable="true"]').first();
   await words.click(); await page.keyboard.press("End"); await page.keyboard.type(" Refunds take ten days.");
@@ -5981,6 +5992,7 @@ test("CHANGE-LOG: one entry per change with what was updated with it and what st
   const f = await make("footer", `ZZ Log footer ${tag}`, { html: "<p>Footer one</p>" });
   const follows = await make("letterhead", `ZZ Log follows ${tag}`, { page: page0, footer: { item: f, version: current(f), mode: "follow" } });
   const fixed = await make("letterhead", `ZZ Log fixed ${tag}`, { page: page0, footer: { item: f, version: current(f), mode: "pin" } });
+  const no = (item: string) => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`), before = no(follows);
   // the footer changes; the letterhead that follows it is updated in the same approval, the fixed one stays
   await rpc("studio", "checkout", { item: f });
   await rpc("studio", "checkin", { item: f, note: "New address in the footer", content: { html: "<p>Footer two</p>" } });
@@ -5993,9 +6005,10 @@ test("CHANGE-LOG: one entry per change with what was updated with it and what st
   await page.getByTestId("change-log-search").fill(`ZZ Log footer ${tag}`);
   const entry = page.getByTestId("change-log-entry").filter({ hasText: "New address in the footer" });
   await expect(entry).toHaveCount(1);
-  await expect(entry).toContainText("2.0.0.0");
+  await expect(entry).toContainText(no(f));
   await expect(entry.getByTestId("change-log-updated")).toContainText(`ZZ Log follows ${tag}`);
-  await expect(entry.getByTestId("change-log-updated")).toContainText("1.0.0.0 → 1.1.0.0");
+  const [major, minor] = before.split(".").map(Number);
+  await expect(entry.getByTestId("change-log-updated")).toContainText(`${before} → ${major}.${minor + 1}.0.0`);
   await expect(entry.getByTestId("change-log-behind")).toContainText(`ZZ Log fixed ${tag}`);
   await expect(entry.getByTestId("change-log-behind")).toContainText("fixed to that version on purpose");
   // the letterhead's own entry is not listed separately: it is under the change that caused it
@@ -6052,7 +6065,7 @@ test("TEMPLATE-WIZARDS: a variable is added step by step, and a section is made 
   await w.getByTestId("wizard-next").click();
   await expect(w.getByTestId("condwiz-review")).toContainText("prints only while the Business rule");
   await w.getByTestId("wizard-finish").click();
-  await page.getByTestId("studio-checkin-note").fill("wizards");
+  await expect(page.getByTestId("studio-first-version")).toBeVisible();  // POLICY-STEPS: a first version needs no "what changed"
   await page.getByTestId("studio-checkin").click();
   const draft = () => sql(`select content::text from public.studio_versions where item_id = '${item}' order by created_at desc limit 1`);
   await expect.poll(() => draft().includes("meeting_date")).toBe(true);
@@ -6352,7 +6365,7 @@ test("STUDIO-DRAFT: Create with Logi makes a working draft from approved content
   expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`), "nothing is published").toBe("0");
   expect(sql(`select count(*) from public.studio_events where item_id = '${item}' and action = 'ai_draft'`)).toBe("1");
   // check it in: a draft version with Logi's text and the approved policy linked (not copied)
-  await page.getByTestId("studio-checkin-note").fill("Logi draft, reviewed");
+  await expect(page.getByTestId("studio-first-version")).toBeVisible();  // POLICY-STEPS: a first version needs no "what changed"
   await page.getByTestId("studio-checkin").click();
   await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'draft'`)).toBe("2");
   const latest = `(select id from public.studio_versions where item_id = '${item}' order by created_at desc limit 1)`;

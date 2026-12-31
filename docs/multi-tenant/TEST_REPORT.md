@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 43 tests: 42 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 47 tests: 46 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -51,3 +51,40 @@ Totals: 43 tests: 42 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | all | - | SQL suite studio_compliance | PASS | 41 of 41 |
 | all | - | SQL suite studio_relations | PASS | 449 of 449 |
 | all | - | SQL suite xero_exchange | PASS | 461 of 461 |
+
+## Security
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| all 3 RTOs | All 23 sign-ins and a visitor | Files: 21 kinds of stored file at each RTO, read by every sign-in at every RTO's address (rolled back) | PASS | BRANCH and lab: 0 files of another RTO; own files open; suspended and unknown address: none |
+| all 3 RTOs | Platform Super Admin | Application documents of an RTO stay closed | PASS | Found open for files, fixed by 20270302120000; isolation.sql 18/18 |
+| harbour | agent, consultant, employee | Every table through the database API at 3 RTO addresses, an unknown and a suspended one | PASS | 4,396 requests each, 0 server errors; only official lists, public website content and the person's own profile |
+
+## Automatic
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| lab | system | continuous_enrolment on the quicker placement (20270302110000) | PASS | 837/837, run 3 times so far |
+
+## Changed expected answers
+
+Tests whose expected answer was changed, with the owner's decision that asked for it.
+
+| Test | Old answer | New answer | Reason |
+|---|---|---|---|
+| regression: find my documents (2 tests) | A button looks for the documents in one file | Removed: the button is gone | BULK-UPLOAD-SIMPLE, 6 Dec 2026 |
+| regression: bulk documents | Residency question asked; health cover not needed | No residency question; health cover attached; the privacy notice read first | TEMP-VISA-NOT-PR 21 Dec; WIZARD-OPTIONAL-DOCS 19 Dec |
+| regression: identity email | A student's email is "available" until Send | Refused while typing; Send stays off | EMAIL-ONE-ROLE, 25 Nov |
+| regression: status workflow, uploaded offer letter | A separate review bar with the status | The page header says "Next: ..." and holds Take action | The bar was taken off the page on main (HISTORY, 22 Dec) |
+| regression: packaged offer letter | The second course ends 02/02/2029 | 05/02/2029: start plus 52 weeks, next Monday | COURSE-END-DATE, 24 Dec |
+| regression: Student to sign | Study reason stored as the code 12 | Stored in the form's own words | A bare code is not one of the form's choices; only the test wrote it |
+| regression: move to CoE | CoE at once | "Go on anyway" is ticked first when a check is open | COMPLIANCE-RULES, 23 Dec |
+| regression: UNIVERSAL-FORMS | Questions read from a file; answers on a tab | Questions added by hand, step by step; answers open from the Forms table | FORM-STEPS and STUDIO-SIMPLE, 29 Dec |
+| regression: UNIVERSAL-FORMS-MORE, FORM-REQUESTS | Publish on a Publish & Use tab | Publish and pick the workspaces on the Publish step | FORM-STEPS, FORM-DESTINATIONS, 29 Dec |
+| regression: TEMPLATE-WIZARDS, STUDIO-DRAFT | A note for the first version | No note: the first version says so itself | POLICY-STEPS, 29 Dec |
+| regression: STUDIO-RELIES-ON | Relies on is part of the wording screen | Relies on is its own step | POLICY-STEPS, 29 Dec |
+| regression: CHANGE-LOG | Versions 2.0.0.0 and 1.1.0.0 | The next numbers, read from the database | Numbers count on from what the lab holds |
+| regression: COMPLIANCE-VALUES | One named check needs work | At least one check is listed | Which one needs work depends on the details filled in |
+| qualification: folder, deferral, CoE | Documents and Tasks tabs; three folders | No such tabs; four folders; Defer under More actions | QUALIFICATION-TABS 1 Dec; AGENT-TABS 19 Dec |
+| assessments: own courses | No tuition fee | A tuition fee | The Qualification needs one before it is made |
+| phase2_authorization_red 28, 29 | A shorter default menu for a new RTO | The full menu | Owner's answer in this request |
+| phase2_authorization_red 358 | The old refusal wording | The new refusal wording | Owner's answer in this request |
+| phase2_authorization_red 502 | No tenancy helper answers a visitor | rto_by_address and rto_profile do, with public details only | Owner's answer in this request |

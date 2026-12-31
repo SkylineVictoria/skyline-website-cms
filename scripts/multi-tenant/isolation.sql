@@ -74,6 +74,14 @@ begin
   bad := ''; begin insert into storage.objects(bucket_id, name, owner_id) values ('cms-media', a || '/zz.png', ub::text); bad := 'wrote in A''s folder'; exception when others then null; end;
   begin insert into storage.objects(bucket_id, name, owner_id) values ('cms-media', 'zz-iso/a.png', ub::text); bad := bad || ' took over A''s path'; exception when others then null; end;
   execute 'reset role'; insert into _i values ('B cannot see, change or add files of A', n = 0 and m = 0 and bad = '' and not public.tenant_files_allowed(b, 'student-documents', array[ua || '/zz-iso.pdf']) and public.tenant_files_allowed(a, 'student-documents', array[ua || '/zz-iso.pdf']), bad);
+  -- a platform administrator's account opens no applications: not at A, not at B (decision 15)
+  c := ''; insert into auth.users(id, email, aud, role, instance_id) values (xa, 'zz.isolation.platform@blackhole.postmarkapp.com', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'); insert into public.platform_admins(auth_user_id, active) values (xa, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', xa, 'role', 'authenticated')::text, true);
+  if not public.tenant_is_platform_admin() then c := c || ' the test account is not a platform administrator;'; end if;
+  if public.tenant_has_role(a, array['tenant_admin','staff']) or public.tenant_has_role(b, array['tenant_admin','staff']) then c := c || ' counts as admissions staff;'; end if;
+  if not public.tenant_has_role(b, array['tenant_admin']) then c := c || ' can no longer set up an organisation;'; end if;
+  perform set_config('request.jwt.claims', json_build_object('sub', ub, 'role', 'authenticated')::text, true);
+  insert into _i values ('a platform administrator opens no applications or their files', c = '', c);
   -- somebody who is an Admin at A cannot be added at B with another role (they would be an Admin there too); with the same role they can
   c := '';
   begin insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'editor', true); c := c || ' added as an editor;'; exception when check_violation then null; end;

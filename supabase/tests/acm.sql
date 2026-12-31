@@ -9,7 +9,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(815);
+select plan(821);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1493,7 +1493,27 @@ from (values (8, 299), (9, 300)) v(k, d);
 set local session_replication_role = origin;
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select is((public.compliance_check_facts() ->> 'oshcShort')::int - pg_temp.s('oshc0')::int, 2, 'COMPLIANCE-FACTS no cover and cover ending a day early are counted, cover to the course end is not');
-select is(array(select jsonb_object_keys(public.compliance_check_facts()) order by 1), array['onshoreTransferRule', 'oshcShort'], 'COMPLIANCE-FACTS only the two facts are given');
+select is(array(select jsonb_object_keys(public.compliance_check_facts()) order by 1), array['attendanceLimit', 'attendanceLow', 'coeStudents', 'contactMissing', 'emergencyMissing', 'noShows', 'onshoreTransferRule', 'oshcShort', 'prismsOverdue', 'progressLimit', 'progressLow', 'refundsOpen', 'refundsOverdue', 'resumeDue', 'under18Coe', 'usiAwarded', 'usiWaiting'], 'COMPLIANCE-NO-MISS only counts are given, never a name or a record');
+-- COMPLIANCE-NO-MISS (owner 2026-12-31): the server counts over every CoE student, with no limit and no timed job
+insert into t select 'nm0', public.compliance_check_facts()::text;
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.enrollment_students set phone = '', emergency_contact_name = null, emergency_contact_phone = null, date_of_birth = current_date - 3650 where id = 'e8a00000-0000-0000-0000-000000000007';
+update public.intake_enrolments set status = 'active', enrolment_type = 'CoE', course_start_date = public.course_intake_today() - 10 where id = '8ea00000-0000-0000-0000-000000000007';
+update public.intake_enrolments set status = 'deferred', resume_date = public.course_intake_today() - 1 where id = '8ea00000-0000-0000-0000-000000000008';
+delete from public.qualification_tasks where enrolment_id in ('8ea00000-0000-0000-0000-000000000007', '8ea00000-0000-0000-0000-000000000008');
+set local session_replication_role = origin;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select ok((public.compliance_check_facts() ->> 'contactMissing')::int >= 1 and (public.compliance_check_facts() ->> 'emergencyMissing')::int >= 1 and (public.compliance_check_facts() ->> 'under18Coe')::int >= 1, 'COMPLIANCE-NO-MISS a CoE student without a mobile or emergency contact, or under 18, is counted');
+select ok((public.compliance_check_facts() ->> 'coeStudents')::int >= 3, 'COMPLIANCE-NO-MISS every CoE student is looked at');
+select ok((public.compliance_check_facts() ->> 'noShows')::int >= 1, 'COMPLIANCE-NO-MISS a CoE student with no attendance a week after the start and no PRISMS task is counted, without the daily job');
+select ok((public.compliance_check_facts() ->> 'resumeDue')::int >= 1, 'COMPLIANCE-NO-MISS a deferred student past the resume date with no task is counted');
+insert into t select 'nm1', public.compliance_check_facts()::text;
+select pg_temp.as_postgres();
+insert into public.qualification_tasks(kind, event, enrolment_id, student_id, title, detail, due_on, status) values ('prisms_report', 'no_show', '8ea00000-0000-0000-0000-000000000007', 'e8a00000-0000-0000-0000-000000000007', 'Report in PRISMS within 14 days', 'ZZ', public.course_intake_today() - 1, 'open');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select ok((public.compliance_check_facts() ->> 'prismsOverdue')::int >= 1 and (public.compliance_check_facts() ->> 'noShows')::int = ((pg_temp.s('nm1'))::jsonb ->> 'noShows')::int - 1, 'COMPLIANCE-NO-MISS once the no-show has its PRISMS task it is no longer a no-show to record, and the task past its day is overdue');
+select is((public.compliance_check_facts() ->> 'attendanceLimit') || '/' || (public.compliance_check_facts() ->> 'progressLimit'), (select (value #>> '{}') from public.compliance_settings where key = 'cricos.attendance_at_risk_percent') || '/' || (select (value #>> '{}') from public.compliance_settings where key = 'cricos.progress_nyc_percent'), 'COMPLIANCE-NO-MISS the attendance and progress limits are the college''s own settings');
 select throws_ok($$select 1 from public.application_induction_submissions$$, '42501', null, 'COMPLIANCE-FACTS the health cover table stays closed');
 select pg_temp.as_postgres();
 insert into t values ('rulestatus', (select verification_status from public.acm_regulatory_rules where rule_code = 'NC-STD4-ONSHORE-TRANSFER' order by version desc limit 1));

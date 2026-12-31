@@ -19,6 +19,8 @@ do $r$ begin if not exists (select 1 from pg_roles where rolname = 'lab_rto') th
 grant all on all tables in schema public, hr, skyline_private, integration_private, lms_allocation_private to lab_rto; grant usage, select on all sequences in schema public, hr, skyline_private, integration_private, lms_allocation_private to lab_rto;
 grant usage on schema public, hr, skyline_private, integration_private, lms_allocation_private, tenancy, auth, extensions to lab_rto; grant select on auth.users to lab_rto;
 grant execute on all functions in schema public, hr, skyline_private, integration_private, lms_allocation_private, tenancy to lab_rto;
+-- One place to work: a job form needs it.
+insert into hr.locations(tenant_id, name) select t.id, 'E2E Campus' from public.tenants t where t.slug = :'slug' and not t.is_founding and not exists (select 1 from hr.locations l where l.tenant_id = t.id);
 -- Its documents print its own details (made up).
 select set_config('app.tenant_id', id::text, false) from public.tenants where slug = :'slug' \g /dev/null
 update public.cms_settings c set legal_name = t.name || ' Pty Ltd', abn = '11 111 111 111', rto = '99909', cricos = '09999Z', phone = '02 5550 1200', email = 'info@' || t.email_domain,

@@ -76,3 +76,4 @@
 | 72 | The word 'today' is the organisation's own day everywhere (20270302240000 to 280000) | It was the server's day: in Melbourne still yesterday until 11 in the morning |
 | 73 | Somebody switched off at one organisation shows as inactive there only and can be given access again; a new organisation starts with the five standard staff email templates | Both were missing for every organisation but SLIT |
 | 74 | A new letterhead design replaces the organisation's own standard parts, found by its own names (20270302290000) | The second design was refused for every organisation but SLIT |
+| 75 | A change to a person's account never makes them a member of another organisation; somebody who left one organisation can be invited by another and gets in there only (20270302300000) | Joining is its own step; before, the invited person was told they were added but could not get in |

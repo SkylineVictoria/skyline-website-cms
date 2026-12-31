@@ -203,9 +203,10 @@ export default function SigningPage() {
     try { const next = await paymentsAction<PaymentView>({ action: "status", token }); setPay(next); return next; } catch { return null; /* the document still shows; signing answers if a payment is due */ }
   }, [token]);
   const load = useCallback(async () => {
-    setError("");
+    // The last message stays until the answer is in: a reload (LIVE-DATA) would otherwise take away the thank-you of "Request a new link".
     try {
       const next = await signingAction<SigningView>({ action: "open", token });
+      setError("");
       // The released first-stage function answers without the recipient and fields: its own page handles that version.
       if (!next.recipient) { setLegacy(true); return; }
       setView(next); setName((current) => current || next.recipient.name);

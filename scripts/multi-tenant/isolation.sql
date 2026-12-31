@@ -113,6 +113,20 @@ begin
   exception when others then c := c || ' ' || sqlerrm; end;
   execute 'reset role'; delete from public.tenant_memberships where tenant_id = b and auth_user_id = ua;
   insert into _i values ('somebody switched off at one organisation is inactive there only, and can be given access again', c = '', c);
+  -- a change to the account of somebody at A, made while working for B, makes them no member of B; somebody who left A can be invited by B and gets in there only
+  c := ''; perform set_config('request.jwt.claims', '', true); perform set_config('request.headers', '', true); perform set_config('app.tenant_id', b::text, true);
+  begin
+    update public.cms_users set name = name || ' ' where auth_user_id = ua;
+    if exists (select 1 from public.tenant_memberships where auth_user_id = ua and tenant_id = b) then c := c || ' became a member;'; end if;
+    perform set_config('app.tenant_id', a::text, true); update public.cms_users set status = 'Inactive' where auth_user_id = ua;
+    perform set_config('app.tenant_id', b::text, true);
+    if public.staff_join_here((select email from public.cms_users where auth_user_id = ua), 'Admin') ->> 'error' is not null then c := c || ' not added;'; end if;
+    if (select status from public.cms_users where auth_user_id = ua) is distinct from 'Active' or not exists (select 1 from public.tenant_memberships where auth_user_id = ua and tenant_id = b and active) then c := c || ' cannot get in;'; end if;
+    if exists (select 1 from public.tenant_memberships where auth_user_id = ua and tenant_id = a and active) then c := c || ' back at the first one;'; end if;
+  exception when others then c := c || ' ' || sqlerrm; end;
+  delete from public.tenant_memberships where tenant_id = b and auth_user_id = ua; update public.tenant_memberships set active = true where auth_user_id = ua;
+  perform set_config('app.tenant_id', '', true); perform set_config('request.jwt.claims', json_build_object('sub', ub, 'role', 'authenticated')::text, true);
+  insert into _i values ('an account change makes no member; somebody who left one organisation can join another', c = '', c);
   -- the wrong address, no address, access switched off, RTO suspended
   execute 'set local role authenticated'; c := '';
   perform set_config('request.headers', '{"x-tenant-domain":"zz-iso-a.invalid"}', true); if public.cms_is_admin() or (select count(*) from public.agencies) > 0 then c := c || ' admin of B at A;'; end if;

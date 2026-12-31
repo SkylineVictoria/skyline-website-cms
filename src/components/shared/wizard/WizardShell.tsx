@@ -116,9 +116,9 @@ function useModalIsolation(ref: { current: HTMLElement | null } | null) {
       for (const sibling of Array.from(node.parentElement.children)) {
         // rule-policy: technical wizard-popups WIZARD-POPUPS (owner 2026-12-10): the record drawer's popup layer stays usable: lists, pickers and
         // address results opened in the wizard are placed there (outside the drawer panel, so they line up); inert, they could not be clicked,
-        // scrolled or typed in (since ALL-DRAWERS c1da67a0); no configurable value.
+        // scrolled or typed in (since ALL-DRAWERS c1da67a0); no configurable value. The privacy notice lies above everything and is read first.
         if (sibling === node || sibling.hasAttribute("inert") || ["SCRIPT", "STYLE", "LINK"].includes(sibling.tagName)
-          || sibling.matches('[data-testid="record-drawer-overlays"]')) continue;
+          || sibling.matches('[data-testid="record-drawer-overlays"], [data-testid="privacy-notice"]')) continue;
         sibling.setAttribute("inert", "");
         made.push(sibling);
       }

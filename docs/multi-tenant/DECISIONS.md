@@ -67,3 +67,5 @@
 | 63 | Helper functions that only other functions use are not callable directly | Nobody needs them from outside; fewer doors to guard |
 | 64 | At an unknown or suspended address texts say "this organisation" | It must never show another organisation's name |
 | 65 | The privacy notice lies above every drawer | It has to be read before anything is signed |
+| 66 | A new organisation without its own email shows the first administrator's link on the screen | The person setting it up hands it over; no other organisation's email is used |
+| 67 | Late submission is said at the top of the assessment and Submit is greyed out | The refusal existed; the student only saw it after signing |

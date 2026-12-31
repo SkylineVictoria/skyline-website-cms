@@ -35,7 +35,7 @@ export default function NewRto({ parts, onClose, onMade }: { parts: Part[]; onCl
       if (!r.ok) { const e = r.errors ?? {}; setErrors(e); const at = FIELDS.findIndex((f) => f.some((k) => k in e)); if (at >= 0) setStep(at); else setProblem("Check the answers and try again."); return; }
       try {
         const a = await inviteAdmin(r.host ?? String(facts().host), (v.adminName ?? "").trim(), (v.adminEmail ?? "").trim());
-        setMade({ link: a.link, words: a.joined ? "This person already signs in to Skyline and can now open this organisation too." : a.emailSent ? "The administrator got an email to choose a password." : "No email was sent. Give the administrator this link to choose a password:" });
+        setMade({ link: a.link, words: a.joined ? "This person already signs in to Skyline and can now open this organisation too." : a.emailSent ? "The administrator got an email to choose a password." : a.link ? "No email was sent. Give the administrator this link to choose a password:" : "No email was sent. This person already has a sign-in and uses their own password." });
       } catch (e) { setMade({ link: null, words: `The organisation is ready, but its administrator was not invited: ${(e as Error).message} Invite them from its page.` }); }
     } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
   };

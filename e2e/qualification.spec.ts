@@ -56,7 +56,6 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   const qid = sql(`select id from public.intake_enrolments where application_id = '${app}'`);
   expect(qid).toMatch(/^[0-9a-f-]{36}$/);
   expect(sql(`select status from public.intake_enrolments where id = '${qid}'`)).toBe("tentative");
-
   await signInAsAdmin(page, admin.email);
   // The former Qualifications URL opens Students with the existing filter (STUDENTS-ONE-LIST: one list, one student page).
   await page.goto("/admin/qualifications?status=tentative");
@@ -71,6 +70,17 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   // QUALIFICATION-TABS (owner 2026-12-01: "remove documents from the qualification, also task history and cohort"): Units, Details, Fees
   await expect(page.getByTestId("student-panel")).toContainText(`CoE E${tag.slice(-7)}`);
   await expect(page.getByRole("tab", { name: /Documents|Tasks & history/ })).toHaveCount(0);
+
+  // PLACES-ACTIVE-DEFERRED (owner 2026-12-18): only a student who has started holds a batch place, and a deferred student comes back on the day
+  // a unit of theirs starts. The student is therefore started and placed here (fixture) before the deferral.
+  sql(`begin; set local session_replication_role = replica; update public.intake_enrolments set status = 'active' where id = '${qid}'; set local session_replication_role = origin;
+       with b as (insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, status, start_date)
+         values ('${intake}', 'ZZB1', 'ZZ batch', '${ids.course}', 'regular', 'planned', date_trunc('week', current_date + 45)::date) returning id)
+       insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date)
+         select id, '${ids.unit}', 'regular', '${ids.course}', date_trunc('week', current_date + 45)::date, date_trunc('week', current_date + 45)::date + 27 from b;
+       insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) select '${qid}', unit_id, id, 'e2e' from public.intake_batch_units where unit_id = '${ids.unit}'; commit;`);
+  await page.goto(`/admin/students?student=${student}&enrolment=${qid}`);
+  await expect(page.getByTestId("qualification-status")).toHaveText("In Progress", { timeout: 30_000 });
 
   // Defer (DEFERRAL-ADMIN-DIRECT, DEFERRAL-RETURN-AT-UNIT-START, owner 2026-12-04): under More actions; an Admin defers at once, back on
   // the day one of the student's units starts; the CoE student gets the PRISMS task.
@@ -93,7 +103,8 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   await expect(page.getByTestId("students-row").filter({ hasText: `ZZQ${tag.slice(-4)}` })).toHaveCount(0);
   // QUALIFICATION-BRIEF: an Admin edits commencement and expected completion; the change is in the history
   await page.goto(`/admin/qualifications/${qid}`);
-  await expect(page).toHaveURL(new RegExp(`/admin/students/${student}\\?enrolment=${qid}&tab=details$`));
+  await expect(page).toHaveURL(new RegExp(`/admin/students/${student}\\?enrolment=${qid}$`));
+  await page.getByRole("tab", { name: "Details" }).click();
   await page.getByTestId("qualification-edit-dates").click();
   await page.getByTestId("qualification-dates-start").fill(inDays(45));
   await page.getByTestId("qualification-dates-end").fill(inDays(320));
@@ -107,7 +118,7 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
 
   // The student's Qualification tab and the application's card.
   await page.goto(`/admin/students/${student}`);
-  await page.getByRole("button", { name: /^Qualifications/ }).first().click(); // STUDENT-FOLDERS: the four folders
+  await page.getByRole("tab", { name: /^Qualifications/ }).first().click(); // STUDENT-FOLDERS: the four folders
   await expect(page.getByTestId("qualification-status")).toHaveText("Deferred");
   await page.goto(`/admin/applications/${app}`);
   await expect(page.getByTestId("qualification-card")).toContainText("Deferred");

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_PORT } from "./env";
-import { PASSWORD, authLanding, createAuthUser, latestLink, person, signInThroughTheForm, sql } from "./support";
+import { PASSWORD, authLanding, choose, createAdmin, createAuthUser, latestLink, person, selectOf, signInThroughTheForm, sql } from "./support";
 
 /** MULTI-TENANT: the platform area and what an organisation sees of it. Every organisation here is made up and has its own *.localhost address. */
 const at = (host: string, path = "/") => `http://${host}:${E2E_PORT}${path}`;
@@ -19,7 +19,7 @@ test("PLATFORM: an organisation is set up, its first administrator signs in, a p
   sql(`insert into public.platform_admins(auth_user_id, active) values ('${await createAuthUser(boss.email)}', true)`);
 
   // Somebody else is refused in the platform area.
-  const outsider = person("not-platform"); await createAuthUser(outsider.email);
+  const outsider = await createAdmin("not-platform");
   { const context = await browser.newContext(), other = await context.newPage();
     await signInAt(other, "127.0.0.1", outsider.email); await other.waitForTimeout(1500);
     await other.goto(at("127.0.0.1", "/platform"));
@@ -36,8 +36,8 @@ test("PLATFORM: an organisation is set up, its first administrator signs in, a p
     await expect(drawer.getByRole("alert").first()).toBeVisible();  // nothing filled in yet
     await drawer.locator("#rto-name").fill(rto.name); await drawer.locator("#rto-shortName").fill(rto.name.replace("College ", "").replace("Second ", "S")); await drawer.locator("#rto-rto").fill(String(40000 + Math.floor(Math.random() * 9999)));
     await next.click();
-    await drawer.locator("#rto-state").selectOption("WA"); await drawer.locator("#rto-email").fill(`office@${tag}.invalid`);
-    await expect(drawer.locator("#rto-timezone")).toHaveValue("Australia/Perth");
+    await choose(drawer.locator("#rto-state"), "WA"); await drawer.locator("#rto-email").fill(`office@${tag}.invalid`);
+    await expect(selectOf(drawer.locator("#rto-timezone"))).toHaveValue("Australia/Perth");
     await next.click();
     await drawer.locator("#rto-host").fill("127.0.0.1"); await drawer.locator("#rto-hostEvidence").fill("Lab"); await drawer.locator("#rto-prefix").fill(letters);
     await next.click();
@@ -58,14 +58,13 @@ test("PLATFORM: an organisation is set up, its first administrator signs in, a p
 
   // 2. The first administrator chooses a password and works in an empty organisation of their own.
   const office = await (await browser.newContext()).newPage();
-  const link = words.match(/https?:\/\/\S+/)?.[0] ?? await latestLink(first.email);
-  await office.goto(await authLanding(link, at(host, "")));
-  await expect(office.getByRole("heading", { name: "Set your password" })).toBeVisible({ timeout: 30_000 });
+  const link = words.match(/https?:\/\/\S+\/auth\/v1\/verify\S*/)?.[0] ?? await latestLink(first.email);
+  // the lab's sign-in service only knows its own address and drops the page; the hosted one lists each organisation's address (CUTOVER_AND_ROLLBACK.md)
+  await office.goto(at(host, `/admin/set-password${new URL(await authLanding(link, at(host, ""))).hash}`));
+  await expect(office.getByRole("heading", { name: /^Set (a new|your) password$/ })).toBeVisible({ timeout: 30_000 });
   await office.locator('input[type="password"]').nth(0).fill(PASSWORD); await office.locator('input[type="password"]').nth(1).fill(PASSWORD);
   await office.locator('form button[type="submit"]').click();
-  await expect(office.getByRole("heading", { name: "Password saved" })).toBeVisible({ timeout: 30_000 });
-  await signInAt(office, host, first.email);
-  await expect(office).toHaveURL(new RegExp(`${host}:${E2E_PORT}/admin`), { timeout: 30_000 });
+  await expect(office).toHaveURL(new RegExp(`${host}:${E2E_PORT}/admin$`), { timeout: 30_000 });  // straight in with the new password
   await office.goto(at(host, "/admin/students"));
   await expect(office.getByRole("main")).not.toContainText(/\bSLIT\b|Skyline Institute/);
   await expect(office.getByTestId("student-row")).toHaveCount(0);
@@ -83,7 +82,7 @@ test("PLATFORM: an organisation is set up, its first administrator signs in, a p
   await expect(office.getByRole("heading", { name: "Communication hub is switched off" })).toBeVisible({ timeout: 30_000 });
   await part.click(); await expect(drawer.getByText("Communication hub is on.")).toBeVisible({ timeout: 30_000 });
   await office.goto(at(host, "/admin/communication"));
-  await expect(office.getByRole("main")).toBeVisible({ timeout: 30_000 });
+  await expect(office.getByRole("main").first()).toBeVisible({ timeout: 30_000 });
   await expect(office.getByRole("heading", { name: "Communication hub is switched off" })).toHaveCount(0);
 
   // 4. Suspended: closed for everybody at once, nothing deleted; switched on again, it is as it was.

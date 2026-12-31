@@ -111,8 +111,9 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   // BULK-ONLY (2026-12-18): documents open on Upload all documents (no choice of mode); the privacy notice is read first.
   const wizard = page.getByRole("dialog", { name: /Enrollment form/ });
   const notice = page.getByRole("button", { name: "I have read this notice" });
-  await expect(notice.or(wizard.getByTestId("bulk-documents")).first()).toBeVisible({ timeout: 30_000 });
-  if (await notice.isVisible()) await notice.click();
+  await notice.waitFor({ timeout: 30_000 });
+  await notice.click();
+  await expect(page.getByTestId("privacy-notice")).toHaveCount(0, { timeout: 15_000 });
   await expect(wizard.getByTestId("bulk-documents")).toBeVisible();
   // The names say nothing: each file is scanned (document-classify) and attached to its document, with no type to choose.
   const files = [
@@ -125,7 +126,9 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await expect.poll(() => sql(`select string_agg(d.category, ',' order by d.category) from public.enrollment_application_documents d where d.filename like 'scan-%-${student.local}.pdf' and d.is_current`), { timeout: 60_000 }).toBe("Academic,Health Insurance,Passport,Visa"); // health insurance is one of the optional documents since WIZARD-OPTIONAL-DOCS (owner 2026-12-19)
   const passportFile = files[2];
   const applicationId = sql(`select application_id from public.enrollment_application_documents where filename = '${passportFile.name}' order by created_at desc limit 1`);
-  markStudentDocumentRead(applicationId, "Passport", { first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });
+  // each file is in the reading queue first (written by the real function), then the lab says it has been read
+  await expect.poll(() => sql(`select count(*) from public.enrollment_application_documents d where d.application_id = '${applicationId}' and d.is_current and d.metadata->'extraction'->>'status' = 'queued'`), { timeout: 60_000 }).toBe("4");
+  markStudentDocumentRead(applicationId, "Passport", { issuing_country: "India", first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });
   markStudentDocumentRead(applicationId, "Visa", { visa_subclass: "500", visa_grant_number: "0012345678901", visa_stay_until: "2034-01-01" });
   markStudentDocumentRead(applicationId, "Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" });
   markStudentDocumentRead(applicationId, "Health Insurance", {});  // the wizard goes on once every file has been read, this one too
@@ -142,24 +145,24 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   markStudentDocumentRead(applicationId, "English Test", { english_type: "IELTS Academic", english_score: "7.0", english_date: "2025-03-01" });
   // DRAFT-WIZARD-ONLY (owner 2026-12-08): Next is there all the time and works once every required document is in and read.
   await expect(page.getByTestId("bulk-continue")).toBeEnabled({ timeout: 60_000 });
+  // BULK-CONTACT (owner 2026-12-18, "dont show personal detail page"): the mobile and the country of birth are asked here; Next without
+  // them is refused under the field, a landline is accepted (APPLICATION-PHONE-REQUIRED), and the page of personal details is passed over.
+  await expect(wizard.locator('label[for="bulk-mobile"]')).toContainText("Mobile (or phone)");
+  await expect(wizard.locator("#bulk-email")).toHaveValue(student.email);  // known from the sign-up, not typed twice
+  await page.getByTestId("bulk-continue").click();
+  await expect(wizard.getByText("Enter the student's mobile (or phone) number.")).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: "test-results/phone-required-personal.png", fullPage: true });
+  await wizard.locator("#bulk-mobile").fill("03 9125 1661");
+  await wizard.getByTestId("wizard-born-in-passport-country").getByLabel("Yes", { exact: true }).click();  // the question closes itself
+  await expect(wizard.getByText("Country of birth: India")).toBeVisible();
   await page.getByTestId("bulk-continue").click();
   // DRAFT-WIZARD-ONLY (owner 2026-12-08, replaces the card view after the bulk upload): the same wizard goes on to the questions.
-  await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(wizard.getByTestId("bulk-documents")).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByTestId("one-page-cards")).toHaveCount(0);
   expect(sql(`select (a.data->'wizard'->>'bulkDone') || '/' || (s.details->>'holds_visa') || '/' || (s.details->>'english_pathway') from public.enrollment_applications a
     join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("true/Yes/English test");
   await page.screenshot({ path: "test-results/bulk-wizard-next.png", fullPage: true });
-  // APPLICATION-PHONE-REQUIRED (owner 2026-12-10): nothing gave this student a number yet, so Personal details asks "Mobile (or phone) *";
-  // Next without one is refused under the field; a landline is accepted (any phone type, the shared phone field).
-  await expect(wizard.locator('label[for="wizard-mobile"]')).toContainText("Mobile (or phone)");
-  await expect(wizard.locator("#wizard-mobile")).toBeVisible();
-  await wizard.getByRole("button", { name: /^Next/ }).click();
-  await expect(wizard.getByText("Enter the student's mobile (or phone) number.")).toBeVisible({ timeout: 15_000 });
-  await page.screenshot({ path: "test-results/phone-required-personal.png", fullPage: true });
-  await wizard.locator("#wizard-mobile").fill("03 9125 1661");
-  await wizard.getByRole("button", { name: /^Next/ }).click();
-  await expect(wizard.getByText("Enter the student's mobile (or phone) number.")).toHaveCount(0, { timeout: 15_000 });
-  await expect(wizard.locator("#wizard-mobile-error")).toHaveCount(0);
+  expect(sql(`select s.details->>'mobile' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toMatch(/39125 ?1661/);
 });
 
 // STUDENT-SIGN-CARDS (replaces STUDENT-INVITE-DOCUMENTS): an application the agent sent to the student opens on the one page of cards,
@@ -2137,7 +2140,8 @@ test("SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft
   };
   const dismissNotice = async (p: import("@playwright/test").Page) => {
     const notice = p.getByRole("button", { name: "I have read this notice" });
-    await notice.waitFor({ timeout: 15_000 }).then(() => notice.click(), () => undefined);
+    // read once: the click may land while the page is still drawing, so it is pressed until the notice is gone
+    await notice.waitFor({ timeout: 15_000 }).then(() => expect(async () => { if (await notice.isVisible()) await notice.click({ timeout: 3_000 }); await expect(p.getByTestId("privacy-notice")).toHaveCount(0, { timeout: 5_000 }); }).toPass({ timeout: 45_000 }), () => undefined);
   };
   {
     const { p, context } = await studentPage(fullLogin.email);
@@ -2194,7 +2198,8 @@ test("SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft
     await open(id);
     await expect(p.getByTestId("handoff-student-message")).toContainText("press Next: sign");
     await expect(p.getByTestId("card-edit").first()).toBeVisible();
-    await expect(p.getByTestId("one-page-next")).toBeVisible(); // "Finish N parts first" on this half-filled fixture, then Next: sign
+    // "Finish N parts first" on this half-filled fixture, then Next: sign; a student with an earlier application first checks the answers brought over
+    await expect(p.getByTestId("one-page-next").or(p.getByTestId("previous-data-continue"))).toBeVisible();
     await expect(p.getByText("Submitted and read-only")).toHaveCount(0);
   }
   // Cannot sign: no Sign path, no Edit, and the line that says why.

@@ -55,7 +55,8 @@ function groupSteps(steps: WizardStep[]): Group[] {
   return groups;
 }
 
-export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null, locks = null, submitExtra = null }: {
+// rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): shows the refusal the database already makes after the last day to submit; the day is set on the assessment.
+export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null, locks = null, submitExtra = null, late = false }: {
   template: PdfTemplate; pdfBytes: Uint8Array | null; responses: Responses; onChange: (r: Responses) => void; savedLabel: string;
   /** The save indicator's colour (green saved, amber offline, red not saved) and, when signed out, its Sign in again button. */
   saveClass: string; saveAction?: ReactNode;
@@ -67,6 +68,8 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
   onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; dueLabel: string;
   /** ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the attempt date shown / picked above the Submit button. */
   submitExtra?: ReactNode;
+  /** The last day to submit has passed (the database refuses it too): Submit is greyed out. */
+  late?: boolean;
 }) {
   const { pdf, error } = usePdf(pdfBytes);
   const steps = useMemo(() => wizardSteps(template), [template]);
@@ -170,7 +173,7 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
             {/* // rule-policy: technical asm-resubmission-carry ASM-RESUBMISSION-CARRY (owner 2026-11-30): implements the approved resubmission rule (Satisfactory carried and locked, Not Satisfactory open, a reset round fresh); no configurable value. */}
             <StepView step={step} template={template} pdf={pdf} a={a} record={record} recordValue={recordValue} setValue={setValue} setChoice={setChoice}
               signatures={signatures} onSign={onSign} previous={previous} locks={locks} saveStatus={<div className="flex items-center gap-2">{saveStatus}{saveAction}</div>}
-              missing={missing} goMissing={(m) => go(stepOfMissing(m))} onSubmit={onSubmit} busy={busy} serverErrors={serverErrors} submitExtra={submitExtra}
+              missing={missing} goMissing={(m) => go(stepOfMissing(m))} onSubmit={onSubmit} busy={busy} serverErrors={serverErrors} submitExtra={submitExtra} late={late}
               status={statusOf(step)} position={positionOf(steps, template, step)} groups={groups} statusOf={statusOf} go={go} />
           </div> : null}
           <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-background-200/80 bg-white/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-1 lg:backdrop-blur-none">
@@ -256,12 +259,13 @@ function AnswerText({ id, label, value, onChange, required, boxes, minRows }: { 
   </div>;
 }
 
-function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, locks, saveStatus, status, position, groups, statusOf, go, submitExtra = null }: {
+// rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): greyed out after the last day to submit, as the database refuses it; the day is set on the assessment.
+function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, locks, saveStatus, status, position, groups, statusOf, go, submitExtra = null, late = false }: {
   step: WizardStep; template: PdfTemplate; pdf: PdfHandle; a: PdfAnswers; record: PdfRecord; recordValue: (f: TemplateField) => string;
   setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void;
   signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>; previous: PreviousAttempt | null; locks: CarryLocks | null;
   missing: Missing[]; goMissing: (m: Missing) => void; onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; saveStatus: ReactNode;
-  status: StepStatus; position: string; groups: Group[]; statusOf: (s: WizardStep) => StepStatus; go: (i: number) => void; submitExtra?: ReactNode;
+  status: StepStatus; position: string; groups: Group[]; statusOf: (s: WizardStep) => StepStatus; go: (i: number) => void; submitExtra?: ReactNode; late?: boolean;
 }) {
   const taskTitle = (n: number | null) => { const t = template.tasks.find((x) => Number(x.number) === n); return t ? `Task ${t.number} · ${t.title}` : ""; };
   const boxesOf = (fs: TemplateField[]): FitBox[] => fs.map((f) => { const s = pdf.sizes[f.page - 1] ?? { w: 595, h: 842 }; return { page: f.page, wPt: f.w * s.w, hPt: f.h * s.h }; });
@@ -417,7 +421,7 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
       <p className="text-sm text-foreground-600">When you submit, your answers are locked and you get a receipt number. The learner evaluation is optional.</p>
       {/* SWITCH-VIEW-READ-ONLY (owner 2026-12-02): submitting signs the student's declaration, so Switch view shows no Submit button. */}
       {inSwitchView() ? <p className="shrink-0 text-sm font-semibold text-foreground-700" data-testid="switch-view-submit">Waiting for the student to submit</p>
-        : <button type="button" className={`${PRIMARY} shrink-0`} disabled={busy || missing.length > 0} onClick={() => void onSubmit()} data-testid="submit"><i className="ri-send-plane-fill" aria-hidden="true" />{busy ? "Submitting…" : "Submit for marking"}</button>}
+        : <button type="button" className={`${PRIMARY} shrink-0`} disabled={busy || late || missing.length > 0} title={late ? "The due date has passed. Ask your trainer for an extension." : undefined} onClick={() => void onSubmit()} data-testid="submit"><i className="ri-send-plane-fill" aria-hidden="true" />{busy ? "Submitting…" : "Submit for marking"}</button>}
     </div>
     </div>
   </section>;

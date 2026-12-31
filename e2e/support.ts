@@ -79,7 +79,7 @@ export async function choose(target: Locator, option: string | { label?: string;
  */
 let rto = "";
 const lab = (args: string[], input?: string) => execFileSync("docker", ["exec", "-i", ...args], { input, encoding: "utf8" }).trim();
-function rtoOf(): string {
+export function rtoOf(): string {
   if (rto) return rto;
   const psql = [E2E_DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1"];
   lab(psql, `do $e2e$ declare r record; begin
@@ -371,7 +371,7 @@ export async function latestLink(address: string): Promise<string> {
 /** Follows an Auth verify link without a browser and returns where it lands, moved onto `baseURL` (the stack's site_url differs). */
 export async function authLanding(verifyLink: string, baseURL: string): Promise<string> {
   const hop = await fetch(verifyLink.replace(/^https?:\/\/[^/]+/, E2E_API_URL), { redirect: "manual" });
-  return (hop.headers.get("location") ?? "").replace(/^https?:\/\/[^/]+/, baseURL);
+  return (hop.headers.get("location") ?? "").replace(/^https?:\/\/[^/?#]+/, baseURL);
 }
 
 /* ------------------------------------------------------------------ browser */

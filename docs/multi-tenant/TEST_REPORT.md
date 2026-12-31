@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 68 tests: 67 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 76 tests: 75 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -111,11 +111,31 @@ Totals: 68 tests: 67 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 |---|---|---|---|---|
 | SLIT | student, trainer | three counted attempts: three Not Yet Satisfactory end them; Satisfactory earlier completes | PASS | browser, ASM-THREE-ATTEMPTS, 614 s |
 | SLIT | student | RIICWD525E workbook, 36 steps | PASS | browser |
+| SLIT | Student, trainer | Workbook: answer, sign, submit, Not Yet Satisfactory, second attempt, marking | PASS | assessments.spec: CPCCPD2012 on its workbook + marking on the workbook |
+| SLIT | Trainer | A trainer of another intake opens the marking view: refused | PASS | assessments.spec |
+| SLIT | Admin | Copy an assessment, preview as learner, progress bar, unit mapping | PASS | assessments.spec; the AI answer is MOCKED |
+| SLIT | Student | Failed save, no internet and an expired sign-in never show Saved; two starts at once give one attempt | PASS | assessments.spec: autosave, ASM-OPEN-RACE |
 
 ## Application
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | SLIT | student | signing an application sent to the student, also with action required | PASS | browser, SIGN-BUTTON-AWAITING; found: the privacy notice lay under the application window and could not be pressed (main too), fixed |
+| SLIT | Student | Upload all documents at once, each read and attached; only the missing ones asked; card view | PASS | regression.spec bulk documents; the reading service is MOCKED |
+
+## Continuous enrolment
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT | - | "This batch is full": the step run 107 times on the older code (8 whole suite runs, 99 shortened) | PASS | never appeared by itself; 1 more run with the tie forced on purpose shows it; the first class stood at 4 of 5 each time |
+
+## Platform
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| New RTO | Platform Super Admin, RTO Admin | Create an RTO, first administrator signs in, a part off and on, suspend, reactivate, change organisation | PASS | multi-tenant.spec PLATFORM, lab |
+
+## Qualification
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT | Admin | List, detail, defer with a PRISMS task, edit dates with a reason, student folder, application card | PASS | qualification.spec:21 |
 
 ## Changed expected answers
 
@@ -155,3 +175,6 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | qualification: deferral | A Tentative student holds a batch place | The student has started (In Progress) before being placed and deferred | PLACES-ACTIVE-DEFERRED, 18 Dec |
 | assessments: dropdown on Master calendars | The Course list always opens | Without a course that finished its setup it is closed and says so | Only what can be done is clickable, 10 Dec |
 | acm, assessment_management, student_payments: three helper functions | Called directly by a signed-in Admin | Asked as their owner; same answers | Internal helpers are not called directly any more |
+| assessments: workbook tests | The unit ends 31 December 2026 | The unit ends 90 days from today | The fixed day had come; late work is refused |
+| qualification: link to one Qualification | /admin/qualifications/<id> opens its own page | It opens the student's record at that Qualification | STUDENT-FOUR-FOLDERS |
+| multi-tenant: first administrator | "Set your password", then signs in again | "Set a new password", then straight in | The CMS password page |

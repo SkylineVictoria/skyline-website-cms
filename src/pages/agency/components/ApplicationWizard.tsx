@@ -486,6 +486,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             // "Yes, another language" is selected unless an answer was already given.
             language_home: pick("language_home") || OTHER_LANGUAGE, language_other: pick("language_other"), language_code: pick("language_code"), usi_number: pick("usi_number"),
             ec_name: pick("ec_name"), ec_phone: pick("ec_phone"), ec_relationship: pick("ec_relationship"),
+            // asked with the documents (BulkContactFields): what the record already has is not typed twice
+            email: pick("email") || String(application.studentEmail ?? "").trim(), mobile: pick("mobile"), birth_country: pick("birth_country"),
             // Residency after the passport (owner, 2026-11-25).
             [PR_ANSWER]: pick(PR_ANSWER),
             course: saved.courseChoice ?? courses[0] ?? "", preferred_intake: saved.intakeLabel ?? pick("preferred_intake"),

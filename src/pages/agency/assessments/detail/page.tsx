@@ -143,6 +143,8 @@ export default function StudentAssessmentPage({ id: drawerId, onClose, onSwitch 
   const unitCode = data.assignment.unitCode ?? "";
   const unitName = data.assignment.unitName ?? data.assignment.title;
   const due = attempt.dueAt ?? data.assignment.dueAt;
+  // the last moment to submit, as the database works it out: the due date, or the later day late work is taken
+  const late = Date.now() > Math.max(Date.parse(due), Date.parse(data.assignment.lateUntil ?? due));
   const savedLabel = saveLabelOf(autosave.status, "Your work saves as you go");
   const signInAgain = autosave.status.state === "expired"
     ? <button type="button" className="min-h-[36px] rounded-lg bg-primary-600 px-3 text-xs font-semibold text-white" onClick={() => setLeaving(true)} data-testid="sign-in-again">Sign in again</button> : null;
@@ -216,7 +218,8 @@ export default function StudentAssessmentPage({ id: drawerId, onClose, onSwitch 
     {/* // rule-policy: technical asm-reset-note ASM-END-DATE-RESET (owner 2026-11-30): shows the round's attempt number and the max_attempts setting; no value of its own. */}
     {lastReset && (attempt.round ?? 1) > 1 ? <p className="mb-3 rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-800" data-testid="reset-note">
       Your attempts were reset on {fmtDate(lastReset.at)}: this is attempt {attempt.attemptNo} of {data.settings.maxAttempts}.{lastReset.mode === "keep" ? " Your earlier attempts stay in your history." : ""}</p> : null}
-    <PdfWizard previous={prevPdf ? previousOf(prevPdf) : null} locks={locksOf(attempt.carry)} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
+    {late ? <p role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="late-note">The due date ({fmtDate(due)}) has passed, so this cannot be submitted. Your answers are kept: ask your trainer for an extension.</p> : null}
+    <PdfWizard late={late} previous={prevPdf ? previousOf(prevPdf) : null} locks={locksOf(attempt.carry)} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
       saveClass={saveTone(autosave.status)} saveAction={signInAgain} savedLabel={autosave.status.state === "idle" ? "" : savedLabel}
       // rule-policy: technical asm-attempt-date-rules ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): passes the attempt date box to the submit page; no value of its own.
       dueLabel={`Due ${fmtDate(due)}`} submitExtra={attemptDateBox} signatures={pdfSigs} busy={busy} serverErrors={pdfErrors} onSubmit={submitPdf}

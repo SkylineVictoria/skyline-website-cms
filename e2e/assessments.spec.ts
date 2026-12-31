@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { anonClient, createAdmin, createAuthUser, createStudentLogin, person, serviceClient, shot, signInAsAdmin, signInThroughTheForm, signedInClient, PASSWORD, signOutEverywhere, sql, choose, selectOf } from "./support";
+import { anonClient, createAdmin, createAuthUser, createStudentLogin, person, serviceClient, shot, signInAsAdmin, signInThroughTheForm, signedInClient, PASSWORD, signOutEverywhere, rtoOf, sql, choose, selectOf } from "./support";
 
 /**
  * Assessment Management (ASM-01) in the browser, against the LOCAL lab only: an Admin builds and publishes an assessment with two
@@ -14,6 +14,8 @@ import { anonClient, createAdmin, createAuthUser, createStudentLogin, person, se
 test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 
 const RUN = Date.now().toString(36);
+/** The units of these tests end in 90 days: a fixed day would pass, and late work is refused. */
+const UNIT_END = new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10);
 let admin: { email: string };
 let student: { email: string; student: string };
 let trainer: { email: string; profileId: string };
@@ -39,6 +41,11 @@ async function drawSignature(page: Page, scope: ReturnType<Page["locator"]> | Pa
   await page.mouse.down();
   for (const [x, y] of [[0.3, 0.3], [0.4, 0.7], [0.5, 0.35], [0.65, 0.65], [0.8, 0.4]]) await page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 4 });
   await page.mouse.up();
+}
+/** A signature can be typed or drawn, and opens on Type: these tests draw it. */
+async function chooseDraw(scope: ReturnType<Page["locator"]>): Promise<void> {
+  const draw = scope.getByRole("tab", { name: "Draw", exact: true });
+  if (await draw.count()) await draw.click();
 }
 /** The walkthrough below (rewritten in phase 2) still uses the old name. */
 const startWithDeclaration = (page: Page) => startAttempt(page);
@@ -156,8 +163,8 @@ test.beforeAll(async () => {
   sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${courseId}', 'e2e-asm-${RUN}', 'E2E${RUN.slice(-4).toUpperCase()}', 'E2E Assessment Course ${RUN}', 'Draft', 'Face to Face', '0403', '331212', 'Certificate III')`);
   unitId = `unit-e2e-asm-${RUN}`;
   sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${unitId}', '${courseId}', 'E2EU1', 'Work safely in the lab')`);
-  const intakeId = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${courseId}', date '2026-01-05', date '2026-12-18', 'Jan 2026') returning id`).split("\n")[0];
-  sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intakeId}', '${unitId}', date '2026-01-05', date '2026-12-18')`);
+  const intakeId = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${courseId}', date '2026-01-05', date '${UNIT_END}', 'Jan 2026') returning id`).split("\n")[0];
+  sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intakeId}', '${unitId}', date '2026-01-05', date '${UNIT_END}')`);
   sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${courseId}', 'tuition', 'Tuition', 100000, true, false)`); // a published course has its fee
   sql(`update public.cms_courses set status = 'Published' where id = '${courseId}'`);
   // INTAKE-REPLACES-BATCH (2026-11-19): the intake is the class group (G1); a second intake of the course is G2
@@ -175,8 +182,8 @@ test.beforeAll(async () => {
   // D-22: marking needs the trainer role on the staff record (require_trainer_role defaults to true)
   sql(`insert into hr.staff_roles(profile_id, role, granted_by) values ('${profileId}', 'trainer', '${trainerAuth}')`);
   // a second batch on the same intake with its own trainer, who must never reach G1's work
-  otherBatchId = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${courseId}', date '2026-01-05', date '2026-12-18', 'G2') returning id`).split("\n")[0];
-  sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${otherBatchId}', '${unitId}', date '2026-01-05', date '2026-12-18')`);
+  otherBatchId = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${courseId}', date '2026-01-05', date '${UNIT_END}', 'G2') returning id`).split("\n")[0];
+  sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${otherBatchId}', '${unitId}', date '2026-01-05', date '${UNIT_END}')`);
   const o = person("asm-trainer-other");
   const otherAuth = await createAuthUser(o.email);
   const otherProfile = sql(`alter table hr.staff_profiles disable trigger staff_status_guard;
@@ -239,6 +246,8 @@ async function rightUnit(page: Page, id: string, unit: string, file: string): Pr
   expect(found, text).toBeTruthy(); expect(chosen).not.toBe(found);
   await expect(page.getByTestId("unit-keep")).toHaveCount(0);
   await expect(page.getByTestId("pdf-template-save")).toBeDisabled();
+  // another test's unit of the same course may hold the workbook's code: a course has each code once
+  sql(`update public.cms_course_units set code = 'E2EF' || upper(substr(md5(id), 1, 5)) where code = '${found}' and id <> '${unit}' and course_id = (select course_id from public.cms_course_units where id = '${unit}')`);
   sql(`update public.cms_course_units set code = '${found}' where id = '${unit}'`);
   await page.goto(`/admin/assessments/${id}?tab=pdf`);
   await page.getByTestId("pdf-template-file").setInputFiles(file);
@@ -270,7 +279,7 @@ async function publishWorkbook(page: Page, file: string, questions: number): Pro
   const assignment = assignmentFor(id, student.student);
   expect(sql(`select count(*) from public.asm_assignments where assessment_id = '${id}' and status <> 'cancelled'`)).toBe("1"); // G1's student only
   // dates from the unit on G1's calendar (intake_units): opens on its first day, due on its last at 23:59, late until = due (0 grace days)
-  expect(sql(`select dates_source || ':' || (available_from = (date '2026-01-05')::timestamp at time zone public.institution_tz())::text || ':' || (due_at = (date '2026-12-19')::timestamp at time zone public.institution_tz() - interval '1 minute')::text || ':' || (late_until = due_at)::text from public.asm_assignments where id = '${assignment}'`)).toBe("master:true:true:true");
+  expect(sql(`select dates_source || ':' || (available_from = (date '2026-01-05')::timestamp at time zone public.institution_tz())::text || ':' || (due_at = (date '${UNIT_END}' + 1)::timestamp at time zone public.institution_tz() - interval '1 minute')::text || ':' || (late_until = due_at)::text from public.asm_assignments where id = '${assignment}'`)).toBe("master:true:true:true");
   await page.goto(`${url}?tab=assignments`);
   const row = page.locator(`[data-testid=qual-row][data-student="${student.student}"]`);
   await expect(row.getByTestId("qual-source")).toContainText("Dates from master calendar", { timeout: 15_000 });
@@ -319,13 +328,15 @@ async function tickEvidence(page: Page, option: "yes" | "no"): Promise<void> {
 
 /** The privacy notice (NCVER) is read once before the student can sign anything. */
 async function readNotice(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "I have read this notice" }).click({ timeout: 6_000 }).catch(() => undefined);
+  const notice = page.getByRole("button", { name: "I have read this notice" });
+  await notice.waitFor({ timeout: 6_000 }).then(async () => { await notice.click(); await expect(page.getByTestId("privacy-notice")).toHaveCount(0, { timeout: 15_000 }); }, () => undefined);
 }
 /** Signs the declaration on screen: the first time drawn (kept as the saved signature), then one tap. */
 async function signHere(page: Page, scope: ReturnType<Page["locator"]>): Promise<void> {
   await readNotice(page);
   // the saved signature is looked up first: wait for the Sign button before deciding whether to draw
   await expect(scope.getByTestId("sign-button")).toBeVisible({ timeout: 15_000 });
+  await chooseDraw(scope);
   if (await scope.getByTestId("signature-pad").count()) await drawSignature(page, scope);
   await scope.getByTestId("sign-button").click();
 }
@@ -479,6 +490,7 @@ test("PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, t
   await expect(page.getByTestId("record-fields")).toContainText(student.email);
   // a question (ASM-QUESTION-TEXT-ONLY): always its words read from the PDF (no Workbook / Text switch), the label once as the
   // heading, Open full page as the only way to the printed page; the answer, its word count
+  await readNotice(page);
   await page.goto(`${base}?step=q-1.1`);
   await expect(page.getByTestId("question-text")).toHaveText("Outline the safety requirements relevant to using painting and decorating tools and equipment.", { timeout: 30_000 });
   await expect(page.getByTestId("question-heading")).toHaveText("Q1");
@@ -573,6 +585,7 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
   await page.getByTestId("task-feedback").nth(1).fill("Q3 needs the safe methods of use.");
   await page.getByTestId("overall-NYS").click();
   await page.getByTestId("overall-feedback").fill("Nearly there: complete the safe methods in Task 2 Q3.");
+  await chooseDraw(page.getByTestId("signoff"));
   await drawSignature(page, page.getByTestId("signoff"));
   await page.getByTestId("signoff-sign").click();
   await expect(page.getByTestId("signoff-done")).toBeVisible({ timeout: 10_000 });
@@ -803,6 +816,8 @@ async function cpcMark(page: Page, email: string, studentName: string, attemptNo
   if (outcome === "NYS") await page.getByTestId("task-feedback").nth(1).fill("Q3 needs the safe methods of use.");
   await page.getByTestId(`overall-${outcome}`).click();
   await page.getByTestId("overall-feedback").fill(`Attempt ${attemptNo}: ${outcome}`);
+  await chooseDraw(page.getByTestId("signoff"));
+  await chooseDraw(page.getByTestId("signoff"));
   if (await page.getByTestId("signoff").getByTestId("signature-pad").count()) await drawSignature(page, page.getByTestId("signoff"));
   await page.getByTestId("signoff-sign").click();
   await expect(page.getByTestId("signoff-done")).toBeVisible({ timeout: 10_000 });
@@ -820,8 +835,8 @@ function cpcCourseOfItsOwn(tag: string): { course: string; unit: string; intake:
   const unit = sql(`insert into public.cms_course_units(id, course_id, code, name, field_of_education_code, vet_flag, nominal_hours, slit_hours, theory_hours, practical_hours, assessment_hours)
     values ('unit-zzcpc-${tag}-${RUN}', '${course}', 'CPCCPD2012', 'Use painting and decorating tools and equipment', '040325', true, 80, 80, 32, 32, 16) returning id`).split("\n")[0];
   sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${course}', 'tuition', 'Tuition', 100000, true, false)`); // a course needs its tuition fee before it is published
-  const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '2026-12-18', 'ZZ CPC ${tag} ${RUN}') returning id`).split("\n")[0];
-  sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${unit}', date '2026-01-05', date '2026-12-18')`);
+  const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '${UNIT_END}', 'ZZ CPC ${tag} ${RUN}') returning id`).split("\n")[0];
+  sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${unit}', date '2026-01-05', date '${UNIT_END}')`);
   sql(`update public.cms_courses set status = 'Published' where id = '${course}'`);
   return { course, unit, intake };
 }
@@ -1130,7 +1145,7 @@ test("PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts 
   await expect(page.getByTestId("rating-row")).toHaveCount(18);
   await page.goto(`${base}?step=review`);
   await expect(page.getByTestId("review-missing")).toContainText("Q1.2:");
-  await expect(page.getByTestId("review-missing")).toContainText("Sign the student declaration (page 7).");
+  await expect(page.getByTestId("review-missing")).toContainText("Sign once below: your signature covers every declaration listed.");
   await expect(page.getByTestId("review-missing")).not.toContainText("valuation");
 });
 
@@ -1148,6 +1163,7 @@ test("PDF-WORKBOOK autosave: a failed save, offline / online and an expired sign
   const box = page.getByTestId("answer-text").first();
   const status = page.getByTestId("autosave");
   await expect(box).toBeVisible({ timeout: 30_000 });
+  await readNotice(page);
 
   // 1. the server refuses the save: "Not saved, retrying…", never "Saved"; leaving asks first; retried until it goes through
   await failDraftSave(page, 500, { code: "57014", message: "canceling statement due to statement timeout" });
@@ -1324,7 +1340,7 @@ test("PDF-WORKBOOK preview as learner: the admin walks the student wizard of the
   await expect(dlg.getByTestId("wizard-step-count")).toHaveText("Step 3 of 36");
   await expect(dlg.getByTestId("answer-text").first()).toHaveValue("Preview answer, never saved"); // kept while the preview is open
   await dlg.getByTestId("wizard-steps").getByRole("button").last().click();
-  await expect(dlg.getByTestId("review-missing")).toContainText("Sign the student declaration (page 7).");
+  await expect(dlg.getByTestId("review-missing")).toContainText("Sign once below: your signature covers every declaration listed.");
   await expect(dlg.getByTestId("submit")).toBeDisabled();
   await shot(page, "pdf-preview-as-learner");
   await dlg.getByTestId("preview-close").click();
@@ -1425,8 +1441,8 @@ test.describe("ASM-WORKBOOK", () => {
     // an earlier run leaves the course and unit in the lab: reuse them
     const unit = sql(`select id from public.cms_course_units where course_id = '${course}' and code = 'RIICWD525E'`) || `unit-e2e-riicwd525e-${RUN}`;
     sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${unit}', '${course}', 'RIICWD525E', 'Select Pavement surfacing') on conflict (id) do nothing`);
-    wbIntake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '2026-12-18', 'WB ${RUN}') returning id`).split("\n")[0];
-    sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${wbIntake}', '${unit}', date '2026-01-05', date '2026-12-18')`);
+    wbIntake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '${UNIT_END}', 'WB ${RUN}') returning id`).split("\n")[0];
+    sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${wbIntake}', '${unit}', date '2026-01-05', date '${UNIT_END}')`);
     wbStudent = await createStudentLogin("wb-student");
     enrol(wbIntake, wbStudent.student);
     const t = person("wb-trainer");
@@ -1502,6 +1518,7 @@ test.describe("ASM-WORKBOOK", () => {
     await expect(qual).toBeFocused();
     // keyboard: arrows open the unit list, Enter keeps the unit
     const unit = wizard.getByRole("combobox", { name: "Unit" });
+    await expect(unit).toBeEnabled({ timeout: 15_000 });  // its units are loaded
     await unit.focus();
     await page.keyboard.press("ArrowDown");
     await expect(list).toBeVisible();
@@ -1522,16 +1539,20 @@ test.describe("ASM-WORKBOOK", () => {
     await expect(list).toHaveCount(0);
     await expect(selectOf(severity)).not.toHaveValue("");
 
-    // Certificates took the place of the completion page and has no course dropdown: Classes keeps one
-    await page.goto("/admin/lms/units");
+    // Certificates took the place of the completion page and has no course dropdown: Master calendars has one
+    await page.goto("/admin/lms/master-calendar");
     const lmsCourse = page.getByRole("combobox", { name: /Course/ }).first();
-    await lmsCourse.click();
-    await expect(list).toBeVisible();
-    // the search box appears only with more than 7 options (depends on how many courses the lab holds)
-    const lmsSearch = page.getByRole("searchbox", { name: "Search the options" });
-    if (await lmsSearch.count()) await lmsSearch.fill("RII");
-    await reviewShot(page, "dd-8-lms-completion-course", lmsCourse);
-    await page.keyboard.press("Escape");
+    // it lists courses with a finished setup: without one it is closed and says so (ONLY-WHAT-CAN-BE-DONE), it never waits for ever
+    await expect(lmsCourse).not.toHaveAttribute("title", /Loading/, { timeout: 60_000 });
+    if (await lmsCourse.isEnabled()) {
+      await lmsCourse.click();
+      await expect(list).toBeVisible();
+      // the search box appears only with more than 7 options (depends on how many courses the lab holds)
+      const lmsSearch = page.getByRole("searchbox", { name: "Search the options" });
+      if (await lmsSearch.count()) await lmsSearch.fill("RII");
+      await reviewShot(page, "dd-8-lms-completion-course", lmsCourse);
+      await page.keyboard.press("Escape");
+    } else await expect(lmsCourse).toHaveAttribute("title", "No course has finished its setup");
 
     // a phone: the list fits the screen
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1549,9 +1570,11 @@ test.describe("ASM-WORKBOOK", () => {
   function freshAssignment(tag: string): string {
     const course = sql(`select course_id from public.asm_assessments where id = '${wbAssessment}'`);
     const unit = sql(`select unit_id from public.asm_assessments where id = '${wbAssessment}'`);
-  sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${course}', 'tuition', 'Tuition', 100000, true, false)`); // a course needs its tuition fee before it is published
-    const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '2026-12-18', 'Race ${tag} ${RUN}') returning id`).split("\n")[0];
-    sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${unit}', date '2026-01-05', date '2026-12-18')`);
+  sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${course}', 'tuition', 'Tuition', 100000, true, false) on conflict do nothing`); // a course needs its tuition fee before it is published
+    const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '${UNIT_END}', 'Race ${tag} ${RUN}') returning id`).split("\n")[0];
+    sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${unit}', date '2026-01-05', date '${UNIT_END}')`);
+    // MULTI-COURSE (MC-1): one course runs at a time, so the course of an earlier test is finished first
+    sql(`set session_replication_role = replica; update public.intake_enrolments set status = 'completed' where student_id = '${wbStudent.student}' and course_id is distinct from '${course}' and status in ('active', 'deferred', 'suspended')`);
     enrol(intake, wbStudent.student);
     return sql(`insert into public.asm_assignments(assessment_id, version_id, intake_id, due_at, late_until)
       select a.id, v.id, '${intake}', now() + interval '30 days', now() + interval '40 days' from public.asm_assessments a join public.asm_versions v on v.assessment_id = a.id and v.status = 'published'
@@ -1567,6 +1590,7 @@ test.describe("ASM-WORKBOOK", () => {
       child.on("close", (code) => resolve({ code: code ?? 1, out }));
       child.stdin.end(`begin;
         select set_config('request.jwt.claims', '{"sub":"${uid}","role":"authenticated"}', true);
+        select set_config('app.tenant_id', '${rtoOf()}', true);  -- the RTO of the web address the student is on
         set local role authenticated;
         ${body}
         commit;`);

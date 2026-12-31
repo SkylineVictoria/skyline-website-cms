@@ -23,7 +23,7 @@ begin
   -- A is the RTO with the most records, B the one made here
   select id into a from public.tenants where is_founding;
   insert into public.tenants(slug, name, short_name, number_prefix, email_domain, status, setup_state, details) values ('zz-isolation','ZZ Isolation','ZZISO','ZZISO','zz-isolation.invalid','inactive','new','{"state":"NSW"}') returning id into b;
-  perform tenancy.provision(b); update public.tenants set status = 'active' where id = b;
+  perform tenancy.provision(b); perform tenancy.work_in(b); set constraints public.studio_item_has_version immediate; set constraints public.studio_item_has_version deferred; perform tenancy.work_in(null); update public.tenants set status = 'active' where id = b;
   insert into public.tenant_domains(hostname, tenant_id, verified_at, verification_evidence) values ('zz-iso-b.invalid', b, now(), 'check'), ('zz-iso-a.invalid', a, now(), 'check');
   insert into auth.users(id, email, aud, role, instance_id) values (ua,'zz.isolation.a@blackhole.postmarkapp.com','authenticated','authenticated','00000000-0000-0000-0000-000000000000'),(ub,'zz.isolation.b@blackhole.postmarkapp.com','authenticated','authenticated','00000000-0000-0000-0000-000000000000');
   perform tenancy.set_ctx(a); insert into public.cms_users(id, auth_user_id, name, email, role, status) values ('zz-iso-a', ua,'ZZ A','zz.isolation.a@blackhole.postmarkapp.com','Admin','Active');

@@ -9,7 +9,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(838);
+select plan(857);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1539,6 +1539,32 @@ select throws_ok($$select public.compliance_setting_set('complaints.start_workin
 select throws_ok($$select public.compliance_setting_reset('complaints.start_working_days')$$, '42501', null, 'VALUES only an Admin puts a default back');
 select pg_temp.as_postgres();
 select ok(not has_function_privilege('anon', 'public.compliance_setting_reset(text)', 'execute'), 'VALUES a signed-out caller cannot reset');
+-- COMPLIANCE-VALUES-TABLE (owner 2026-12-31): the policies that depend on a value; a value is removed only when nothing needs it
+insert into public.compliance_policies(slug, title, area, review_months) values ('zz-values-policy', 'ZZ values policy', 'cricos', 12);
+select ok(not has_table_privilege('authenticated', 'public.compliance_setting_policies', 'select') and not has_table_privilege('anon', 'public.compliance_setting_policies', 'select'), 'VALUES-TABLE the links are reached only through the functions');
+select ok(not has_function_privilege('anon', 'public.compliance_values_list()', 'execute') and not has_function_privilege('anon', 'public.compliance_setting_delete(text)', 'execute') and not has_function_privilege('authenticated', 'public.compliance_setting_remove_block(text)', 'execute'), 'VALUES-TABLE a signed-out caller reads and removes nothing');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is(jsonb_array_length(public.compliance_values_list() -> 'values'), 15, 'VALUES-TABLE the table has the fifteen values');
+select is(public.compliance_values_list() ->> 'admin', 'true', 'VALUES-TABLE an Admin is told they can change them');
+select throws_ok($$select public.compliance_setting_delete('complaints.start_working_days')$$, '23514', 'The law sets this number, so it cannot be removed. Change it, or put the default back.', 'VALUES-TABLE a value the law sets cannot be removed');
+select throws_ok($$select public.compliance_setting_delete('cricos.prisms_report_days')$$, '23514', 'A gate rule uses this value, so it cannot be removed.', 'VALUES-TABLE a value a gate rule uses cannot be removed');
+select lives_ok($$select public.compliance_setting_policy_set('cricos.critical_incident_working_days', (select id from public.compliance_policies where slug = 'zz-values-policy'), true)$$, 'VALUES-TABLE an Admin links a policy to a value');
+select ok((select e -> 'policies' @> '[{"title": "ZZ values policy"}]' and (e ->> 'remove_block') like '%depend%on it%' from jsonb_array_elements(public.compliance_values_list() -> 'values') e where e ->> 'key' = 'cricos.critical_incident_working_days'), 'VALUES-TABLE the row shows the policy and why it cannot be removed');
+select throws_ok($$select public.compliance_setting_delete('cricos.critical_incident_working_days')$$, '23514', null, 'VALUES-TABLE a value a policy depends on cannot be removed');
+select public.compliance_setting_policy_set('cricos.critical_incident_working_days', (p ->> 'id')::uuid, false) from jsonb_array_elements((select e -> 'policies' from jsonb_array_elements(public.compliance_values_list() -> 'values') e where e ->> 'key' = 'cricos.critical_incident_working_days')) p;
+select is((select e ->> 'remove_block' from jsonb_array_elements(public.compliance_values_list() -> 'values') e where e ->> 'key' = 'cricos.critical_incident_working_days'), null, 'VALUES-TABLE with no policy linked it can be removed');
+select public.compliance_setting_set('cricos.critical_incident_working_days', '1');
+select lives_ok($$select public.compliance_setting_delete('cricos.critical_incident_working_days')$$, 'VALUES-TABLE the value is removed');
+select is(public.compliance_int('cricos.critical_incident_working_days', 2), 2, 'VALUES-TABLE a removed value is not read: the check uses the default again');
+select throws_ok($$select public.compliance_setting_set('cricos.critical_incident_working_days', '3')$$, '23514', 'This value was removed. Put it back first.', 'VALUES-TABLE a removed value cannot be changed');
+select ok((select (e ->> 'removed_at') is not null from jsonb_array_elements(public.compliance_values_list() -> 'values') e where e ->> 'key' = 'cricos.critical_incident_working_days'), 'VALUES-TABLE it is kept, listed as removed');
+select lives_ok($$select public.compliance_setting_restore('cricos.critical_incident_working_days')$$, 'VALUES-TABLE Put back restores it');
+select is(public.compliance_int('cricos.critical_incident_working_days', 2), 1, 'VALUES-TABLE with the value it had');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select throws_ok($$select public.compliance_setting_delete('cricos.critical_incident_working_days')$$, '42501', null, 'VALUES-TABLE only an Admin removes a value');
+select throws_ok($$select public.compliance_setting_policy_set('cricos.critical_incident_working_days', gen_random_uuid(), true)$$, '42501', null, 'VALUES-TABLE only an Admin links a policy');
+select is(public.compliance_values_list() ->> 'admin', 'false', 'VALUES-TABLE other staff read the table and are told they cannot change it');
+select pg_temp.as_postgres();
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select throws_ok($$select 1 from public.application_induction_submissions$$, '42501', null, 'COMPLIANCE-FACTS the health cover table stays closed');
 select pg_temp.as_postgres();

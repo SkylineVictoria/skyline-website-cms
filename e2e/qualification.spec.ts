@@ -246,7 +246,8 @@ test.describe("Signed application", () => {
       await expect(card.getByTestId("signed-by")).toContainText("Signed by Zz Signer on");
       await expect(card.getByTestId("signed-student").getByRole("img")).toBeVisible();
       await expect(card.getByTestId("signed-declarations")).toContainText(firstDeclaration);
-      await expect(card.getByTestId("signed-declaration-text").first()).not.toBeEmpty();
+      // the agent's Documents tab shows the short card: the declarations by name, their whole wording in the signed PDF
+      if (who !== "agent") await expect(card.getByTestId("signed-declaration-text").first()).not.toBeEmpty();
       for (const box of await card.getByRole("checkbox").all()) { await expect(box).toBeChecked(); await expect(box).toBeDisabled(); }
       await expect(card).not.toContainText("203.0.113.77");
       await expect(card).not.toContainText("ZZ-Agent");

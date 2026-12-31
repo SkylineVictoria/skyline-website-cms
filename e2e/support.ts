@@ -75,6 +75,7 @@ export async function choose(target: Locator, option: string | { label?: string;
  * MULTI-TENANT: the made-up records of the tests are SLIT's, so the setup says so (a record without an RTO is refused). Setup that writes with
  * the triggers off (session_replication_role = replica) also skips the trigger that names the RTO: in the lab the column then answers with the
  * setting only this helper's connection carries. The app's own requests never carry it, so an app path that forgets the RTO still fails.
+ * E2E_RTO=<slug> runs the same tests for another RTO of the lab: the lab's address 127.0.0.1 must be that RTO's (scripts/multi-tenant/lab-rto.sql).
  */
 let rto = "";
 const lab = (args: string[], input?: string) => execFileSync("docker", ["exec", "-i", ...args], { input, encoding: "utf8" }).trim();
@@ -86,7 +87,9 @@ function rtoOf(): string {
       where a.attname = 'tenant_id' and a.attnotnull and not a.atthasdef and a.atttypid = 'uuid'::regtype and c.relnamespace::regnamespace::text not in ('auth', 'storage', 'pg_catalog') loop
       execute format('alter table %s alter column tenant_id set default nullif(current_setting(''e2e.tenant_id'', true), '''')::uuid', r.t);
     end loop; end $e2e$;`);
-  return rto = lab(psql, "select id from public.tenants where is_founding");
+  rto = lab(psql, `select t.id from public.tenants t join public.tenant_domains d on d.tenant_id = t.id and d.hostname = '${SITE_HOST}' where ${process.env.E2E_RTO ? `t.slug = '${process.env.E2E_RTO.replace(/[^a-z0-9-]/g, "")}'` : "t.is_founding"}`);
+  if (!rto) throw new Error("The lab's address belongs to another RTO: run scripts/multi-tenant/lab-rto.sql first.");
+  return rto;
 }
 
 export function sql(query: string): string {

@@ -1679,7 +1679,7 @@ begin
  end;
  -- ATTENDANCE-VIEWS (20261202010000): attendance follows the intake side, its batches and unit batches; the trainer sees their day and what is
  -- left to finish; the student sees their own marks.
- declare ga uuid; ia uuid; pa uuid; ua uuid; sa uuid; ea uuid; d1 uuid; d2 uuid; v_tr uuid := gen_random_uuid(); v_board jsonb; v_unit jsonb; v_home jsonb; v_me jsonb; v_pu uuid; ub uuid; d3 uuid; begin
+ declare ga uuid; ia uuid; pa uuid; ua uuid; sa uuid; ea uuid; d1 uuid; d2 uuid; v_tr uuid := gen_random_uuid(); v_board jsonb; v_unit jsonb; v_home jsonb; v_me jsonb; v_pu uuid; ub uuid; d3 uuid; v_full uuid; v_full_cap integer; begin
   insert into public.course_intakes(course_id, start_date, study_load) values (cB, v_today - 20, 'voe') returning id into ia;
   select id into ga from public.cohort_groups where course_id = cB and calendar = 'voe' and archived_at is null;
   if ga is null then insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'voe', 'ZZ CE att', v_today - 20) returning id into ga; end if;
@@ -1688,9 +1688,18 @@ begin
    values (ia, 'ZZAT', 'ZZ CE att PreReq', cB, 'prerequisite', 'voe', ga, 'planned', v_today - 20) returning id into pa; end if;
   select intake_id into ia from public.intake_batches where id = pa;
   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (pa, bp, 'prerequisite', cB, v_today - 3, v_today + 3) returning id into ua;
+  -- MULTI-TENANT: the first class of a unit is full and a later one has a seat: the student gets the later one (it stopped with "This batch is full")
+  select x.id, x.capacity into v_full, v_full_cap from public.intake_batch_units x join public.intake_batches k on k.id = x.batch_id
+   where k.group_id = ga and k.cohort_type = 'regular' and x.unit_id = bq and x.status in ('planned', 'open') and x.start_date > v_today order by x.start_date limit 1;
+  update public.intake_batch_units set capacity = greatest(1, (select count(*) from public.batch_allocations y where y.batch_id = v_full and y.allocation_status = 'active')) where id = v_full;
   sa := pg_temp.mk_student(v_agency, 'ZZ CE Attend');
   insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
    values (sa, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into ea;
+  perform pg_temp.chk('29', 'a full first class does not stop the placement: the student gets the next class of the unit with a seat', v_full is not null
+   and not exists (select 1 from public.batch_allocations y where y.enrolment_id = ea and y.batch_id = v_full)
+   and exists (select 1 from public.batch_allocations y where y.enrolment_id = ea and y.unit_id = bq and y.allocation_status = 'active'),
+   (select jsonb_agg(jsonb_build_object('unit', y.unit_id, 'class', y.batch_id, 'state', y.allocation_status))::text from public.batch_allocations y where y.enrolment_id = ea));
+  update public.intake_batch_units set capacity = v_full_cap where id = v_full;
   perform set_config('rto.carry_over_planning', 'on', true);
   -- the scheduler placed the new enrolment; put its PreReq unit in the test's unit batch
   update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ea and allocation_status = 'active';

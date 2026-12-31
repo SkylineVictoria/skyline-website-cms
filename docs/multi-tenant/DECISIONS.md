@@ -59,3 +59,8 @@
 | 55 | The dates, CoE and agency drawers of a Qualification close only after the saved record is read back. | Opened again at once, they started from the old values and could write the old start date back. |
 | 56 | Staff links accept an RTO's own *.localhost address. | Local demo only; on a real address nothing changes. |
 | 57 | Browser tests that used screens main has replaced follow the later owner decisions; every changed answer is listed in TEST_REPORT.md under Changed expected answers. | The same tests fail in the same place on main. |
+| 58 | The guard of a class group holds the group's row while it counts the seats (20270302140000). | 20 people saving together all saw a free seat; main has the same fault. |
+| 59 | Status settings are read again when somebody comes back to the tab. | Live messages carry no web address, so a person at two RTOs, or without a staff membership, receives none. |
+| 60 | Three texts (auditor email, two refusals) use the RTO's own short name (20270302130000). | They said SLIT everywhere. |
+| 61 | When the first class of a unit is full, placing a student takes the next class of that unit with a seat in the same batch | The placement stopped with 'This batch is full' although a seat was free. With every class full it still refuses. Changing batch keeps looking at the same cycle first |
+| 62 | Page numbers written the older way ([Total Pages]) are page numbers | They were taken for a payment amount, so a letter's footer could not be changed |

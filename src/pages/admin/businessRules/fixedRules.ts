@@ -1467,4 +1467,6 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "A document whose file belongs to another RTO is never read by the assistant", why: "The website assistant answers only from this RTO's own documents.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "The platform team's sign-in does not open student applications or their documents", why: "It sets up and looks after RTOs. Applications and their files are opened only by the RTO's own staff, the agency and the student.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "classes", name: "When the first class of a unit is full, the student gets the next class of that unit with a seat", why: "It looks only at classes in the same batch. If every class is full, the student is not placed and the message says the batch is full.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

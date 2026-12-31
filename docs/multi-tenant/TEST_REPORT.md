@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 47 tests: 46 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 61 tests: 60 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -58,11 +58,41 @@ Totals: 47 tests: 46 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | all 3 RTOs | All 23 sign-ins and a visitor | Files: 21 kinds of stored file at each RTO, read by every sign-in at every RTO's address (rolled back) | PASS | BRANCH and lab: 0 files of another RTO; own files open; suspended and unknown address: none |
 | all 3 RTOs | Platform Super Admin | Application documents of an RTO stay closed | PASS | Found open for files, fixed by 20270302120000; isolation.sql 18/18 |
 | harbour | agent, consultant, employee | Every table through the database API at 3 RTO addresses, an unknown and a suspended one | PASS | 4,396 requests each, 0 server errors; only official lists, public website content and the person's own profile |
+| harbour | Admin, trainer, student, agent | Switched-off sign-in: every table read again | PASS | Lab, rolled back: Admin fell from 90 tables to public lists and their own staff record; not an Admin any more |
+| harbour, slit | Admin at two RTOs | Removed at Harbour through Users › Remove | PASS | At Harbour: public lists only (90 tables before, 15 after); at SLIT nothing changed (87) |
+| harbour | Admin, trainer, student, agent | Suspended RTO | PASS | 0 rows in every table; nobody is an Admin or staff there |
+| all | System | The last Admin of an RTO cannot be removed | PASS | Refused: This is the last Admin |
+| slit → harbour | Visitor and server code | Public links opened at another RTO's address: certificate share, letter check, booking page, auditor link, survey, guest documents, guardian and student invitations | PASS | Each table of links 1 row at its own address, 0 at the other and at an unknown one; pages answer gone / not valid |
+| harbour | Admin, students, agent, visitor | Live updates (realtime) | PASS | BRANCH: a change at SLIT and Harbour reached Harbour's Admin only for Harbour; nobody received the other RTO's |
 
 ## Automatic
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | lab | system | continuous_enrolment on the quicker placement (20270302110000) | PASS | 837/837, run 3 times so far |
+
+## At once
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| harbour | Agent and server | 20 new applications, students, invoices, receipts at the same moment | PASS | 20 different numbers each; the same press 20 times made 1 application |
+| harbour | Server | 20 students join a class group with 5 free seats | PASS | Was 20 in (group of 6 held 21), fixed by 20270302140000: 5 in, 15 refused |
+| harbour | Server | 20 students take a unit with 5 free seats | PASS | 5 in, 15 refused |
+
+## batches
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| - | - | A full first class with a later one free | PASS | continuous_enrolment case 29: fails with 'This batch is full' on the old code, passes with 20270302150000 |
+| - | - | qualification, acm, student_payments, avetmiss_nat after 20270302150000 | PASS | 247, all, 647, 62 cases |
+
+## commissions
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT (lab) | Admin, RTO Manager, agency admin, accountant, consultant | commissions.spec 12 browser tests | PASS | m2-lab, built site |
+
+## staff
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT (lab) | Admin, employee, trainer | staff-admin.spec 21 browser tests, password change included | PASS | m2-lab, built site; mail MOCKED |
+| SLIT (lab) | applicant, new employee | staff-registration.spec 5 browser tests: job form, onboarding, phone width | PASS | m2-lab; mail MOCKED |
 
 ## Changed expected answers
 
@@ -88,3 +118,6 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | phase2_authorization_red 28, 29 | A shorter default menu for a new RTO | The full menu | Owner's answer in this request |
 | phase2_authorization_red 358 | The old refusal wording | The new refusal wording | Owner's answer in this request |
 | phase2_authorization_red 502 | No tenancy helper answers a visitor | rto_by_address and rto_profile do, with public details only | Owner's answer in this request |
+| regression: a student sent an application | Opens on the documents step | Opens on the one page of cards, never the document wizard | STUDENT-SIGN-CARDS (HISTORY) |
+| regression: offer letter goes to | Agent | Consultant | People working for an agency are called consultants on main |
+| regression: STUDIO-WORKFLOWS, STUDIO-FORMS, STUDIO-FORMS-REST | Run | Not run (fixme): the page they start from was removed | WORKFLOW-PAGE-GONE, 29 Dec |

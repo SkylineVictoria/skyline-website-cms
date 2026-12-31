@@ -317,8 +317,13 @@ async function tickEvidence(page: Page, option: "yes" | "no"): Promise<void> {
   for (const row of await rows.all()) { await row.scrollIntoViewIfNeeded(); await row.click(); }
 }
 
+/** The privacy notice (NCVER) is read once before the student can sign anything. */
+async function readNotice(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "I have read this notice" }).click({ timeout: 6_000 }).catch(() => undefined);
+}
 /** Signs the declaration on screen: the first time drawn (kept as the saved signature), then one tap. */
 async function signHere(page: Page, scope: ReturnType<Page["locator"]>): Promise<void> {
+  await readNotice(page);
   // the saved signature is looked up first: wait for the Sign button before deciding whether to draw
   await expect(scope.getByTestId("sign-button")).toBeVisible({ timeout: 15_000 });
   if (await scope.getByTestId("signature-pad").count()) await drawSignature(page, scope);
@@ -365,6 +370,7 @@ test("PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's w
   test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
   test.setTimeout(240_000);
   const fileUnit = `unit-e2e-asm-file-${RUN}`;
+  sql(`update public.cms_course_units set code = 'E2EU1' where id = '${unitId}'`); // an earlier test may have given it the workbook's code
   sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${fileUnit}', '${courseId}', 'CPCCPD2012', 'Use painting and decorating tools and equipment')`);
   const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) select tenant_id, (select id from auth.users where email = '${admin.email}') from public.cms_course_units where id = '${fileUnit}' returning id`).split("\n")[0];
   const title = `ZZ File Pack ${RUN}`;
@@ -1093,6 +1099,7 @@ test("ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an ext
 
   // the student's profile: the unit row says it too, the reason on hover
   await page.goto(`/admin/students/${s.student}`);
+  await page.getByRole("tab", { name: /^Qualifications/ }).click({ timeout: 30_000 }); // the units are on the Qualifications tab now
   const chip = page.getByTestId("unit-assessment-extended").first();
   await expect(chip).toContainText(`Assessment extended to ${shown}`, { timeout: 30_000 });
   await expect(chip).toHaveAttribute("title", new RegExp(reason.replace(/[()]/g, "\\$&")));
@@ -1515,8 +1522,9 @@ test.describe("ASM-WORKBOOK", () => {
     await expect(list).toHaveCount(0);
     await expect(selectOf(severity)).not.toHaveValue("");
 
-    await page.goto("/admin/lms/completion");
-    const lmsCourse = page.getByRole("combobox", { name: /^Course/ }).first();
+    // Certificates took the place of the completion page and has no course dropdown: Classes keeps one
+    await page.goto("/admin/lms/units");
+    const lmsCourse = page.getByRole("combobox", { name: /Course/ }).first();
     await lmsCourse.click();
     await expect(list).toBeVisible();
     // the search box appears only with more than 7 options (depends on how many courses the lab holds)
@@ -1691,9 +1699,9 @@ test("ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the stu
   // ASM-LINKED-FILES: three uploaded files in Assessments: one linked to the draft A, one to the archived B, one not linked.
   const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) select tenant_id, (select id from auth.users where email = '${admin.email}') from public.cms_course_units where id = '${unitId}' returning id`).split("\n")[0];
   sql(`with f as (insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
-      ('${job}', 'ZZ Pack A ${RUN}.pdf', 'ZZ Pack A ${RUN}.pdf', '${job}/a', 100, 'pdf', 'imported', 'sha-zz-pack-a-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}'),
-      ('${job}', 'ZZ Pack B ${RUN}.pdf', 'ZZ Pack B ${RUN}.pdf', '${job}/b', 100, 'pdf', 'imported', 'sha-zz-pack-b-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}'),
-      ('${job}', 'ZZ Loose Pack ${RUN}.pdf', 'ZZ Loose Pack ${RUN}.pdf', '${job}/c', 100, 'pdf', 'imported', 'sha-zz-pack-c-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}')
+      ('${job}', 'ZZ Pack A ${RUN}.pdf', 'ZZ Pack A ${RUN}.pdf', '${job}/a', 100, 'pdf', 'imported', 'sha-zz-pack-a-${RUN}', jsonb_build_object('category', 'assessment', 'confidentiality', 'student_safe', 'unitCode', (select code from public.cms_course_units where id = '${unitId}'))),
+      ('${job}', 'ZZ Pack B ${RUN}.pdf', 'ZZ Pack B ${RUN}.pdf', '${job}/b', 100, 'pdf', 'imported', 'sha-zz-pack-b-${RUN}', jsonb_build_object('category', 'assessment', 'confidentiality', 'student_safe', 'unitCode', (select code from public.cms_course_units where id = '${unitId}'))),
+      ('${job}', 'ZZ Loose Pack ${RUN}.pdf', 'ZZ Loose Pack ${RUN}.pdf', '${job}/c', 100, 'pdf', 'imported', 'sha-zz-pack-c-${RUN}', jsonb_build_object('category', 'assessment', 'confidentiality', 'student_safe', 'unitCode', (select code from public.cms_course_units where id = '${unitId}')))
       returning id, name, sha256)
     insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at, assessment_id)
     select u.tenant_id, u.id, f.id, replace(f.name, '.pdf', ''), 'assessment', 'staff', false, f.sha256, now(),

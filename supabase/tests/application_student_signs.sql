@@ -7,7 +7,7 @@ create function pg_temp.rto(p text default null) returns void language sql as $r
 create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(464);
+select plan(465);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -1245,6 +1245,7 @@ create temp table rs as select id from hr.sign_templates where name = 'ZZ restor
 select throws_like($$update hr.sign_templates set body_html = '<p>{{letter.student_name}}</p>', version = version + 1 where id = (select id from rs)$$, 'This document is in use: the new version leaves out %', 'LETTER-CLEANUP saving without a detail is still refused after a restore');
 update hr.sign_templates set footer_html = '<p>Page {{page.number}} of {{page.total}} {{institute.phone}}</p>', version = version + 1 where id = (select id from rs);
 select is((select version_minor from hr.sign_templates where id = (select id from rs)) > 0, true, 'LETTER-CLEANUP a change of letterhead details is a minor version');
+select is(hr.document_detail_reason('[Total Pages]') || hr.document_detail_reason('[Page Number]'), '', 'LETTER-CLEANUP page numbers written the older way are page numbers, not an amount (MULTI-TENANT)');
 -- a version with a detail Skyline cannot fill is refused, not archived
 set local session_replication_role = replica;
 insert into hr.sign_template_versions(template_id, version, snapshot) select t.id, 99, to_jsonb(t) || jsonb_build_object('body_html', replace(t.body_html, '</p>', ' {{student.shoe_size}}</p>')) from hr.sign_templates t where name = 'ZZ restore student_offer_letter';

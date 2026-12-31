@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
 create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
 create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
-select plan(585);
+select plan(586);
 -- Backend-driven admin navigation: grants, protection and fail-closed reads.
 select is(has_table_privilege('anon','public.admin_menu_items','select'),false,'menu is not public');
 select is(has_table_privilege('authenticated','public.admin_menu_items','insert'),false,'browser cannot insert menu');
@@ -118,8 +118,11 @@ insert into public.tenant_domains(hostname,tenant_id,verified_at,verification_ev
 set local role authenticated;
 set local request.headers='{"x-tenant-domain":"a.p06.example.test"}';
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
-select is((select count(*)::int from public.admin_menu_items where id='institution'),1,'tenant administrator sees institution');
-select is((select count(*)::int from public.admin_menu_items where id='users'),0,'tenant never sees legacy users');
+-- Owner, 2026-12-31 (DECISIONS 44): every RTO gets the full menu. Was: 1 row 'institution' (the short menu a second RTO used to get); that screen is part of Settings in the full menu.
+select is((select count(*)::int from public.admin_menu_items where id='settings'),1,'an RTO administrator sees the full menu (Settings)');
+-- Owner, 2026-12-31 (DECISIONS 44): was 0; Users is on every RTO's menu now, and lists that RTO's own people only (next case).
+select is((select count(*)::int from public.admin_menu_items where id='users'),1,'an RTO administrator sees Users, as every RTO does');
+select is((select array_agg(email order by email) from public.cms_users),array['admin-a@example.test','editor-a@example.test'],'the user list holds only the people of that RTO');
 select is((select count(*)::int from public.admin_menu_items where id='applications'),1,'reviewer sees admissions');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000004';
 select is((select count(*)::int from public.admin_menu_items where id='institution'),0,'editor cannot see administration');
@@ -848,7 +851,7 @@ select throws_ok($$insert into public.enrollment_registration_evidence(registrat
 select pg_temp.rto('');
 update public.tenants set status='inactive' where id='1a000000-0000-0000-0000-000000000002';
 set local role authenticated;
-select throws_ok($$select public.portal_registration_transition((select id from p0801 where n=2),'cancelled',null,'suspended')$$,'42501',null,'a suspended institution accepts no registration changes');
+select throws_ok($$select public.portal_registration_transition((select id from p0801 where n=2),'cancelled',null,'suspended')$$,'P0002','Registration not found','a suspended institution accepts no registration changes');
 reset role;
 update public.tenants set status='active' where id='1a000000-0000-0000-0000-000000000002';
 -- P08-02 workbench reads, warning, minimized export and audit.
@@ -1389,7 +1392,19 @@ select is(
     ('public.usi_person_hash(jsonb)'),
     ('public.week_monday(date)'),
     ('public.week_monday_on_or_after(date)'),
-    ('public.week_sunday_on_or_after(date)')
+    ('public.week_sunday_on_or_after(date)'),
+    -- MULTI-TENANT (owner, 2026-12-31, DECISIONS 45): each with its reason; here, holiday_shown, may_edit_shared, new_owner, official_on and own_folders lost it.
+    ('public.rto_by_address(text)'), -- the desktop app's first start: name, address and logo of an active RTO whose address is confirmed
+    ('public.rto_profile()'), -- the website's own name, logo, colours and contact details, for the RTO of the page's address only
+    ('tenancy.ctx()'), -- the ownership rules of the public pages ask it which RTO the web address belongs to; answers an RTO number only
+    ('tenancy.pre_request()'), -- runs at the start of every request, signed in or not; answers nothing
+    ('tenancy.request_host()'), -- reads the caller's own web address; used by pre_request and tenant_request_domain
+    ('tenancy.module_blocks(text)'), -- pre_request asks it whether a switched-off module was called
+    ('tenancy.file_here(text, text)'), -- the rules on public pictures ask it whether the file belongs to this RTO; yes or no
+    ('tenancy.file_new(text, text)'), -- the same rules, for a file being added (the public forms' uploads); yes or no
+    ('tenancy.file_owner(text, text)'), -- the same rules; answers an RTO number only
+    ('tenancy.words(text)'), -- puts the RTO's own name in public wording (portal_required_schema)
+    ('tenancy.zone()') -- the RTO's own day (course_enrolment_today, finance_mel_day)
     ) approved(a)
     order by 1),
   '{}'::text[],

@@ -845,5 +845,15 @@ select is(pg_temp.err($$delete from hr.timesheet_log where true$$), 'The history
 select ok(not has_table_privilege('authenticated', 'hr.timesheet_log', 'select') and not has_function_privilege('authenticated', 'hr.timesheet_state(uuid,uuid,jsonb)', 'execute') and not has_function_privilege('authenticated', 'hr.timesheet_fix_one(hr.pay_periods,uuid,jsonb)', 'execute')
  and not has_function_privilege('anon', 'public.hr_timesheets_approve(uuid,uuid[])', 'execute') and not has_function_privilege('anon', 'public.hr_timesheet_fix(uuid,uuid[],jsonb,boolean,boolean)', 'execute') and not has_function_privilege('anon', 'public.hr_timesheet_history(uuid,uuid)', 'execute'), 'only through the checked functions');
 
+-- MULTI-TENANT: Trainer workspace, for staff without a CMS account
+select pg_temp.be(4);
+select is(public.trainer_workspace()->>'staffId', pg_temp.p(4)::text, 'an active employee without a CMS account opens their own workspace');
+select is(public.trainer_workspace()->>'admin', 'false', 'and cannot choose another trainer');
+select is(pg_temp.err(format('select public.trainer_workspace(%L)', pg_temp.p(3))), 'You can open only your own workspace.', 'nor open it by its number');
+set local session_replication_role = replica;
+update hr.staff_profiles set status = 'inactive' where id = pg_temp.p(4);
+set local session_replication_role = origin;
+select is(pg_temp.err('select public.trainer_workspace()'), 'Sign in with your staff account first.', 'an inactive employee is refused');
+
 select * from finish();
 rollback;

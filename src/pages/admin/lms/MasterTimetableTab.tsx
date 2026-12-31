@@ -336,7 +336,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     <CourseHolidaysPanel courseId={courseId} courseCode={courseCode} from={start} to={planTill(start, master.endDate, cycles, plan).till} canEdit={canEdit} />
     {/* // rule-policy: technical weekly-hours-only 2026-12-12 owner (WEEKLY-HOURS-ONLY): unit length from its hours and the hours a week; no configurable value. */}
     {!order.length ? <p className="py-10 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p>
- : <div className="overflow-x-auto rounded-lg border border-background-200">
+ : <div className="relative overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[700px] text-sm">
         <thead className="sticky top-0 z-[1] border-b border-background-200 bg-background-100"><tr>
           <th className={th + " w-10"}>#</th><th className={th}>Unit</th>

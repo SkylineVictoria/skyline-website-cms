@@ -102,6 +102,8 @@ export interface RoomUse { weekday: number; startTime: string; endTime: string; 
   /** SLOT-STATES: pencilled in only (a batch with no students yet); the room is not held. */
   tentative?: boolean }
 export interface RoomAvailability { roomId: string; availability: AvailabilityRow[]; timeOff: TimeOffRow[]; bookings: RoomUse[] }
+/** Rooms and other trainers are for Admins and RTO Managers; everyone else is not asked for them. */
+export const managesResources = async (): Promise<boolean> => (await Promise.all([supabase.rpc("cms_is_admin"), supabase.rpc("cms_is_rto_manager")])).some((r) => r.data === true);
 export const bookingRooms = () => call<{ canEdit: boolean; rooms: BookingRoom[] }>("booking_room_availability", { p_action: "list", p_data: {} });
 export const roomAvailability = (roomId: string) => call<RoomAvailability>("booking_room_availability", { p_action: "get", p_data: { roomId } });
 export const saveRoomAvailability = (roomId: string, availability: AvailabilityRow[], timeOff: TimeOffRow[]) =>

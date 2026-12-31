@@ -98,7 +98,7 @@ export default function BatchCalendarView({ batchId }: { batchId: string }) {
           })}
         </section>;
       })}</div>
-      <div className="hidden overflow-x-auto rounded-lg border border-background-200 sm:block">
+      <div className="relative hidden overflow-x-auto rounded-lg border border-background-200 sm:block">
         <table className="w-full min-w-[700px] text-sm">
           <thead className="border-b border-background-200 bg-background-100"><tr>
             <th className={th + " w-10"}>#</th><th className={th}>Unit</th>

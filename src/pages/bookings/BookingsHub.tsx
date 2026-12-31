@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import {
-  bookingDirectory, bookingMe, bookingRooms, bookingTrainers, roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, cancelBooking, deleteMeetingType, downloadIcs, formatWhen, rescheduleBooking, saveBookingHost, saveMeetingType, suggestHandle, timezones, viewerTimezone,
+  bookingDirectory, bookingMe, bookingRooms, managesResources, bookingTrainers, roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, cancelBooking, deleteMeetingType, downloadIcs, formatWhen, rescheduleBooking, saveBookingHost, saveMeetingType, suggestHandle, timezones, viewerTimezone,
   type AvailabilityRow, type BookingMe, type BookingRoom, type BookingTrainer, type BookingRow, type DirectoryHost, type MeetingType, type TimeOffRow,
 } from "@/lib/bookingApi";
 import BookingCardDrawer from "./BookingCardDrawer";
@@ -59,7 +59,10 @@ export default function BookingsHub() {
   const [rooms, setRooms] = useState<{ canEdit: boolean; rooms: BookingRoom[] } | null>(null);
   const [trainers, setTrainers] = useState<{ canEdit: boolean; trainers: BookingTrainer[] } | null>(null);
   const load = useCallback(async () => { try { setMe(await bookingMe()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Bookings could not be loaded."); } }, []);
-  useEffect(() => { void load(); bookingRooms().then(setRooms).catch(() => setRooms(null)); bookingTrainers().then(setTrainers).catch(() => setTrainers(null)); }, [load]);
+  useEffect(() => { void load(); void managesResources().then((yes) => {
+    if (!yes) return;
+    bookingRooms().then(setRooms).catch(() => setRooms(null)); bookingTrainers().then(setTrainers).catch(() => setTrainers(null));
+  }); }, [load]);
   const [sharing, setSharing] = useState(false);
   const done = (next: BookingMe, message: string) => { setMe(next); setNotice(message); setError(""); };
   const fail = useCallback((e: unknown) => { setNotice(""); setError(e instanceof Error ? e.message : "That did not work. Please try again."); }, []);

@@ -18,6 +18,7 @@ import { menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/a
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
 import { attendanceWaiting, useApprovals } from "@/lib/approvals";
+import { adminOnly } from "@/router/adminOnly";
 import { needsTotal, refreshNeedsAction, useNeedsAction } from "@/lib/needsAction";
 import { AppMenuItems } from "@/components/portal/InstallAppPrompt";
 
@@ -458,7 +459,13 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   const attendance = attendanceWaiting(approvals);
   const badged = (entries: Entry[]): Entry[] => entries.map((e) => (e.id === "staff-attendance" ? { ...e, badge: attendance || undefined } : e.children ? { ...e, children: badged(e.children) } : e));
   // MULTI-TENANT: a part that is switched off for the organisation has no entry, and a group left empty goes too
-  const inUse = (entries: Entry[]): Entry[] => entries.filter((e) => routeOn(e.route)).map((e) => (e.children ? { ...e, children: inUse(e.children) } : e)).filter((e) => e.route || !e.children || e.children.length > 0);
+  // and an Editor is not offered a page that only an Admin can open; the links under it that do open stay
+  const inUse = (entries: Entry[]): Entry[] => entries.flatMap((e): Entry[] => {
+    if (!routeOn(e.route)) return [];
+    const children = e.children && inUse(e.children), related = e.related && inUse(e.related);
+    if (user?.role !== "Admin" && adminOnly(e.route)) return [...(related ?? []), ...(children ?? [])];
+    return e.route || !children || children.length ? [{ ...e, children, related }] : [];
+  });
   const menu = inUse(trainerOnly ? trainerMenu : badged(arranged(standardMenu, layout)));
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);

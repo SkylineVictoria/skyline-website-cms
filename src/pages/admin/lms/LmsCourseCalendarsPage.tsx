@@ -114,7 +114,8 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" }) {
       {[...CALENDARS, { ...UNITS_PREREQ, label: unitsLabel }].map((c) => { const on = unitsTab ? c.load === "units-prereq" : c.load === load;
         return <button key={c.load} type="button" aria-current={on ? "page" : undefined} onClick={() => setParams((p) => { p.set("load", c.load); return p; }, { replace: true })}
           className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm ${on ? "bg-primary-50 font-semibold text-primary-700 shadow-[inset_3px_0_0_var(--tw-shadow-color)] shadow-primary-600" : "font-medium text-foreground-800 hover:bg-background-100"}`}>
-          {c.label}{c.hours ? <span className="text-xs font-medium text-foreground-500">{c.hours} h</span> : null}</button>; })}
+          {/* // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): shows the hours text once; no configurable value. */}
+          {c.label}{c.hours ? <span className="text-xs font-medium text-foreground-500">{c.hours}</span> : null}</button>; })}
     </nav> : null}
     <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
       {kind === "master" ? <h2 className="mb-4 font-heading text-lg font-bold text-foreground-950">{calName}</h2> : null}

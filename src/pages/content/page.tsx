@@ -3,6 +3,7 @@ import HtmlContent from "@/components/feature/HtmlContent";
 import LoadingState from "@/components/ui/LoadingState";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
+import { rtoCodes } from "@/lib/rto";
 import { breadcrumbSchema, siteName } from "@/data/seo";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 
@@ -14,7 +15,7 @@ function buildDescription(page: ContentPageData): string {
       ? `${paragraphBlock.paragraphs[0].slice(0, 165).trim()}...`
       : paragraphBlock.paragraphs[0];
   }
-  return `${page.title} — ${siteName}, RTO 45989 and CRICOS 04114B, Melbourne.`;
+  return `${page.title} — ${[siteName, rtoCodes(" and ")].filter(Boolean).join(", ")}.`;
 }
 
 export default function ContentPageRoute({ data: page }: { data: ContentPageData }) {

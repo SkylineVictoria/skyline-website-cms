@@ -8,8 +8,10 @@ import AxcelerateImportCentre from "@/pages/admin/integrations/AxcelerateImportC
 import TestingModePage from "@/pages/admin/integrations/TestingModePage";
 import ApplicationStatusesPage from "@/pages/admin/ApplicationStatusesPage";
 import { Navigate } from "react-router-dom";
+import type { ReactElement } from "react";
 import type { RouteObject } from "react-router-dom";
 import { registerDrawerRoutes } from "@/router/recordDrawerCore";
+import { registerAdminPages } from "@/router/adminOnly";
 import { DrawerEscape, DrawerScreen } from "@/router/recordDrawer";
 import { AgencyAssessmentInDrawer, AssessmentInDrawer, StudentInDrawer } from "@/router/drawerRecords";
 import SiteLayout from "@/components/feature/SiteLayout";
@@ -579,5 +581,13 @@ registerDrawerRoutes("agency", [
   { path: "/agency/users", element: <DrawerScreen area="agency"><AdminUsersPage /></DrawerScreen> },
 ]);
 registerDrawerRoutes("staff", [markingRoute]);
+
+// the menu asks this list, so it never offers a page the person cannot open
+const guarded = (route: RouteObject): boolean => (route.element as ReactElement | null | undefined)?.type === RequireAdmin;
+const cmsPages = (list: RouteObject[], base: string, inside: boolean): { path: string; admin: boolean }[] => list.flatMap((route) => {
+  const path = route.path ? (route.path.startsWith("/") ? route.path : `${base}/${route.path}`) : base, admin = inside || guarded(route);
+  return [...(route.element && (route.path || route.index) ? [{ path, admin }] : []), ...cmsPages(route.children ?? [], path, admin)];
+});
+registerAdminPages(cmsPages(routes.filter((route) => route.path === "/admin"), "", false));
 
 export default routes;

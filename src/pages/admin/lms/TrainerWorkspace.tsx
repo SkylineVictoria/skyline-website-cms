@@ -61,7 +61,8 @@ export default function TrainerWorkspace({ markTo = "/staff/assessments", attend
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-heading text-2xl font-bold text-foreground-950">Trainer workspace</h1>
-          <p className="text-sm text-foreground-600">{data?.name ? `${data.name}: ` : ""}classes, attendance and marking to do, and each student's units and results.</p>
+          {/* // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the line under the title; no configurable value. */}
+          <p className="text-sm text-foreground-600">{data?.name ? `${data.name}: classes` : "Classes"}, attendance and marking to do, and each student's units and results.</p>
         </div>
         {data?.admin ? <label className="text-sm font-semibold text-foreground-700">Trainer{" "}
           <SearchableSelect value={staff || data.staffId || ""} onChange={(e) => setStaff(e.target.value)} className="ml-1 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm">

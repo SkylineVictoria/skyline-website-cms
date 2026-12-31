@@ -218,7 +218,11 @@
     color: oklch(var(--foreground-950));
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-wrap: break-word; /* a long email or link breaks instead of making the page wider than a phone */
   }
+
+  /* a heading only for screen readers stays inside its table, so a wide table scrolls in its own box and the page does not get wider */
+  :where(th, td):has(> .sr-only) { position: relative; }
 
   h1,
   h2,

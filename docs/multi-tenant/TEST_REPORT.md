@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 88 tests: 87 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 91 tests: 90 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -69,6 +69,7 @@ Totals: 88 tests: 87 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | All | suspended RTO | a suspended RTO's address names nobody | PASS | 1,688 answers, 0 hits after 20270302180000 (before: SLIT's name on the enquiry page and the sign-up form) |
 | All | Admin, agent, student, trainer, visitor | Search, lists and exports asked for the people of the other two organisations, on the own and the other address | PASS | BRANCH, 25 search functions and 4 exports, 7,156 requests, 0 answers with another organisation's people; own people found |
 | All | Admin, agent, student, trainer, visitor | Private files of another organisation: signed link, download, public address, picture service, details, copy, list | PASS | BRANCH, 8 doors, every one refused or empty |
+| SLIT, Harbour, Outback | admin, agent, student | Addresses of another organisation's records typed by hand (application, student, course, batch, Qualification, employee, invoice, form) | PASS | 51 addresses in 5 walks on the BRANCH: not found or an empty list each time, nothing of the other organisation on the screen |
 
 ## Automatic
 | RTO | Role | Test | Result | Evidence |
@@ -109,6 +110,7 @@ Totals: 88 tests: 87 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | All | every role | phase2_storage_policy.sql after the grants were tidied | PASS | 553/553 |
+| all | 22 sign-ins and visitor at 5 addresses | Every private storage area on the BRANCH: own files readable, other organisations' files never | PASS | filep2.sql on the BRANCH, rolled back: 71 combinations, other = 0 in every one; a visitor and an unknown or suspended address read nothing |
 
 ## Assessment
 | RTO | Role | Test | Result | Evidence |
@@ -169,6 +171,11 @@ Totals: 88 tests: 87 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | SLIT | employee | Tax step of staff onboarding: Foreign resident, then Continue | PASS | found and fixed: the reply to an earlier save put the old answer back and Continue did nothing (main too) |
 | SLIT | admin | Attendance week and month with 138 employees | PASS | month 24.8 s to 9.2 s, week 5.3 s to 3.4 s, identical answers (md5); migration 20270302230000 |
 
+## Screens
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT, Harbour, Outback | trainer, employee, student, agent, consultant, editor, platform | Every screen of each role, with tabs and phone width (14 walks, 454 screens on the BRANCH) | PASS | found and fixed: Trainer workspace refused trainers without a CMS account (main too); 26 of an editor's 50 menu items led back to the start page (main too); a student was listed as a consultant of the agency (main too); SLIT's RTO number on every organisation's Set a new password page; long email wider than a phone (main too); refused requests on Bookings (main too) |
+
 ## Changed expected answers
 
 Tests whose expected answer was changed, with the owner's decision that asked for it.
@@ -210,3 +217,4 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | assessments: workbook tests | The unit ends 31 December 2026 | The unit ends 90 days from today | The fixed day had come; late work is refused |
 | qualification: link to one Qualification | /admin/qualifications/<id> opens its own page | It opens the student's record at that Qualification | STUDENT-FOUR-FOLDERS |
 | multi-tenant: first administrator | "Set your password", then signs in again | "Set a new password", then straight in | The CMS password page |
+| test-public-assistant-local-acceptance | one 190-letter line in the made-up PDF; fixed lab name; no organisation | lines of 70 letters; lab and organisation can be named | the PDF reader leaves out text beyond the page edge; the platform refuses a call without an organisation |

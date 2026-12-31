@@ -238,12 +238,13 @@ export async function deleteAgency(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-/** Members of one agency (visible to that agency's admin, or SLIT Admin). */
+/** The people who work at one agency (visible to that agency's admin, or SLIT Admin). */
 export async function listAgencyMembers(agencyId: string): Promise<AgencyMemberRow[]> {
   const { data, error } = await supabase
     .from("agency_memberships")
     .select("role, status, portal_profiles(id, full_name, email)")
-    .eq("agency_id", agencyId);
+    .eq("agency_id", agencyId)
+    .neq("role", "student"); // a student whose application came through the agency is not one of its people
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => {
     const profiles = (row as unknown as { portal_profiles?: Record<string, unknown> | Record<string, unknown>[] | null }).portal_profiles;

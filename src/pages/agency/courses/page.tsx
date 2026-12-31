@@ -47,7 +47,7 @@ export default function AgencyCoursesPage() {
           className="w-72 rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm" data-testid="agency-courses-search" />
       </div>
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-      {rows === null ? <p className="text-sm text-foreground-600">Loading courses…</p> : !rows.length ? <p className="text-sm text-foreground-600" data-testid="agency-courses-empty">No courses yet.</p> : (
+      {rows === null ? (error ? null : <p className="text-sm text-foreground-600">Loading courses…</p>) : !rows.length ? <p className="text-sm text-foreground-600" data-testid="agency-courses-empty">No courses yet.</p> : (
         <div className="overflow-x-auto rounded-card border border-background-200">
           <table className="w-full text-left text-sm">
             <thead className="bg-background-100 text-xs uppercase text-foreground-600"><tr>

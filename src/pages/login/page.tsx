@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { checkSession, retryUntil, type SessionCheck } from "@/lib/authSession";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { AdminLoading, Button, Field, TextInput } from "@/pages/admin/components/ui";
-import { otherRto, rto } from "@/lib/rto";
+import { otherRto, rto, rtoCodes } from "@/lib/rto";
 import { readCachedBrand, tenantBrandKey } from "@/lib/brandCache";
 import { tenantThemeStyle } from "@/lib/tenantTheme";
 import type { PortalAccessState } from "@/pages/agency/lib/applicationAccess";
@@ -78,7 +78,7 @@ export default function LoginPage() {
   // Another organisation shows its own logo, name and colours; the first one keeps its built-in look.
   const brand = useMemo(() => (otherRto() ? readCachedBrand(tenantBrandKey()) : null), []);
   const brandName = rto().name;
-  const codes = [rto().rto && `RTO ${rto().rto}`, rto().cricos && `CRICOS ${rto().cricos}`].filter(Boolean).join(" · ");
+  const codes = rtoCodes();
   const themeStyle = useMemo<CSSProperties>(() => {
     if (!brand) return {};
     const { "--font-heading": _h, "--font-body": _b, "--font-label": _l, ...colours } = tenantThemeStyle({ primaryColor: brand.primary, accentColor: brand.accent, headingFont: "system-ui", bodyFont: "system-ui" }) as Record<string, string>;

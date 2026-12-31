@@ -1,4 +1,5 @@
 import { brandText } from "@/lib/brandText";
+import { rtoCodes } from "@/lib/rto";
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "@/pages/admin/lib/authContext";
@@ -77,7 +78,7 @@ export default function AdminSetPasswordPage() {
             credentials are no longer valid once you set a new one.
           </p>
         </div>
-        <p className="text-xs text-background-50/70">RTO 45989 &middot; CRICOS 04114B</p>
+        <p className="text-xs text-background-50/70">{rtoCodes()}</p>
         <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-background-50/10" />
         <div className="pointer-events-none absolute -bottom-24 right-10 h-72 w-72 rounded-full bg-background-50/10" />
       </div>

@@ -7915,3 +7915,31 @@ test("COMPLIANCE-NO-MISS: USI, refunds, PRISMS no-shows, attendance and progress
   const all = cc.complianceItems(base as never);
   assert.deepEqual(all.filter((i) => i.state !== "ok").map((i) => i.id).sort(), ["annual", "avetmiss-81", "overseas", "spam"], "with nothing wrong, only the four a person must check are not OK");
 });
+
+// COMPLIANCE-VALUES (owner 2026-12-31): the values an Admin can change on Compliance > Rules, with the regulator's defaults and the law's limits
+test("COMPLIANCE-VALUES: a value reads in plain words, shows what the law allows, and a looser value is refused before saving", async () => {
+  const cv = await import("../src/lib/complianceValues.ts");
+  const v = (o: object) => ({ key: "k", label: "L", area: "A", value_type: "integer", value: 10, default_value: 10, unit: "working days after it is lodged", help: null, needs_verification: true, verified_at: null, updated_at: null, limit_kind: "max", limit_value: 10, source: "S", source_url: null, ...o }) as never;
+  assert.equal(cv.valueText(v({}), 10), "10 working days");
+  assert.equal(cv.valueText(v({ unit: "% of scheduled contact hours", value_type: "number" }), 80), "80%");
+  assert.equal(cv.valueText(v({ value_type: "text", unit: null }), "permanent"), "permanent");
+  assert.equal(cv.valueText(v({ value_type: "boolean" }), true), "Yes"); assert.equal(cv.valueText(v({}), null), "Not set");
+  assert.equal(cv.limitText(v({})), "At most 10 working days by law: you can make it shorter");
+  assert.equal(cv.limitText(v({ limit_kind: "min", limit_value: 20 })), "At least 20 working days by law: you can make it longer");
+  assert.equal(cv.limitText(v({ limit_kind: null, limit_value: null })), "");
+  assert.equal(cv.valueProblem(v({}), "5"), ""); assert.equal(cv.valueProblem(v({}), "10"), "");
+  assert.match(cv.valueProblem(v({}), "11"), /at most 10 working days\. You can make it shorter, not longer/);
+  assert.match(cv.valueProblem(v({}), "0"), /at most 10/, "zero days is not a time limit");
+  assert.match(cv.valueProblem(v({ limit_kind: "min", limit_value: 20 }), "19"), /at least 20 working days\. You can make it longer, not shorter/);
+  assert.equal(cv.valueProblem(v({ limit_kind: "min", limit_value: 20 }), "25"), "");
+  assert.equal(cv.valueProblem(v({}), "2.5"), "Enter a whole number."); assert.equal(cv.valueProblem(v({}), ""), "Enter a number."); assert.equal(cv.valueProblem(v({}), "abc"), "Enter a number.");
+  assert.equal(cv.valueProblem(v({ value_type: "number", limit_kind: null, limit_value: null }), "82.5"), "");
+  assert.equal(cv.isDefault(v({})), true); assert.equal(cv.isDefault(v({ value: 5 })), false);
+  const cc = await import("../src/lib/complianceCheck.ts");
+  const base = { today: "2026-12-31", year: 2026, provider: { legalName: "X", abn: "1", rto: "1", cricos: "1" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 }, agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 2, certificateDays: 21, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
+    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0 };
+  assert.match(cc.complianceItems(base as never).find((i) => i.id === "certificates")!.detail, /2 completed students waiting more than 21 days/, "the certificates check uses the days set");
+  const panel = read("src/pages/admin/compliance/ValuesPanel.tsx");
+  assert.match(panel, /<Drawer title=\{v\.label\}/, "a value opens in a drawer, not a page or popup"); assert.match(panel, /useDataChanged\(load\)/);
+  assert.match(read("src/pages/admin/compliance/RulesTab.tsx"), /<ValuesPanel admin=\{list\.access\.admin\}/, "it is on Compliance > Rules");
+});

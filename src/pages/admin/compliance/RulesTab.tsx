@@ -10,6 +10,7 @@ import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import SignatureInput from "@/components/signing/SignatureInput";
 import { VisaStepsDrawer } from "@/components/compliance/RuleGate";
+import ValuesPanel from "./ValuesPanel";
 import { useDataChanged } from "@/lib/liveData";
 import { mySavedSignature } from "@/lib/compliancePolicies";
 import {
@@ -50,6 +51,10 @@ export default function RulesTab({ open, onOpen, onClose }: { open: string | nul
     <section className="space-y-6" data-testid="rules-tab">
       <p className="text-sm text-foreground-700">Each rule stops a record moving into a wrong state. Every screen, import and direct call is checked by the same rule in the database. All rules start on Warn; only the CEO can sign a change to Block, one rule at a time.</p>
       {waiting.length ? <CeoPanel waiting={waiting} ceo={list.access.ceo} onDone={load} /> : null}
+
+      {/* // rule-policy: technical compliance-values 2026-12-31 owner (COMPLIANCE-VALUES): display / steps of the compliance values; the database checks the law's limit; no configurable value. */}
+      {/* COMPLIANCE-VALUES (owner 2026-12-31): the times and limits an Admin can change, with the regulator's defaults */}
+      <ValuesPanel admin={list.access.admin} readOnly={list.access.switchView} open={open} onOpen={onOpen} onClose={onClose} />
 
       <div>
         <h3 className="mb-2 font-heading text-base font-semibold text-foreground-950">All rules</h3>

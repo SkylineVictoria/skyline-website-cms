@@ -18,6 +18,7 @@ export interface ComplianceFacts {
   prismsOverdue: number;                   // open PRISMS / qualification tasks past due
   // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
   certificatesOverdue: number | null;      // completed over 30 days ago, no award issued (null: could not be read)
+  certificateDays?: number;                // COMPLIANCE-VALUES: the days set on Compliance > Rules (30 by default)
   under18Coe: number;                      // CoE students under 18 today
   avetmissProblems: number | null;         // this year's AVETMISS problems
   deleteSwitchOn: boolean | null;          // testing.allow_delete_students_courses
@@ -101,7 +102,7 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
       state: f.commissionBanVerified == null ? "watch" : f.commissionBanVerified ? "ok" : "fix", detail: f.commissionBanVerified == null ? "Could not be checked" : f.commissionBanVerified ? "Rule verified; commissions checked automatically" : "Rule not verified yet: every commission is held for a manual decision", go: "/admin/finance/commissions", goLabel: "Commissions › Compliance" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "certificates", area: "Certification", rule: "Certificates issued within 30 calendar days of completion (fees paid)", source: "Credential Policy; ASQA practice guide 2025",
-      state: f.certificatesOverdue == null ? "watch" : f.certificatesOverdue ? "fix" : "ok", detail: f.certificatesOverdue == null ? "Could not be checked" : f.certificatesOverdue ? `${plural(f.certificatesOverdue, "completed student")} waiting more than 30 days` : "None overdue", go: "/admin/lms/completion", goLabel: "Certificates" },
+      state: f.certificatesOverdue == null ? "watch" : f.certificatesOverdue ? "fix" : "ok", detail: f.certificatesOverdue == null ? "Could not be checked" : f.certificatesOverdue ? `${plural(f.certificatesOverdue, "completed student")} waiting more than ${f.certificateDays ?? 30} days` : "None overdue", go: "/admin/lms/completion", goLabel: "Certificates" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "records", area: "Records", rule: "Student records kept 2 years after they stop; certificate records 30 years", source: "ESOS s21; Compliance Requirements 2025",
       state: f.deleteSwitchOn ? "watch" : "ok", detail: f.deleteSwitchOn ? "Protected: real students with a CoE, certificate or results cannot be deleted. Testing delete is still switched on (turn it off at go-live)" : "Protected: real students with records cannot be deleted", go: "/admin/business-rules", goLabel: "Business rules" },

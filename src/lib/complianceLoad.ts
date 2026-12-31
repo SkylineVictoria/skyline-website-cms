@@ -38,11 +38,12 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
     // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): the server counts over every student; a failed read is shown as not checked; no configurable value.
     const fx = facts.error ? null : (facts.data as Row | null);
     const n = (k: string): number | null => (fx && fx[k] != null ? Number(fx[k]) : null);
-    const [agenciesExpired, certificatesOverdue] = await Promise.all([
-      count(supabase.from("agencies").select("id", { count: "exact", head: true }).eq("status", "Active").eq("is_direct", false)
-        .or(`agreement_status.neq.signed,agreement_expiry_date.is.null,agreement_expiry_date.lt.${today}`)),
-      count(supabase.from("intake_enrolments").select("id", { count: "exact", head: true }).is("archived_at", null).is("award_issued_date", null).lt("actual_completion_date", d30)),
-    ]);
+    // rule-policy: technical compliance-values 2026-12-31 owner (COMPLIANCE-VALUES): display / steps of the compliance values; the database checks the law's limit; no configurable value.
+    const agenciesExpired = await count(supabase.from("agencies").select("id", { count: "exact", head: true }).eq("status", "Active").eq("is_direct", false)
+      .or(`agreement_status.neq.signed,agreement_expiry_date.is.null,agreement_expiry_date.lt.${today}`));
+    // COMPLIANCE-VALUES: completed students waiting longer than the set days (Compliance > Rules > Issue a certificate within), counted by the server
+    // rule-policy: technical compliance-values 2026-12-31 owner (COMPLIANCE-VALUES): display / steps of the compliance values; the database checks the law's limit; no configurable value.
+    const certificatesOverdue = n("certificatesOverdue"), certificateDays = n("certificateDays") ?? undefined;
     // every CoE student, counted by the server (no 300 limit): contact details (Std 3.5), emergency contact, under 18, OSHC to course end
     const oshcShort = n("oshcShort"), contactMissing = n("contactMissing"), emergencyMissing = n("emergencyMissing");
     const prismsOverdue = n("prismsOverdue") ?? 0, under18Coe = n("under18Coe") ?? 0;
@@ -117,7 +118,7 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       peopleInControl: { active: active.length, declaredThisYear: fp.ok ? active.length : active.filter((p) => p.declared_on && p.declared_on >= `${year}-01-01`).length },
       // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
       agenciesExpired, commissionBanVerified: fx ? fx.onshoreTransferRule === "verified" : null,
-      prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
+      prismsOverdue, certificatesOverdue, certificateDays, under18Coe, avetmissProblems,
       deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys, casesUnread,
       // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
       noShows: n("noShows"), resumeDue: n("resumeDue"), usiWaiting: n("usiWaiting"), usiAwarded: n("usiAwarded"), refundsOpen: n("refundsOpen"), refundsOverdue: n("refundsOverdue"),

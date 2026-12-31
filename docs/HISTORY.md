@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-31 COMPLIANCE-VALUES: the times and limits compliance uses are values an Admin changes on Compliance › Rules, with the regulator's defaults (migration 20261231020000, no Edge Function)
+Owner: "create rules which admin can change and insert default values given by ASQA ... under Compliance, Rules tab".
+- Compliance › Rules has a new section "Values you can change": 15 values, each with the regulator's default, the college's value, what the law allows, its source (official links only) and whether a person has checked it. A value opens in a drawer (?open=value:<key>): Save, Back to the default, I checked it against the law. Admin only; everyone else reads.
+- Six values that were fixed in code are now settings, with the same numbers, so nothing changes until an Admin changes one: start a complaint or appeal (10 working days), decide a transfer release (10 working days), answer a privacy request (30 days), assess a suspected data breach (30 days), record a critical incident's action (2 working days), issue a certificate (30 days). The nine that existed (PRISMS days, appeal window, attendance and progress limits, record keeping, AVETMISS release) gained a default and a source.
+- Where the law sets a number the database refuses a looser value and says why: complaint start at most 10 working days, appeal window at least 20 working days, privacy request and data breach at most 30 days, certificate at most 30 days. Values with no legal number are the college's own.
+- The register's due dates and the certificates count read the values. A change applies to records saved from now on; saved cases keep their dates. Each change is in the audit log.
+- Every value starts "To verify": the defaults are the numbers this system already used, with the law named beside them. They were NOT checked against the current legislation by this change; a person at the college does that and presses the button. The PRISMS days and the attendance / progress limits have no hard limit set here, because the right number depends on the college's circumstances.
+- Not done: validation years, refund days and trainer currency are not on this list yet (their code reads other settings); the older LMS › Setup compliance page still shows the same nine values.
+- Rules added (4, fixedRules COMPLIANCE-VALUES): changed on Compliance › Rules by an Admin; stricter than the law, never looser; To verify until a person checks it; applies to records saved from now on.
+- rules-register: COMPLIANCE-VALUES
+
 ## 2026-12-31 COMPLIANCE-NO-MISS: every obligation on the Compliance overview is counted, and a failed read never shows as met (migration 20261231010000, no Edge Function)
 Owner: "check how many are must to follow and create rules so nothing gets missed".
 - The overview has 39 obligations, each citing its law. 35 are now counted from the records; 4 cannot be counted and always ask a person (yearly reports, personal information sent overseas, marketing messages, AVETMISS 8.1).

@@ -5797,6 +5797,46 @@ test("FORM-WORDING-SHOWN: a person sees the form's wording, signs under its decl
   sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
 });
 
+test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the default comes back", async ({ page }) => {
+  test.setTimeout(120_000);
+  const admin = await createAdmin("compliance-values");
+  sql(`update public.compliance_settings set value = default_value, needs_verification = true where key = 'complaints.start_working_days'`);  // lab only: earlier runs
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/compliance?tab=rules");
+  await expect(page.getByTestId("values-table")).toBeVisible({ timeout: 40_000 });
+  const row = page.getByTestId("value-row-complaints.start_working_days");
+  await expect(row).toContainText("Start assessing a complaint or appeal within");
+  await expect(row).toContainText("At most 10 working days by law");
+  await expect(row).toContainText("National Code 2018, Standard 10");
+  await expect(row).toContainText("To verify");
+  await page.getByTestId("value-open-complaints.start_working_days").click();
+  await expect(page.getByTestId("value-drawer")).toBeVisible();
+  await expect(page).toHaveURL(/open=value(:|%3A)complaints\.start_working_days/);   // a drawer over the screen, kept in the address
+  await expect(page.getByTestId("value-default")).toHaveText("10 working days");
+  await page.getByTestId("value-input").fill("15");
+  await expect(page.getByTestId("value-problem")).toContainText("at most 10 working days");
+  await expect(page.getByTestId("value-save")).toBeDisabled();
+  await page.getByTestId("value-input").fill("5");
+  await page.getByTestId("value-save").click();
+  await expect(page.getByTestId("value-done")).toContainText("Saved");
+  expect(sql(`select value #>> '{}' from public.compliance_settings where key = 'complaints.start_working_days'`)).toBe("5");
+  await expect(page.getByTestId("value-now-complaints.start_working_days")).toContainText("5 working days");   // the table behind the drawer shows it, in place
+  await expect(page.getByTestId("value-now-complaints.start_working_days")).toContainText("Changed");
+  await page.getByTestId("value-reset").click();
+  await expect(page.getByTestId("value-done")).toContainText("The default is back");
+  expect(sql(`select value #>> '{}' from public.compliance_settings where key = 'complaints.start_working_days'`)).toBe("10");
+  await page.getByTestId("value-verify").click();
+  await expect(page.getByTestId("value-done")).toContainText("Marked as verified");
+  expect(sql(`select needs_verification::text || '|' || (verified_by is not null)::text from public.compliance_settings where key = 'complaints.start_working_days'`)).toBe("false|true");
+  await expect(page.getByTestId("rules-table")).toBeVisible();   // the five gate rules are still on the tab
+  // COMPLIANCE-NO-MISS: the Overview counts from the server and shows the new course progress check
+  await page.goto("/admin/compliance");
+  await expect(page.getByTestId("compliance-tiles")).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId("needs-action")).toContainText("Provider details held by ASQA and CRICOS are accurate and complete", { timeout: 40_000 });   // the checks have loaded
+  await expect(page.getByText("Could not be checked")).toHaveCount(0);   // every count was read
+});
+
 test("POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI", async ({ page }) => {
   test.setTimeout(120_000);
   const admin = await createAdmin("policy-ready");

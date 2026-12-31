@@ -10,7 +10,7 @@ import {
 // confirmation dialog (withdraw, deactivate, reactivate, reject, reopen, links), failed emails with Retry, and the status history.
 /** SHOTS_DIR set: pictures with made-up people. */
 const pictures = async (page: Page, name: string) => { const dir = process.env.SHOTS_DIR; if (!dir) return; mkdirSync(dir, { recursive: true }); await page.waitForTimeout(700); await page.screenshot({ path: path.join(dir, `${name}.png`) }); };
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 test.beforeEach(() => { resetRateLimits(); });
 test.afterEach(async () => { await setHrMailMode("ok"); });
 

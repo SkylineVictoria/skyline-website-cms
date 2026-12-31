@@ -402,6 +402,8 @@ async function up() {
     if (!ready) await new Promise((r) => setTimeout(r, 1000));
   }
   if (!ready) throw new Error("the Edge Functions did not come up (staff-register OPTIONS)");
+  // MULTI-TENANT: an address nobody registered is refused, so the lab's own addresses are SLIT's
+  psql("insert into public.tenant_domains(hostname, tenant_id, verified_at, verification_evidence) select h, id, now(), 'lab' from public.tenants, unnest(array['127.0.0.1','localhost']) h where is_founding on conflict do nothing;");
   const migrated = psql("select count(*) from supabase_migrations.schema_migrations;");
   console.log(`Lab up: API ${lab.apiUrl}, mail ${lab.mailUrl}, ${migrated} migrations applied, functions served. Keys: ${labFile}`);
 }

@@ -1,3 +1,6 @@
+// The styles come with the page itself, not with the app: they ask Google for the letters, and a network that blocks Google (schools, offices, some
+// countries) would otherwise count as "the app did not arrive" and nobody could open the site.
+import './index.css'
 import { askRto, openRto, type RtoState } from './lib/rto'
 
 /**

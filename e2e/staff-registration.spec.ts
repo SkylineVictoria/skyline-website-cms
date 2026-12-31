@@ -3,7 +3,7 @@ import { PDF, pdfFor, applyAsStaff, candidateAction, createAdmin, createEditor, 
 
 // Staff enrolment v2 end to end, against the LOCAL lab stack only (scripts/lab/staff-lab.mjs e2e): the public form without a login,
 // onboarding by emailed link, the admin review, the offer signed on the page, activation by the Auth invite, and My HR.
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 test.beforeEach(() => { resetRateLimits(); });
 
 // Students only (885a0598, 2026-11-12): "Enroll now" has no staff form any more. Staff apply on Careers (its own journey below) or are added by SLIT.

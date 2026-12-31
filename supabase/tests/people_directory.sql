@@ -141,11 +141,20 @@ select is((select string_agg(n || ':' || public.account_inactive(pg_temp.u(n)), 
 select is(pg_temp.setpw(2, 'new'), 'saved', 'an active person''s password is saved');
 select is(pg_temp.setpw(3, 'new'), 'This login is inactive. Its password cannot be changed.', 'an inactive login cannot change or reset its password, also straight at the sign-in table');
 select is(pg_temp.setpw(3, 'old'), 'saved', 'an update that leaves the password as it is passes');
+-- the sign-in service names no organisation: the guard must hold without one
+create function pg_temp.nobody() returns void language sql as $n$ select set_config('zz.claims', coalesce(current_setting('request.jwt.claims', true), ''), true), set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.tenant_id', '', true) $n$;
+select pg_temp.nobody();
+select is(pg_temp.setpw(3, 'new'), 'This login is inactive. Its password cannot be changed.', 'an inactive login is refused when no organisation is named (the sign-in service)');
+select is(pg_temp.setpw(2, 'newer'), 'saved', 'and an active person''s password is still saved');
+select pg_temp.rto(), set_config('request.jwt.claims', current_setting('zz.claims'), true);
 
 -- an Admin opens person 2 in Switch view
 insert into public.admin_view_events(kind, admin_auth_user, admin_name, target_auth_user, target_name) values ('staff', pg_temp.u(1), 'Zz Admin', pg_temp.u(2), 'Zz PwB');
 insert into auth.sessions(id, user_id, created_at, updated_at) values ('7f0000c0-0000-0000-0000-000000000001', pg_temp.u(2), now(), now()), ('7f0000c0-0000-0000-0000-000000000002', pg_temp.u(2), now() - interval '1 day', now()),
  ('7f0000c0-0000-0000-0000-000000000003', pg_temp.u(1), now(), now());
+select pg_temp.nobody();
+select is(pg_temp.setpw(2, 'viewer'), 'Only the person can change their own password.', 'Switch view cannot change the password when no organisation is named (the sign-in service)');
+select pg_temp.rto(), set_config('request.jwt.claims', current_setting('zz.claims'), true);
 select is(public.account_password_state(pg_temp.u(2), '7f0000c0-0000-0000-0000-000000000001')->>'switched', 'true', 'the Admin''s session is known as Switch view');
 select is(public.account_password_state(pg_temp.u(2), '7f0000c0-0000-0000-0000-000000000002')->>'switched', 'false', 'the person''s own session is not');
 insert into auth.sessions(id, user_id, created_at, updated_at) values ('7f0000c0-0000-0000-0000-000000000004', pg_temp.u(2), now(), now());

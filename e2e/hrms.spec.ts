@@ -10,7 +10,7 @@ import { createAdmin, pick, pressNextTooOften, resetRateLimits, setHrMailMode, s
  * and puts the test employees on them: the period that holds "today" exists for both. The manager and the employee are two
  * people (a decision on one's own record is refused), and the admin is a CMS admin without a staff record.
  */
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 test.beforeEach(() => { resetRateLimits(); });
 test.afterEach(async () => { await setHrMailMode("ok"); });
 

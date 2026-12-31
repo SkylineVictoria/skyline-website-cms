@@ -9,6 +9,16 @@ import { E2E_ANON_KEY, E2E_API_URL, E2E_DB_CONTAINER, E2E_MAIL_URL, E2E_POSTMARK
 
 assertLocalOnly();
 
+/** MULTI-TENANT: a page sends its own web address with every request (src/lib/tenantHost.ts); the requests a test makes itself do the same. */
+const SITE_HOST = "127.0.0.1", plainFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (!url.startsWith(E2E_API_URL)) return plainFetch(input, init);
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  if (!headers.has("x-tenant-domain")) headers.set("x-tenant-domain", SITE_HOST);
+  return plainFetch(input, { ...init, headers });
+};
+
 export const PASSWORD = "Correct-Horse-9-Battery";
 export const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 /** A fixture file the lab's mock reader recognises as the given staff document type (staff-onboarding checks every upload's contents since v7). */
@@ -61,8 +71,26 @@ export async function choose(target: Locator, option: string | { label?: string;
   await expect(list).toHaveCount(0);
 }
 
+/**
+ * MULTI-TENANT: the made-up records of the tests are SLIT's, so the setup says so (a record without an RTO is refused). Setup that writes with
+ * the triggers off (session_replication_role = replica) also skips the trigger that names the RTO: in the lab the column then answers with the
+ * setting only this helper's connection carries. The app's own requests never carry it, so an app path that forgets the RTO still fails.
+ */
+let rto = "";
+const lab = (args: string[], input?: string) => execFileSync("docker", ["exec", "-i", ...args], { input, encoding: "utf8" }).trim();
+function rtoOf(): string {
+  if (rto) return rto;
+  const psql = [E2E_DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1"];
+  lab(psql, `do $e2e$ declare r record; begin
+    for r in select a.attrelid::regclass t from pg_attribute a join pg_class c on c.oid = a.attrelid and c.relkind in ('r', 'p')
+      where a.attname = 'tenant_id' and a.attnotnull and not a.atthasdef and a.atttypid = 'uuid'::regtype and c.relnamespace::regnamespace::text not in ('auth', 'storage', 'pg_catalog') loop
+      execute format('alter table %s alter column tenant_id set default nullif(current_setting(''e2e.tenant_id'', true), '''')::uuid', r.t);
+    end loop; end $e2e$;`);
+  return rto = lab(psql, "select id from public.tenants where is_founding");
+}
+
 export function sql(query: string): string {
-  return execFileSync("docker", ["exec", "-i", E2E_DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1"], { input: query, encoding: "utf8" }).trim();
+  return execFileSync("docker", ["exec", "-i", "-e", `PGOPTIONS=-c app.tenant_id=${rtoOf()} -c e2e.tenant_id=${rtoOf()}`, E2E_DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1"], { input: query, encoding: "utf8" }).trim();
 }
 const q = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
@@ -206,7 +234,7 @@ export const labDepartment = (): string => sql("insert into hr.att_departments(d
 /** The pay details an offer needs (hr_admin_onboarding_pay_save), as the admin form sends them. */
 export async function payDetails(adminClient: SupabaseClient, profileId: string, over: Record<string, string> = {}): Promise<void> {
   const schedule = sql("select id from hr.pay_schedules where is_active order by name limit 1");
-  const location = sql("with l as (insert into hr.locations(name) values ('E2E Campus') on conflict (lower(btrim(name))) do update set name = excluded.name returning id) select id from l");
+  const location = sql("with l as (insert into hr.locations(name) values ('E2E Campus') on conflict (tenant_id, lower(btrim(name))) do update set name = excluded.name returning id) select id from l");
   const { error } = await adminClient.rpc("hr_admin_onboarding_pay_save", { p_id: profileId, p_details: { jobTitle: "Trainer", employmentType: "full_time", startDate: inDays(21), payBasis: "hourly", rate: "42.50",
     payScheduleId: schedule, hoursPerWeek: "38", locationId: location, departmentId: labDepartment(), ...over } });
   if (error) throw new Error(`pay details: ${error.message}`);

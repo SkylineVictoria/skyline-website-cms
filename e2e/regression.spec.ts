@@ -7,7 +7,7 @@ import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnap
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 test.beforeAll(() => {
   resetRateLimits();
   // COURSE-END-DATE: a course without a number of weeks cannot be offered or enrolled: made-up courses are 52 weeks unless they say otherwise.
@@ -17,8 +17,7 @@ test.beforeAll(() => {
 test("student registration still works and opens the application wizard", async ({ page }) => {
   const student = person("reg-student");
   await page.goto("/login?mode=enroll&as=student");
-  await expect(page.getByRole("radio", { name: /Student/ })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Step 2 of 3 · Student")).toBeVisible(); // the address already says who enrols: straight to the details
   await page.getByTestId("enrol-first-name").fill("Asha");
   await page.getByTestId("enrol-last-name").fill("Student");
   await page.getByPlaceholder("you@example.com").fill(student.email);
@@ -5837,7 +5836,7 @@ test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › R
   await expect(page.getByTestId("rules-table")).toBeVisible();   // the five gate rules are still on the tab
   // COMPLIANCE-VALUES-TABLE: the policy that depends on a value, Delete greyed with its reason, delete and put back
   await page.keyboard.press("Escape");
-  sql(`insert into public.compliance_policies(slug, title, area, review_months) values ('zz-e2e-values-policy', 'ZZ e2e values policy', 'cricos', 12) on conflict (slug) do nothing`);
+  sql(`insert into public.compliance_policies(slug, title, area, review_months) values ('zz-e2e-values-policy', 'ZZ e2e values policy', 'cricos', 12) on conflict (tenant_id, slug) do nothing`);
   sql(`delete from public.compliance_setting_policies where setting_key = 'cricos.transfer_release_working_days'; update public.compliance_settings set removed_at = null where key = 'cricos.transfer_release_working_days'`);
   await page.goto("/admin/compliance?tab=rules");
   await expect(page.getByTestId("value-delete-complaints.start_working_days")).toBeDisabled({ timeout: 40_000 });

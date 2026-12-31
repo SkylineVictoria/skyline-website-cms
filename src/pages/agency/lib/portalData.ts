@@ -115,46 +115,18 @@ export async function queryAgencyDirectory(filters: { search?: string; status?: 
   })) };
 }
 
-/**
- * One page of agencies for the CMS list. Search, status, counts and paging are all done by the query: the agent and application
- * counts are embedded counts per agency row, and the total comes from the same filtered query.
- */
-export async function queryAgencies(filters: { search?: string; status?: string; limit: number; offset: number }): Promise<{ total: number; rows: AgencySummary[] }> {
-  let query = supabase
-    .from("agencies")
-    .select(`${AGENCY_COLUMNS}, created_at, agents:agency_memberships(count), applications:enrollment_applications(count)`, { count: "exact" })
-    .eq("agents.role", "agent");
-  const term = (filters.search ?? "").trim().replace(/[%,()*]/g, " ");
-  if (term) query = query.or(`name.ilike.%${term}%,code.ilike.%${term}%,business_email.ilike.%${term}%`);
-  if (filters.status) query = query.eq("status", filters.status);
-  const { data, error, count } = await query.order("name", { ascending: true }).range(filters.offset, filters.offset + filters.limit - 1);
-  if (error) throw new Error(error.message);
-  const counted = (value: unknown) => Number((value as Array<{ count?: number }> | undefined)?.[0]?.count ?? 0);
-  return {
-    total: count ?? 0,
-    rows: (data ?? []).map((row) => {
-      const r = row as Record<string, unknown>;
-      return { ...mapAgency(r), createdAt: String(r.created_at ?? ""), agentCount: counted(r.agents), applicationCount: counted(r.applications) };
-    }),
-  };
-}
-
 export async function getAgency(id: string): Promise<AgencySummary | null> {
-  const query = (withApplications: boolean) => supabase
-    .from("agencies")
-    .select((withApplications ? `${AGENCY_COLUMNS}, created_at, agents:agency_memberships(count), applications:enrollment_applications(count)`
-      : `${AGENCY_COLUMNS}, created_at, agents:agency_memberships(count)`) as string)
-    .eq("id", id)
-    .eq("agents.role", "agent")
-    .maybeSingle();
-  let { data, error } = await query(true);
-  // A login that may not read applications directly still gets the business (the count shows 0; the business page shows its own counts).
-  if (error && (error.code === "42501" || /permission denied/i.test(error.message))) ({ data, error } = await query(false));
-  if (error) throw new Error(error.message);
-  if (!data) return null;
-  const r = data as unknown as Record<string, unknown>;
-  const counted = (value: unknown) => Number((value as Array<{ count?: number }> | undefined)?.[0]?.count ?? 0);
-  return { ...mapAgency(r), createdAt: String(r.created_at ?? ""), agentCount: counted(r.agents), applicationCount: counted(r.applications) };
+  // The applications are counted by id: the columns of an application are granted one by one, so an embedded count is refused.
+  const [found, apps] = await Promise.all([
+    // rule-policy: technical agency-count 2026-12-31 owner (MULTI-TENANT): how a business and its numbers are read; no configurable value.
+    supabase.from("agencies").select(`${AGENCY_COLUMNS}, created_at, agents:agency_memberships(count)`).eq("id", id).eq("agents.role", "agent").maybeSingle(),
+    supabase.from("enrollment_applications").select("id", { count: "exact", head: true }).eq("agency_id", id),
+  ]);
+  if (found.error) throw new Error(found.error.message);
+  if (!found.data) return null;
+  const r = found.data as unknown as Record<string, unknown>;
+  const agents = Number((r.agents as Array<{ count?: number }> | undefined)?.[0]?.count ?? 0);
+  return { ...mapAgency(r), createdAt: String(r.created_at ?? ""), agentCount: agents, applicationCount: apps.count ?? 0 };
 }
 
 /** Pending invitations of one agency; the agency is part of the query. */

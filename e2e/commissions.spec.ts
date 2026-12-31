@@ -4,7 +4,7 @@ import { createAuthUser, person, playAddressSearch, resetRateLimits, shot, signI
 // ACM (client 2026-12-10, SLIT-ACM-001..009): the screens of Agent Commission Management. The rules and the worked numbers are proved by
 // supabase/tests/acm.sql; these tests prove the screens: SLIT's Commissions page, the agency administrator's batch approval (lock), the
 // financial-only agency accountant, the consultant's hub without batches, and the paused New application of an agency whose agreement ended.
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 
 const tag = Math.random().toString(36).slice(2, 8);
 const rows = (out: string) => out.split("\n").map((l) => l.trim()).filter((l) => l && !/^(BEGIN|COMMIT|SET)$/.test(l));
@@ -219,11 +219,11 @@ test("agency drawer: badges, setup checklist, tabs, tiles that open the report, 
   await expect(page.getByTestId("acm-visibility-save")).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Agency admin can see students' course progress" })).toHaveAttribute("aria-checked", "true");
   expect(sql(`select admin_course from public.acm_visibility where agency_id = '${seed.agency}' order by id desc limit 1`)).toContain("t");
-  // the CEO sets the rate with its GST choice (like the F04): Confirm stays greyed with a red "Fill in" line until Tuition % and Reason are filled
+  // the CEO sets the rate with its GST choice (like the F04): Confirm stays greyed with a red "Fill in" line until Commission %, the GST choice and Reason are filled
   await page.goto(`/admin/finance/commissions?view=agencies&open=${seed.ended}&tab=rates`);
   await page.getByTestId("acm-rates").getByTestId("acm-rate-new").click();
   await expect(page.getByTestId("acm-rate-new-confirm")).toBeDisabled();
-  await expect(page.getByTestId("acm-rate-new-missing")).toContainText("Tuition %");
+  await expect(page.getByTestId("acm-rate-new-missing")).toHaveText("Fill in: Commission %, Commission is, Reason");
   await expect(page.getByTestId("acm-rate-new-missing")).toHaveCSS("color", "rgb(185, 28, 28)");
   await page.getByTestId("acm-rate-new-tuition").fill("30");
   await page.getByTestId("acm-rate-new-gst-exclusive").click();

@@ -10,7 +10,7 @@ import { PASSWORD, choose, createAdmin, createAuthUser, createStudentLogin, pers
  * desktop app's own function, breaks, a location that is missing or outside, a correction, the Admin screen, screenshots and the app drawer.
  * SHOTS_DIR set: also saves pictures of the Admin screens (test people only).
  */
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 const OFFICE = { latitude: -37.8128, longitude: 144.9546, accuracy: 15 };
 const FN = `${E2E_API_URL}/functions/v1`;
 let admin: { email: string };

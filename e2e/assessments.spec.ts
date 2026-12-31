@@ -11,7 +11,7 @@ import { anonClient, createAdmin, createAuthUser, createStudentLogin, person, se
  * marks it Satisfactory and records the unit outcome; the student sees the result. Rows are created through SQL fixtures (course,
  * unit, intake, batch, enrolment, trainer profile); everything else goes through the UI and the RPCs it calls.
  */
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 
 const RUN = Date.now().toString(36);
 let admin: { email: string };

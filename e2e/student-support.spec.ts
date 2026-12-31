@@ -8,7 +8,7 @@ import { choose, createAdmin, createEditor, createStudentLogin, signInAsAdmin, s
  * STUDENT-SUPPORT-REGISTER (owner 2026-12-25) in the browser, against the LOCAL lab only (made-up people): a student's request, confirming it, linking a second one,
  * the support provided, a note, a correction, follow-up, the exports, closing and reopening, a case raised by staff, and what each person sees.
  */
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 let admin: { email: string }; let asha: Awaited<ReturnType<typeof createStudentLogin>>; let other: typeof asha; let agency: typeof asha; let editor: { email: string; id: string };
 let caseNo = "";
 const TAG = Date.now().toString(36).slice(-5).toUpperCase(), SUBJECT = `Behind in class and fees ${TAG}`, SECOND = `One more thing ${TAG}`;

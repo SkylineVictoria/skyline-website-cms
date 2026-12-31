@@ -5,7 +5,7 @@ import { choose, createAdmin, createStudentLogin, createAuthUser, inDays, person
 // QUALIFICATION (20261128003517): an application marked Enrolled gets its Qualification (Tentative, CoE copied); staff see it in
 // LMS › Qualification / Enrolment, on the student's Qualification tab and on the application; they defer it (reason + resume date) and
 // the CoE student's "Report in PRISMS within 14 days" task appears.
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 
 const tag = Date.now().toString(36).toUpperCase();
 const ids = { course: `course-zzq-${tag}`, unit: `unit-zzq-${tag}` };

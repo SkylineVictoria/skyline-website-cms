@@ -4,7 +4,7 @@ import { anonClient, createAdmin, createStudentLogin, onboard, resetRateLimits, 
 
 // Who can do what, against the LOCAL lab stack only: links are the only credential for applicants, hr_* is never reachable from the
 // browser, staff-admin is for administrators, and the bucket is private.
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
 test.beforeEach(() => { resetRateLimits(); });
 
 test("a link only opens its own person: another person's document is refused, a guessed link gets the neutral 403", async () => {

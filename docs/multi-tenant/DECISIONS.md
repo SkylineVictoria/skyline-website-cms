@@ -64,3 +64,6 @@
 | 60 | Three texts (auditor email, two refusals) use the RTO's own short name (20270302130000). | They said SLIT everywhere. |
 | 61 | When the first class of a unit is full, placing a student takes the next class of that unit with a seat in the same batch | The placement stopped with 'This batch is full' although a seat was free. With every class full it still refuses. Changing batch keeps looking at the same cycle first |
 | 62 | Page numbers written the older way ([Total Pages]) are page numbers | They were taken for a payment amount, so a letter's footer could not be changed |
+| 63 | Helper functions that only other functions use are not callable directly | Nobody needs them from outside; fewer doors to guard |
+| 64 | At an unknown or suspended address texts say "this organisation" | It must never show another organisation's name |
+| 65 | The privacy notice lies above every drawer | It has to be read before anything is signed |

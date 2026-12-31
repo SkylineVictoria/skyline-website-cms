@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 61 tests: 60 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 68 tests: 67 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -64,6 +64,8 @@ Totals: 61 tests: 60 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | all | System | The last Admin of an RTO cannot be removed | PASS | Refused: This is the last Admin |
 | slit → harbour | Visitor and server code | Public links opened at another RTO's address: certificate share, letter check, booking page, auditor link, survey, guest documents, guardian and student invitations | PASS | Each table of links 1 row at its own address, 0 at the other and at an unknown one; pages answer gone / not valid |
 | harbour | Admin, students, agent, visitor | Live updates (realtime) | PASS | BRANCH: a change at SLIT and Harbour reached Harbour's Admin only for Harbour; nobody received the other RTO's |
+| All | every role | every database function called as each role against another RTO's records (2,079 functions, about 21,500 calls a role) | PASS | 0 records of another RTO; what remains is what each organisation shows the public; internal helpers are no longer called directly (20270302170000, 20270302190000) |
+| All | suspended RTO | a suspended RTO's address names nobody | PASS | 1,688 answers, 0 hits after 20270302180000 (before: SLIT's name on the enquiry page and the sign-up form) |
 
 ## Automatic
 | RTO | Role | Test | Result | Evidence |
@@ -94,6 +96,27 @@ Totals: 61 tests: 60 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | SLIT (lab) | Admin, employee, trainer | staff-admin.spec 21 browser tests, password change included | PASS | m2-lab, built site; mail MOCKED |
 | SLIT (lab) | applicant, new employee | staff-registration.spec 5 browser tests: job form, onboarding, phone width | PASS | m2-lab; mail MOCKED |
 
+## Assistant
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT | visitor | public_assistant_integration.sql and document_extraction_integration.sql | PASS | 67/67 and 26/26, MOCKED provider |
+
+## Files
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| All | every role | phase2_storage_policy.sql after the grants were tidied | PASS | 553/553 |
+
+## Assessment
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT | student, trainer | three counted attempts: three Not Yet Satisfactory end them; Satisfactory earlier completes | PASS | browser, ASM-THREE-ATTEMPTS, 614 s |
+| SLIT | student | RIICWD525E workbook, 36 steps | PASS | browser |
+
+## Application
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT | student | signing an application sent to the student, also with action required | PASS | browser, SIGN-BUTTON-AWAITING; found: the privacy notice lay under the application window and could not be pressed (main too), fixed |
+
 ## Changed expected answers
 
 Tests whose expected answer was changed, with the owner's decision that asked for it.
@@ -121,3 +144,14 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | regression: a student sent an application | Opens on the documents step | Opens on the one page of cards, never the document wizard | STUDENT-SIGN-CARDS (HISTORY) |
 | regression: offer letter goes to | Agent | Consultant | People working for an agency are called consultants on main |
 | regression: STUDIO-WORKFLOWS, STUDIO-FORMS, STUDIO-FORMS-REST | Run | Not run (fixme): the page they start from was removed | WORKFLOW-PAGE-GONE, 29 Dec |
+| assessments: signing | The pad is there at once | Type or Draw, Type first: the test chooses Draw | Signature box on main |
+| assessments: what is missing before submitting | Sign the student declaration (page 7). | Sign once below: your signature covers every declaration listed. | SIGN-ONCE wording on main |
+| assessments: dropdown check on another page | LMS completion page | Master calendars | Certificates replaced the completion page |
+| qualification: deferral | A student with no batch can choose a return date | The test places the student in a batch first | DEFERRAL-RETURN-AT-UNIT-START, students are placed by an Admin |
+| qualification: signed card for a consultant | Whole declaration wording on the Documents tab | The short card; whole wording is in the signed PDF | AGENT-TABS, 19 Dec |
+| regression: student opens an application sent to them | Next: sign / Finish N parts | Also: Everything is correct, continue, when an earlier application's answers were brought over | Review of earlier answers on main |
+| assessments: linked files | Any file is accepted | The file carries its unit code | The unit code guard on main |
+| regression: bulk documents | Personal details follows with the mobile | Mobile and country of birth are asked with the documents; the page of personal details is passed over | BULK-CONTACT, 18 Dec |
+| qualification: deferral | A Tentative student holds a batch place | The student has started (In Progress) before being placed and deferred | PLACES-ACTIVE-DEFERRED, 18 Dec |
+| assessments: dropdown on Master calendars | The Course list always opens | Without a course that finished its setup it is closed and says so | Only what can be done is clickable, 10 Dec |
+| acm, assessment_management, student_payments: three helper functions | Called directly by a signed-in Admin | Asked as their owner; same answers | Internal helpers are not called directly any more |

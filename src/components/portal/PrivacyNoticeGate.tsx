@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 /**
@@ -24,7 +25,8 @@ export function PrivacyNoticeGate() {
     setBusy(false);
     if (e) setError(e.message); else setNotice({ needed: false });
   };
-  return <div className="popup-drawer fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="privacy-notice-title" data-testid="privacy-notice">
+  // above every drawer: an application opened from its link lay over the notice, so its button could not be pressed
+  return createPortal(<div className="popup-drawer fixed inset-0 z-[115] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="privacy-notice-title" data-testid="privacy-notice">
     <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl">
       <h2 id="privacy-notice-title" className="border-b border-background-200 px-5 py-4 text-base font-semibold text-foreground-900">{notice.title || "Privacy notice"}</h2>
       <div className="overflow-y-auto whitespace-pre-line px-5 py-4 text-sm text-foreground-700">{notice.body}</div>
@@ -35,5 +37,5 @@ export function PrivacyNoticeGate() {
         </button>
       </div>
     </div>
-  </div>;
+  </div>, document.body);
 }

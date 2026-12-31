@@ -369,7 +369,7 @@ export default function ApplicationDetailPage() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link to={paths.list} className="text-sm font-medium text-primary-700">All applications</Link>
-          {application.studentId && role !== "student" ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
+          {application.studentId ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
         </div>
         {isSlit ? <ApplicationFormPanel application={application} onChanged={() => { void load(); setCarryKey((key) => key + 1); }} /> : null}
         <FinishApplicationPanel key={application.id} id={application.id} email={application.studentEmail}

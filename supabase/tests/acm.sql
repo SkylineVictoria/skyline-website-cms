@@ -14,6 +14,9 @@ create function pg_temp.rto_files() returns void language sql as $rto$ insert in
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
 select plan(876);
+-- acm_payment_readiness is used only by other functions (MULTI-TENANT): the suite asks it as its owner, the answers are the same
+create function pg_temp.readiness(p uuid) returns jsonb language sql security definer as $w$ select public.acm_payment_readiness(p) $w$;
+grant execute on function pg_temp.readiness(uuid) to public;
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -440,13 +443,13 @@ select is((select payment_status || ':' || (select validation_status from public
   'invoice_received:valid', 'UAT-014 the duplicate does not displace the valid invoice; the batch is unchanged');
 select pg_temp.as_user(pg_temp.v('u_acct'));
 select public.acm_invoice_verify(pg_temp.v('inv3'), 'Matches CB and ABN');
-select ok(public.acm_payment_readiness(pg_temp.v('cb1'))->'blockers' ? 'No verified bank account', 'UAT-016 no payment without a verified bank account');
+select ok(pg_temp.readiness(pg_temp.v('cb1'))->'blockers' ? 'No verified bank account', 'UAT-016 no payment without a verified bank account');
 select pg_temp.as_user(pg_temp.v('ua_acct'));
 select matches(pg_temp.probe(format($$select public.acm_bank_request(%L, '{"holder": "ZZ ACM Agency A", "bsb": "06300", "accountNumber": "12345678"}')$$, pg_temp.s('A'))),
   '^refused: Enter a 6-digit BSB', 'UAT-016 bank details are validated');
 select pg_temp.put('bank1', public.acm_bank_request(pg_temp.v('A'), '{"holder": "ZZ ACM Agency A Pty Ltd", "bsb": "063-000", "accountNumber": "1234 5678", "bankName": "ZZ Bank"}')->>'id');
 select pg_temp.as_user(pg_temp.v('u_acct'));
-select ok(public.acm_payment_readiness(pg_temp.v('cb1'))->'blockers' ? 'A bank details change is waiting for verification', 'UAT-016 a pending bank change blocks payment');
+select ok(pg_temp.readiness(pg_temp.v('cb1'))->'blockers' ? 'A bank details change is waiting for verification', 'UAT-016 a pending bank change blocks payment');
 select matches(pg_temp.probe(format($$select public.acm_payment_initiate(%L, 759, 'manual_transfer', 'try-before-verify')$$, pg_temp.s('cb1'))), '^refused: Not ready to pay',
   'UAT-016 payment refused before independent verification');
 select matches(pg_temp.probe(format($$select public.acm_bank_verify(%L, 'verified', '')$$, pg_temp.s('bank1'))), '^refused: Record how they were verified', 'UAT-016 verification records how it was checked');
@@ -456,7 +459,7 @@ select is((select status || ':' || last4 from public.acm_bank_accounts where id 
 select ok((select account_enc is not null and holder_enc is not null from public.acm_bank_accounts where id = pg_temp.v('bank1')), 'bank numbers are stored encrypted');
 select pg_temp.as_user(pg_temp.v('u_acct'));
 select pg_temp.put('hold1', public.acm_hold_apply(pg_temp.v('cb1'), 'Agency compliance review in progress', pg_temp.today() + 7)->>'id');
-select ok(public.acm_payment_readiness(pg_temp.v('cb1'))->'blockers' ? 'On hold', 'UAT-016 / PER-T06 a held batch cannot be paid');
+select ok(pg_temp.readiness(pg_temp.v('cb1'))->'blockers' ? 'On hold', 'UAT-016 / PER-T06 a held batch cannot be paid');
 select matches(pg_temp.probe(format($$select public.acm_payment_initiate(%L, 759, 'manual_transfer', 'held')$$, pg_temp.s('cb1'))), '^refused: Not ready to pay: On hold', 'PER-T06 the Accountant cannot pay a held batch');
 select public.acm_hold_release(pg_temp.v('hold1'), 'Review closed: no issue');
 select is(pg_temp.hint(format($$select public.acm_payment_initiate(%L, 759, 'bank_api', 'api-1')$$, pg_temp.s('cb1'))), 'payout_off', 'UAT-027 banking API payouts are off');

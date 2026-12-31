@@ -82,6 +82,15 @@ begin
   if not public.tenant_has_role(b, array['tenant_admin']) then c := c || ' can no longer set up an organisation;'; end if;
   perform set_config('request.jwt.claims', json_build_object('sub', ub, 'role', 'authenticated')::text, true);
   insert into _i values ('a platform administrator opens no applications or their files', c = '', c);
+  -- the same account creates an organisation as the screen does: everything checked at the end is checked as that person
+  c := ''; perform set_config('request.jwt.claims', json_build_object('sub', xa, 'role', 'authenticated', 'aal', 'aal2')::text, true); execute 'set local role authenticated';
+  begin
+    perform public.platform_rto_create(jsonb_build_object('id', gen_random_uuid(), 'name', 'ZZ Iso College C', 'shortName', 'ZZC', 'legalName', 'ZZ Iso College C Pty Ltd', 'prefix', 'ZZC', 'host', 'zz-iso-c.invalid', 'hostEvidence', 'test',
+      'rto', '49998', 'state', 'WA', 'timezone', 'Australia/Perth', 'email', 'zz@zz-iso-c.invalid'));
+    set constraints all immediate; set constraints all deferred;
+  exception when others then c := sqlerrm; end;
+  execute 'reset role'; perform set_config('request.jwt.claims', json_build_object('sub', ub, 'role', 'authenticated')::text, true);
+  insert into _i values ('a platform administrator can create an organisation from the screen', c = '' and exists (select 1 from public.tenants where name = 'ZZ Iso College C' and setup_state = 'ready'), c);
   -- somebody who is an Admin at A cannot be added at B with another role (they would be an Admin there too); with the same role they can
   c := '';
   begin insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'editor', true); c := c || ' added as an editor;'; exception when check_violation then null; end;

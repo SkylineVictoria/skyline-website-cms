@@ -35,6 +35,11 @@ create function pg_temp.rto_files() returns void language sql as $rto$ insert in
 -- 7 days (Business Rules); the course end = the latest extended CoE / VoE, else the end saved on the plan at first Confirm plan, else the Qualification's;
 -- the two ways to fit the dates (spread / fewer, the total to the cent), the induction draft spread, extensions, corrections, timetable moves, direct changes.
 select plan(647);
+-- payment_loo_tuition is used only by other functions (MULTI-TENANT): the suite asks it as its owner, the answers are the same
+create function pg_temp.loo_tuition(p uuid) returns jsonb language sql security definer as $w$ select public.payment_loo_tuition(p) $w$;
+grant execute on function pg_temp.loo_tuition(uuid) to public;
+create function pg_temp.plan_checks(p uuid) returns jsonb language sql security definer as $w$ select public.payment_plan_checks(p) $w$;
+grant execute on function pg_temp.plan_checks(uuid) to public;
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -421,7 +426,7 @@ select is(pg_temp.probe(format($$select public.student_payment_plan_admin('draft
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
   pg_temp.rows(pg_temp.v('p1'), array[90000]::bigint[], null)))), 'refused: Instalments total $9,400.00, $100.00 less than the tuition of $9,500.00.',
   'ROWS a draft whose instalments do not add up to the tuition is refused by the server');
-select is((select (x->>'templateTotalCents') || '|' || (x->>'looTuitionCents') || '|' || (x->>'revisedTotalCents') || '|' || (x->>'differenceCents') from (select public.payment_plan_checks(pg_temp.v('p1')) x) y),
+select is((select (x->>'templateTotalCents') || '|' || (x->>'looTuitionCents') || '|' || (x->>'revisedTotalCents') || '|' || (x->>'differenceCents') from (select pg_temp.plan_checks(pg_temp.v('p1')) x) y),
   '950000|950000|950000|0', 'PLAN live totals: template, agreed LOO, revised, difference (the refused save changed nothing)');
 select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
   pg_temp.rows(pg_temp.v('p1'), array[50000,150000]::bigint[], null))), 'ROWS a draft with amounts moved between rows (same total) is saved');
@@ -429,7 +434,7 @@ select lives_ok(format($$select public.student_payment_plan_admin('save_draft', 
   pg_temp.rows(pg_temp.v('p1'), array[100000,100000]::bigint[], null))), 'PLAN fixed back to 1,000');
 select lives_ok(format($$select public.student_payment_plan_admin('exclude', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ', 'ids',
   jsonb_build_array(pg_temp.inst_n(pg_temp.v('p1'), 9), pg_temp.inst_n(pg_temp.v('p1'), 10)))), 'PLAN bulk exclude two instalments');
-select is((public.payment_plan_checks(pg_temp.v('p1'))->>'revisedTotalCents') || '|' || (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and excluded_at is not null),
+select is((pg_temp.plan_checks(pg_temp.v('p1'))->>'revisedTotalCents') || '|' || (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and excluded_at is not null),
   '800000|2', 'PLAN excluded rows leave the revised total');
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
   'refused: This plan needs approval before it is activated: the total ($8,000.00) differs from the signed offer''s tuition ($9,500.00): the CEO. Send it from Fees & payments (Ask for approval).',
@@ -452,7 +457,7 @@ update public.intake_enrolments set course_end_date = current_date + 200 where i
 set local session_replication_role = origin;
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select (x->>'ok') || '|' || (x->>'source') || '|' || (x->>'courseEnd' = (current_date + 200)::text) || '|' || (x->>'latestAllowed' = (current_date + 193)::text)
-  from (select public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment' x) y), 'false|qualification|true|true',
+  from (select pg_temp.plan_checks(pg_temp.v('p1'))->'lastInstalment' x) y), 'false|qualification|true|true',
   'PLAN-LAST-INSTALMENT a draft whose last instalment is after the latest allowed date (course end less 7 days) is shown');
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
   format('refused: The plan cannot be activated: The last instalment is %s. It must be on or before %s (course ends %s). Change the dates or add an extended CoE / VoE.',
@@ -460,7 +465,7 @@ select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activ
     public.course_end_day(current_date + 193), public.course_end_day(current_date + 200)), 'PLAN-LAST-INSTALMENT Confirm plan is refused with what to fix');
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('request_activation', '{"planId": "%s"}')$$, pg_temp.v('p1'))) like 'refused: The plan cannot be activated: The last instalment is %', true,
   'PLAN-LAST-INSTALMENT ...and no approval can let it through (the block replaces the RTO Manager''s approval)');
-select is((select (x->>'needed') || '|' || (x->>'pastEnd') from (select public.payment_plan_checks(pg_temp.v('p1'))->'endApproval' x) y), 'false|false',
+select is((select (x->>'needed') || '|' || (x->>'pastEnd') from (select pg_temp.plan_checks(pg_temp.v('p1'))->'endApproval' x) y), 'false|false',
   'PLAN-LAST-INSTALMENT ...past the end is no longer an approval reason');
 select is((select (f->>'changed') || '|' || (f->>'instalmentsAfter' = f->>'instalmentsBefore') || '|' || (f->>'totalAfterCents' = f->>'totalBeforeCents') || '|' ||
     ((select sum((r->>'amountCents')::bigint) from jsonb_array_elements(f->'rows') r where not (r->>'excluded')::boolean) = (f->>'totalBeforeCents')::bigint) || '|' ||
@@ -479,8 +484,8 @@ select is(pg_temp.probe(format($$select public.payment_plan_fit_preview('%s', 's
 select pg_temp.as_postgres();
 select is(public.payment_plan_fit_draft(pg_temp.v('p1'), 'spread', 'Induction'), true, 'PLAN-LAST-INSTALMENT the induction draft is spaced evenly up to the limit (a)');
 select is((select (detail->>'note' like 'The usual dates ran past % the instalments are spaced evenly up to it (same number of instalments, same total).')::text from public.payment_plan_audit
-  where plan_id = pg_temp.v('p1') and action = 'fitted_to_course_end') || '|' || (public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok') || '|' ||
-  (public.payment_plan_checks(pg_temp.v('p1'))->>'revisedTotalCents' = (select sum((x->>'amountCents')::bigint)::text from zz_p1rows z, jsonb_array_elements(z.r) e(x))),
+  where plan_id = pg_temp.v('p1') and action = 'fitted_to_course_end') || '|' || (pg_temp.plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok') || '|' ||
+  (pg_temp.plan_checks(pg_temp.v('p1'))->>'revisedTotalCents' = (select sum((x->>'amountCents')::bigint)::text from zz_p1rows z, jsonb_array_elements(z.r) e(x))),
   'true|true|true', 'PLAN-LAST-INSTALMENT ...and says so; the total is unchanged');
 select is((select pg_get_functiondef('public.payment_plan_induction_draft(uuid)'::regprocedure) like '%payment_plan_fit_draft(v_plan, ''spread'', ''Induction'')%'), true,
   'PLAN-LAST-INSTALMENT the automatic draft at induction uses option (a)');
@@ -489,11 +494,11 @@ set local session_replication_role = replica;
 update public.intake_enrolments set course_end_date = (select max(due_date) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and kind = 'tuition' and excluded_at is null) + 7
  where id = pg_temp.v('q1');
 set local session_replication_role = origin;
-select is(public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'true', 'PLAN-LAST-INSTALMENT exactly 7 days before the course end passes');
+select is(pg_temp.plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'true', 'PLAN-LAST-INSTALMENT exactly 7 days before the course end passes');
 set local session_replication_role = replica;
 update public.intake_enrolments set course_end_date = course_end_date - 1 where id = pg_temp.v('q1');
 set local session_replication_role = origin;
-select is(public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'false', 'PLAN-LAST-INSTALMENT 6 days before is refused');
+select is(pg_temp.plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'false', 'PLAN-LAST-INSTALMENT 6 days before is refused');
 -- back to the suite's dates and rows; the Admin confirms; the plan's course end is saved then
 set local session_replication_role = replica;
 update public.intake_enrolments set course_end_date = (select d from zz_q1end) where id = pg_temp.v('q1');
@@ -521,7 +526,7 @@ select is(pg_temp.amts(pg_temp.v('p1')), '1000,1000,1000,1000,1000,1000,1000,100
 -- student 2: the letter's 8,550 after discount; the deposit stays a separate fee; the LOO plan (9,500) does not match: induction refused
 select pg_temp.put('p2', (public.student_payment_plan_admin('draft', jsonb_build_object('enrolmentId', pg_temp.v('q2'), 'templateId', pg_temp.v('lib1')))->>'id'));
 select is(pg_temp.amts(pg_temp.v('p2')) || '|' || (select template_total_cents || ':' || total_cents from public.student_payment_plans where id = pg_temp.v('p2')) || '|'
-  || (public.payment_plan_checks(pg_temp.v('p2'))->'endApproval'->>'needed'),
+  || (pg_temp.plan_checks(pg_temp.v('p2'))->'endApproval'->>'needed'),
   '1000,1000,1000,1000,1000,1000,1000,1000,550,0|950000:855000|false',
   'OFFER-TUITION the plan follows the signed offer (8,550): the 950 comes off the last instalments first (500 -> 0, 1,000 -> 550), no approval needed');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
@@ -543,7 +548,7 @@ begin
   perform public.student_payment_plan_admin('save_draft', jsonb_build_object('planId', p, 'rows', pg_temp.more_rows(p)));
   if t = 'check' then
     raise exception 'R %', (select (c->'endApproval'->>'moreInstalments') || '|' || (c->'endApproval'->>'needed') || '|' || (c->'endApproval'->'roles')::text || '|' || (c->>'libraryInstalments')
-                            from (select public.payment_plan_checks(p) c) z);
+                            from (select pg_temp.plan_checks(p) c) z);
   end if;
   perform public.student_payment_plan_admin('request_activation', jsonb_build_object('planId', p, 'type', t, 'reason', 'ZZ eleven instalments'));
   raise exception 'R %', (select string_agg(role || ':' || status || ':' || (summary like 'More instalments: %')::text, ',') from public.finance_approvals
@@ -1299,7 +1304,7 @@ select is((select string_agg(i.exclude_reason, ';') from public.payment_plan_ins
 -- SCHOLARSHIP-AWARD-LETTER: a CEO-approved Scholarship on a plan is recorded once (never counted again in the plan's totals) and its letter is asked for
 select is((select count(*) || '|' || min(x.amount_cents) || '|' || min(x.status) || '|' || bool_and(x.letter_queued_at is not null or x.letter_error is not null)
   from public.payment_scholarships x where x.plan_id = pg_temp.v('p3') and x.source = 'plan'),
-  '1|' || ((public.payment_loo_tuition((select intake_enrolment_id from public.student_payment_plans where id = pg_temp.v('p3')))->>'cents')::bigint
+  '1|' || ((pg_temp.loo_tuition((select intake_enrolment_id from public.student_payment_plans where id = pg_temp.v('p3')))->>'cents')::bigint
            - (select total_cents from public.student_payment_plans where id = pg_temp.v('p3'))) || '|applied|true',
   'SCHOLARSHIP-AWARD-LETTER the approved Scholarship (offer tuition less the plan total) is recorded once and its letter asked for');
 select is(public.payment_scholarship_total(pg_temp.v('p3')), (select coalesce(sum(amount_cents), 0)::bigint from public.payment_scholarships where plan_id = pg_temp.v('p3') and status = 'applied' and source = 'scholarship'),
@@ -1809,12 +1814,12 @@ select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_ap
 update public.enrollment_applications set status = 'coe_issued' where id in ('b9100000-0000-0000-0000-000000000007', 'b9100000-0000-0000-0000-000000000008', 'b9100000-0000-0000-0000-000000000009');
 update public.enrollment_applications set status = 'awaiting_induction' where id in ('b9100000-0000-0000-0000-000000000007', 'b9100000-0000-0000-0000-000000000008', 'b9100000-0000-0000-0000-000000000009');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is((select string_agg(s.full_name || '=' || (public.payment_loo_tuition(e.id)->>'cents'), ',' order by s.full_name) from public.intake_enrolments e join public.enrollment_students s on s.id = e.student_id
+select is((select string_agg(s.full_name || '=' || (pg_temp.loo_tuition(e.id)->>'cents'), ',' order by s.full_name) from public.intake_enrolments e join public.enrollment_students s on s.id = e.student_id
   where e.student_id in ('e9100000-0000-0000-0000-000000000017', 'e9100000-0000-0000-0000-000000000018', 'e9100000-0000-0000-0000-000000000019')),
   'Zz Pay Eight=950000,Zz Pay Nine=950000,Zz Pay Seven=950000', 'OFFER-FEES-FIXED the plan''s tuition is the signed offer''s: the course tuition');
 select pg_temp.put('p9', (public.student_payment_plan_admin('draft', jsonb_build_object('enrolmentId',
   (select id from public.intake_enrolments where student_id = 'e9100000-0000-0000-0000-000000000019'), 'templateId', pg_temp.v('lib1')))->>'id'));
-select is((public.payment_plan_checks(pg_temp.v('p9'))->'endApproval'->>'needed') || '|' || (select total_cents from public.student_payment_plans where id = pg_temp.v('p9')),
+select is((pg_temp.plan_checks(pg_temp.v('p9'))->'endApproval'->>'needed') || '|' || (select total_cents from public.student_payment_plans where id = pg_temp.v('p9')),
   'false|950000', 'OFFER-FEES-FIXED the plan matches the course tuition: no approval');
 select lives_ok(format($$select public.payment_plan_remove_zero('%s'), public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p9'), pg_temp.v('p9')),
   'OFFER-FEES-FIXED an Admin activates the matching plan (no approval)');

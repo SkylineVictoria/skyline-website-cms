@@ -13,6 +13,9 @@ create function pg_temp.rto_files() returns void language sql as $rto$ insert in
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
 select plan(888);
+-- unit_completion_needs is used only by other functions (MULTI-TENANT): the suite asks it as its owner, the answers are the same
+create function pg_temp.unit_needs(p uuid) returns jsonb language sql security definer as $w$ select public.unit_completion_needs(p) $w$;
+grant execute on function pg_temp.unit_needs(uuid) to public;
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -1613,17 +1616,17 @@ select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": 
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300)),
   '23514', 'Enter the unit start date: this unit has no class dates.', 'EXCEPTION a unit without dates needs the start date at office use');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s", "activity": {"startDate": "%s"}}')$$, pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300),
-  (select (public.unit_completion_needs(pg_temp.v('ou'))->>'firstAttemptDate')::date)::text), '23514', 'Choose the delivery location: this unit has none.', 'EXCEPTION ...and the delivery location');
+  (select (pg_temp.unit_needs(pg_temp.v('ou'))->>'firstAttemptDate')::date)::text), '23514', 'Choose the delivery location: this unit has none.', 'EXCEPTION ...and the delivery location');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s", "activity": {"startDate": "%s", "locationId": "%s"}}')$$, pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300),
-  (select (public.unit_completion_needs(pg_temp.v('ou'))->>'firstAttemptDate')::date + 1)::text, public.unit_completion_needs(pg_temp.v('ou'))->>'suggestedLocationId'),
+  (select (pg_temp.unit_needs(pg_temp.v('ou'))->>'firstAttemptDate')::date + 1)::text, pg_temp.unit_needs(pg_temp.v('ou'))->>'suggestedLocationId'),
   '23514', null, 'EXCEPTION a unit start after the first attempt date is refused');
 select pg_temp.as_postgres();
 select ok((select status from public.asm_office_use where id = pg_temp.v('ou')) = 'awaiting', 'OFFICE ...and nothing was saved');
 -- the unit's AVETMISS details for its unit row; a deferral that covers the final marking date
 update public.cms_course_units set field_of_education_code = '040301', vet_flag = true where id = 'unit-asm-1';
 insert into public.enrolment_pauses(enrolment_id, kind, start_date, reason)
- select (public.unit_completion_needs(pg_temp.v('ou'))->>'enrolmentId')::uuid, 'deferral', (public.unit_completion_needs(pg_temp.v('ou'))->>'finalMarkingDate')::date - 30, 'test deferral';
-select is(public.unit_completion_needs(pg_temp.v('ou'))->'kinds', '["finished_while_deferred", "finished_with_missing_dates"]'::jsonb, 'EXCEPTION office use knows the unit is finished while deferred and with missing dates');
+ select (pg_temp.unit_needs(pg_temp.v('ou'))->>'enrolmentId')::uuid, 'deferral', (pg_temp.unit_needs(pg_temp.v('ou'))->>'finalMarkingDate')::date - 30, 'test deferral';
+select is(pg_temp.unit_needs(pg_temp.v('ou'))->'kinds', '["finished_while_deferred", "finished_with_missing_dates"]'::jsonb, 'EXCEPTION office use knows the unit is finished while deferred and with missing dates');
 select pg_temp.put('ou_final', (select t.id::text from public.asm_office_use u join public.asm_assignments a on a.assessment_id = u.assessment_id join public.asm_attempts t on t.assignment_id = a.id and t.student_id = u.student_id where u.id = pg_temp.v('ou') and t.state = 'final' order by t.attempt_no desc limit 1));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), '42501', null, 'PDF no office-use copy before office use is done');
@@ -1641,12 +1644,12 @@ update public.intake_batches set waiting_students = false, calendar = 'coe' wher
 select ok(not public.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a Regular CoE batch needs its trainer and room (BATCH-NEEDS-STAFF)');
 select pg_temp.put('ou_mark', (select marked_on::text from public.asm_attempts where id = pg_temp.v('ou_att')));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
-select pg_temp.put('ou_start', public.unit_completion_needs(pg_temp.v('ou'))->>'firstAttemptDate');
+select pg_temp.put('ou_start', pg_temp.unit_needs(pg_temp.v('ou'))->>'firstAttemptDate');
 select pg_temp.put('ou_day', (select (public.asm_attempt_day(attempt_on, submitted_at) - 1)::text from public.asm_attempts where id = pg_temp.v('ou_att')));
 select pg_temp.put('ou_start', least(pg_temp.s('ou_start')::date, pg_temp.s('ou_day')::date)::text); -- the unit start is not after the edited first attempt date
 select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('officeUseId', pg_temp.v('ou'), 'initials', 'ab', 'officeDate', (now() at time zone 'Australia/Melbourne')::date, 'inPersonConfirmed', true, 'signature', 'data:image/png;base64,' || repeat('A', 300),
   'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', pg_temp.s('ou_day'), 'markedOn', pg_temp.s('ou_mark'), 'reason', 'paper copy dated a day earlier')),
-  'activity', jsonb_build_object('startDate', pg_temp.s('ou_start'), 'locationId', public.unit_completion_needs(pg_temp.v('ou'))->>'suggestedLocationId'), 'note', 'no batch for this unit'))::text);
+  'activity', jsonb_build_object('startDate', pg_temp.s('ou_start'), 'locationId', pg_temp.unit_needs(pg_temp.v('ou'))->>'suggestedLocationId'), 'note', 'no batch for this unit'))::text);
 select pg_temp.as_postgres();
 select is((select (x.batch_id = pg_temp.v('ou_batch'))::text || ':' || public.batch_staff_ready(x.batch_id)::text from public.lms_unit_students x join public.asm_office_use u on u.student_id = x.student_id join public.asm_assessments a on a.id = u.assessment_id and a.unit_id = x.unit_id where u.id = pg_temp.v('ou')),
   'true:false', 'STAFF office use records the unit in a Regular CoE batch without its trainer and room (a result, not a placement)');

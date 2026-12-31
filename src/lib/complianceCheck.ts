@@ -12,12 +12,12 @@ export interface ComplianceFacts {
   provider: { legalName: string; abn: string; rto: string; cricos: string };
   cricosCoursesMissing: string[];          // CRICOS courses without weeks or tuition fee
   peopleInControl: { active: number; declaredThisYear: number };
-  agenciesExpired: number;                 // active agencies whose agreement has ended
+  agenciesExpired: number | null;          // active agencies whose agreement has ended (null: could not be read)
   // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
   commissionBanVerified: boolean | null;   // ACM rule NC-STD4-ONSHORE-TRANSFER verified
   prismsOverdue: number;                   // open PRISMS / qualification tasks past due
   // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
-  certificatesOverdue: number;             // completed over 30 days ago, no award issued
+  certificatesOverdue: number | null;      // completed over 30 days ago, no award issued (null: could not be read)
   under18Coe: number;                      // CoE students under 18 today
   avetmissProblems: number | null;         // this year's AVETMISS problems
   deleteSwitchOn: boolean | null;          // testing.allow_delete_students_courses
@@ -39,6 +39,15 @@ export interface ComplianceFacts {
   governance?: { risksOpen: number; risksOverdue: number; declarationsMissing: number; improvementsThisYear: number; improvementsOverdue: number } | null;
   thirdPartiesOverdue?: number | null;          // COMPLIANCE-MODULE section 5: active third parties past their next review
   // COMPLIANCE-MODULE section 2 (owner 2026-12-23): the policy register (compliance_policy_facts); undefined = not loaded (no check shown)
+  // COMPLIANCE-NO-MISS (owner 2026-12-31): counted by the server over every student; undefined = not loaded, null = could not be read
+  casesUnread?: boolean;                   // the registers could not be read: their checks say so instead of showing OK
+  noShows?: number | null;                 // CoE students with no attendance a week after the start and no PRISMS task yet
+  resumeDue?: number | null;               // deferred / suspended past the resume date with no task yet
+  usiWaiting?: number | null;              // completed students whose certificate would be refused for the USI
+  usiAwarded?: number | null;              // awards issued to a student without a verified USI or exemption
+  refundsOpen?: number | null; refundsOverdue?: number | null;   // open refunds; those past their deadline
+  attendanceLow?: number | null; progressLow?: number | null;    // CoE students under the limits with no open intervention
+  attendanceLimit?: number; progressLimit?: number;
   policyRegister?: { total: number; current: number; overdue: number; dueSoon: number; noCurrent: number; linkProblems: number } | null;
 }
 
@@ -76,19 +85,23 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     { id: "annual", area: "Reporting", rule: "The yearly reports and charges (ADC, TPS, QI, agents, ARC, CARC)", source: "ASQA, TPS, Department of Education",
       // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
       state: "watch", detail: "Status per report on Annual reporting", go: "/admin/lms/annual-reporting", goLabel: "Annual reporting" },
-    { id: "prisms", area: "CRICOS", rule: "Changes to a student's enrolment reported in PRISMS within 14 days", source: "ESOS s19; National Code Std 9",
-      state: f.prismsOverdue ? "fix" : "ok", detail: f.prismsOverdue ? `${plural(f.prismsOverdue, "PRISMS task")} overdue` : "No PRISMS task overdue", go: "/admin", goLabel: "Overview tasks" },
+    // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / check counted by the server over every student; no configurable value.
+    (() => { const late = f.prismsOverdue, ns = f.noShows ?? 0, rs = f.resumeDue ?? 0; const unread = f.noShows === null || f.resumeDue === null;
+      const parts = [late ? `${plural(late, "PRISMS task")} overdue` : "", ns ? `${plural(ns, "CoE student")} with no attendance a week after the start and no PRISMS task: open the Qualification and record the no-show` : "", rs ? `${plural(rs, "deferred or suspended student")} past the resume date: resume or extend` : ""].filter(Boolean);
+      // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+      return { id: "prisms", area: "CRICOS", rule: "Changes to a student's enrolment reported in PRISMS within 14 days", source: "ESOS s19; National Code Std 9",
+        state: parts.length ? "fix" as const : unread ? "watch" as const : "ok" as const, detail: parts.length ? parts.join("; ") : unread ? "Could not be checked" : "No PRISMS task overdue, no unrecorded no-show, no resume date passed", go: "/admin", goLabel: "Overview tasks" }; })(),
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "under18", area: "CRICOS", rule: "Under-18 students have approved welfare arrangements (CAAW or parent / relative)", source: "National Code 2018 Std 5",
       state: f.under18Coe ? "watch" : "ok", detail: f.under18Coe ? `${plural(f.under18Coe, "CoE student")} under 18: check each has a welfare arrangement on file` : "No CoE student under 18", go: "/admin/students", goLabel: "Students" },
     { id: "agents", area: "Agents", rule: "Every agency recruiting students has a written agreement in force", source: "National Code 2018 Std 4; ESOS s21B",
-      state: f.agenciesExpired ? "fix" : "ok", detail: f.agenciesExpired ? `${plural(f.agenciesExpired, "active agency", "active agencies")} with no signed agreement in force (not signed, no end date, or ended)` : "Every active agency has an agreement in force", go: "/admin/agencies", goLabel: "Agencies" },
+      state: f.agenciesExpired == null ? "watch" : f.agenciesExpired ? "fix" : "ok", detail: f.agenciesExpired == null ? "Could not be checked" : f.agenciesExpired ? `${plural(f.agenciesExpired, "active agency", "active agencies")} with no signed agreement in force (not signed, no end date, or ended)` : "Every active agency has an agreement in force", go: "/admin/agencies", goLabel: "Agencies" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "commission-ban", area: "Agents", rule: "No commission for a student transferring onshore from another provider (accepted after 31 March 2026)", source: "National Code amendment (education agent commissions) 2026",
       state: f.commissionBanVerified == null ? "watch" : f.commissionBanVerified ? "ok" : "fix", detail: f.commissionBanVerified == null ? "Could not be checked" : f.commissionBanVerified ? "Rule verified; commissions checked automatically" : "Rule not verified yet: every commission is held for a manual decision", go: "/admin/finance/commissions", goLabel: "Commissions › Compliance" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "certificates", area: "Certification", rule: "Certificates issued within 30 calendar days of completion (fees paid)", source: "Credential Policy; ASQA practice guide 2025",
-      state: f.certificatesOverdue ? "fix" : "ok", detail: f.certificatesOverdue ? `${plural(f.certificatesOverdue, "completed student")} waiting more than 30 days` : "None overdue", go: "/admin/lms/completion", goLabel: "Certificates" },
+      state: f.certificatesOverdue == null ? "watch" : f.certificatesOverdue ? "fix" : "ok", detail: f.certificatesOverdue == null ? "Could not be checked" : f.certificatesOverdue ? `${plural(f.certificatesOverdue, "completed student")} waiting more than 30 days` : "None overdue", go: "/admin/lms/completion", goLabel: "Certificates" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "records", area: "Records", rule: "Student records kept 2 years after they stop; certificate records 30 years", source: "ESOS s21; Compliance Requirements 2025",
       state: f.deleteSwitchOn ? "watch" : "ok", detail: f.deleteSwitchOn ? "Protected: real students with a CoE, certificate or results cannot be deleted. Testing delete is still switched on (turn it off at go-live)" : "Protected: real students with records cannot be deleted", go: "/admin/business-rules", goLabel: "Business rules" },
@@ -99,6 +112,15 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "intervention", area: "CRICOS", rule: "Course progress and attendance: intervention strategy, notice and 20 working days to appeal before reporting", source: "National Code Std 8",
       state: f.casesOverdue.intervention ? "fix" : "ok", detail: f.casesOverdue.intervention ? `${plural(f.casesOverdue.intervention, "intervention")} past its due date` : "Interventions are recorded with the notice and 20-working-day appeal period before reporting", go: R, goLabel: "Interventions" },
+    // rule-policy: regulatory compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): National Code 2018 Standard 8, course progress and attendance are monitored and an intervention is started; the limits are the college's own (Compliance settings); source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+    ...(f.attendanceLow === undefined && f.progressLow === undefined ? [] : [{ id: "progress", area: "CRICOS", rule: "An overseas student under the attendance or course progress limit has an intervention started", source: "National Code 2018 Std 8",
+      state: f.attendanceLow == null || f.progressLow == null ? "watch" as const : f.attendanceLow + f.progressLow ? "fix" as const : "ok" as const,
+      // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+      detail: f.attendanceLow == null || f.progressLow == null ? "Could not be checked"
+        // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+        : [f.attendanceLow ? `${plural(f.attendanceLow, "CoE student")} under ${f.attendanceLimit ?? 80}% attendance with no open intervention` : "", f.progressLow ? `${plural(f.progressLow, "CoE student")} Not yet competent in ${f.progressLimit ?? 50}% or more of the units finished, with no open intervention` : ""].filter(Boolean).join("; ")
+          // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+          || `No CoE student is under ${f.attendanceLimit ?? 80}% attendance or over ${f.progressLimit ?? 50}% Not yet competent without an intervention`, go: R, goLabel: "Interventions" }]),
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "suspend-cancel", area: "CRICOS", rule: "A provider suspension or cancellation: written notice and 20 working days to appeal first", source: "National Code Std 9",
       state: f.casesOverdue.provider_notice ? "fix" : "ok", detail: f.casesOverdue.provider_notice ? `${plural(f.casesOverdue.provider_notice, "notice")} past its 20 working days` : "Each suspension / cancellation notice is recorded with its 20-working-day appeal period", go: R, goLabel: "Provider notices" },
@@ -106,10 +128,17 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     { id: "complaints", area: "Students", rule: "Complaints and appeals: start within 10 working days, written outcome, external appeal", source: "National Code Std 10; Outcome Standards 2025",
       state: f.casesOverdue.complaint + f.casesOverdue.appeal ? "fix" : "ok", detail: f.casesOverdue.complaint + f.casesOverdue.appeal ? `${plural(f.casesOverdue.complaint + f.casesOverdue.appeal, "complaint or appeal", "complaints or appeals")} past 10 working days` : "Complaints and appeals are recorded with their 10-working-day start and written outcome", go: REG("complaints"), goLabel: "Complaints" },
     { id: "usi", area: "Certification", rule: "No certificate without a verified USI (or a recorded exemption)", source: "Student Identifiers Act 2014 s53",
-      state: "ok", detail: "A certificate or statement is refused without a verified USI (or a recorded exemption)", go: "/admin/lms/completion", goLabel: "Certificates" },
+      state: f.usiWaiting === null || f.usiAwarded === null ? "watch" : (f.usiAwarded ?? 0) + (f.usiWaiting ?? 0) ? "fix" : "ok",
+      detail: f.usiWaiting === null || f.usiAwarded === null ? "Could not be checked"
+        : [f.usiAwarded ? `${plural(f.usiAwarded, "student")} with an award issued but no verified USI or exemption: verify the USI now` : "", f.usiWaiting ? `${plural(f.usiWaiting, "completed student")} cannot get a certificate until the USI is verified or an exemption is recorded` : ""].filter(Boolean).join("; ")
+          || "A certificate or statement is refused without a verified USI (or a recorded exemption); no completed student is waiting on one", go: "/admin/lms/completion", goLabel: "Certificates" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "refunds", area: "Fees", rule: "Refunds: provider default within 14 days; visa refusal refund (less the lesser of 5% or $500)", source: "ESOS Pt 5; refund rules",
-      state: "ok", detail: "Visa refusal and provider default are refund events with due dates; a provider default refund is due within 14 days", go: "/admin/finance/payments", goLabel: "Payments" },
+      state: f.refundsOverdue === null ? "watch" : f.refundsOverdue ? "fix" : "ok",
+      // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+      detail: f.refundsOverdue === null ? "Could not be checked" : f.refundsOverdue ? `${plural(f.refundsOverdue, "refund")} past its deadline: pay or decide it now`
+        // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+        : f.refundsOpen ? `${plural(f.refundsOpen, "open refund")}, none past its deadline` : "No open refund is past its deadline; a provider default refund is due within 14 days", go: "/admin/finance/payments", goLabel: "Payments" },
     // rule-policy: regulatory qi-surveys 2026-12-22 owner (QI-SURVEYS): learner and employer QI surveys each year; source https://www.asqa.gov.au/rtos/quality-indicators; no configurable value.
     { id: "qi-surveys", area: "Reporting", rule: "Learner and employer Quality Indicator surveys run every year (summary due 30 June)", source: "ASQA Quality Indicators",
       state: f.qiSurveys ? "ok" : "watch", detail: f.qiSurveys ? `${plural(f.qiSurveys, "survey link")} for ${f.year}` : `No survey links for ${f.year} yet: create them in the QI answers`, go: "/admin/lms/annual-reporting", goLabel: "Annual reporting › QI" },
@@ -183,7 +212,10 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
         detail: pr === null ? "Could not be checked" : pr.linkProblems ? `${plural(pr.linkProblems, "website link")} open a missing file or a retired policy` : "Every website policy link works", go: P, goLabel: "Policies" },
     );
   }
-  return items;
+  // COMPLIANCE-NO-MISS: when the registers could not be read, their checks say so; none of them shows OK by default
+  // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / check; no configurable value.
+  const CASE_IDS = new Set(["transfer", "intervention", "suspend-cancel", "complaints", "data-breach", "privacy-requests", "critical-incidents"]);
+  return f.casesUnread ? items.map((i) => (CASE_IDS.has(i.id) ? { ...i, state: "watch" as const, detail: "Could not be checked" } : i)) : items;
 }
 
 /** Problems first, then what to watch, what is not built yet, then what is met. */

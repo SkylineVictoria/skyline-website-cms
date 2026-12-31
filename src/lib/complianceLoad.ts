@@ -13,7 +13,8 @@ import { ruleNumber } from "@/lib/businessRules";
 
 type ComplianceFactsGovernance = ComplianceFacts["governance"];
 type Row = Record<string, unknown>;
-const count = async (q: PromiseLike<{ count: number | null; error: unknown }>) => { const r = await q; return r.error ? 0 : r.count ?? 0; };
+// COMPLIANCE-NO-MISS: a read that fails is null (shown as "Could not be checked"), never 0
+const count = async (q: PromiseLike<{ count: number | null; error: unknown }>): Promise<number | null> => { const r = await q; return r.error ? null : r.count ?? 0; };
 
 export async function loadComplianceItems(): Promise<ComplianceItem[]> {
     const today = melDay(new Date().toISOString()), year = Number(today.slice(0, 4));
@@ -34,37 +35,17 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
     const pic = (people ?? []) as PersonInControl[];
     const active = pic.filter((p) => p.active);
     const fp = fitProperEvidence(pic, year);
-    const [agenciesExpired, prismsOverdue, certificatesOverdue] = await Promise.all([
-      // rule-policy: regulatory compliance-agents 2026-12-22 owner (COMPLIANCE-AGENTS): an active recruiting agency (not SLIT's direct students) with no signed agreement in force (none signed, no end date, or ended); source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+    // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): the server counts over every student; a failed read is shown as not checked; no configurable value.
+    const fx = facts.error ? null : (facts.data as Row | null);
+    const n = (k: string): number | null => (fx && fx[k] != null ? Number(fx[k]) : null);
+    const [agenciesExpired, certificatesOverdue] = await Promise.all([
       count(supabase.from("agencies").select("id", { count: "exact", head: true }).eq("status", "Active").eq("is_direct", false)
         .or(`agreement_status.neq.signed,agreement_expiry_date.is.null,agreement_expiry_date.lt.${today}`)),
-      // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): an open task past its due date; no configurable value.
-      count(supabase.from("qualification_tasks").select("id", { count: "exact", head: true }).eq("status", "open").lt("due_on", today)),
       count(supabase.from("intake_enrolments").select("id", { count: "exact", head: true }).is("archived_at", null).is("award_issued_date", null).lt("actual_completion_date", d30)),
     ]);
-    // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
-    const { data: coe } = await supabase.from("intake_enrolments").select("student_id").is("archived_at", null).not("coe_number", "is", null).limit(2000);
-    const ids = [...new Set(((coe ?? []) as Row[]).map((r) => String(r.student_id)))];
-    // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): under 18 = born less than 18 years before today; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
-    const adult = `${year - 18}${today.slice(4)}`;
-    const under18Coe = ids.length ? await count(supabase.from("enrollment_students").select("id", { count: "exact", head: true }).in("id", ids.slice(0, 300)).gt("date_of_birth", adult)) : 0;
-    // COMPLIANCE-STUDENT-DETAILS: contact details (Std 3.5) and OSHC to course end (visa condition 8501) for active CoE students.
-    const oshcShort: number | null = facts.error ? null : Number((facts.data as Row | null)?.oshcShort ?? 0);
-    let contactMissing: number | null = null, emergencyMissing: number | null = null;
-    try {
-      // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): CoE students checked for contact details; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
-      const { data: coeRows, error: ce } = await supabase.from("intake_enrolments").select("student_id").is("archived_at", null).not("coe_number", "is", null).limit(2000);
-      if (ce) throw ce;
-      const rows = (coeRows ?? []) as Row[];
-      const sIds = [...new Set(rows.map((r) => String(r.student_id)))].slice(0, 300);
-      // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): check of National Code Std 3.5; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
-      const { data: st, error: se } = sIds.length ? await supabase.from("enrollment_students").select("id,phone,email,address_street_name,emergency_contact_name,emergency_contact_phone").in("id", sIds) : { data: [], error: null };
-      if (se) throw se;
-      const blank = (v: unknown) => !String(v ?? "").trim();
-      contactMissing = ((st ?? []) as Row[]).filter((x) => blank(x.phone) || blank(x.email) || blank(x.address_street_name)).length;
-      emergencyMissing = ((st ?? []) as Row[]).filter((x) => blank(x.emergency_contact_name) || blank(x.emergency_contact_phone)).length;
-    } catch { contactMissing = null; emergencyMissing = null; }
-    // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): National Code Std 3.5.2 / 6.5 / 6.8; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+    // every CoE student, counted by the server (no 300 limit): contact details (Std 3.5), emergency contact, under 18, OSHC to course end
+    const oshcShort = n("oshcShort"), contactMissing = n("contactMissing"), emergencyMissing = n("emergencyMissing");
+    const prismsOverdue = n("prismsOverdue") ?? 0, under18Coe = n("under18Coe") ?? 0;
     const officer = await supabase.from("cms_settings").select("student_contact_officer_name").limit(1).maybeSingle();
     const contactOfficer = officer.error ? null : Boolean(String((officer.data as Row | null)?.student_contact_officer_name ?? "").trim());
     // VALIDATION-AND-CURRENCY: courses past their 5-yearly validation; active trainers without recent development of both kinds.
@@ -112,8 +93,9 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
     // COMPLIANCE-MODULE section 5: active third parties past their next review (the register's own counts).
     const regSum = await supabase.rpc("compliance_register_summary");
     const thirdPartiesOverdue = regSum.error ? null : Number(((regSum.data as Row | null)?.thirdParties as Row | null)?.overdue ?? 0);
-    const [{ data: open }, qiSurveys, ownPolicy, missingPolicies, policyFacts] = await Promise.all([
-      supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
+    const [{ data: open, failed: casesUnread }, qiSurveysRead, ownPolicy, missingPolicies, policyFacts] = await Promise.all([
+      // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+      supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today).then((r) => ({ data: r.data, failed: Boolean(r.error) })),
       count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): the published policy page and the placeholder policy links; no configurable value.
       supabase.from("cms_pages").select("id", { count: "exact", head: true }).eq("slug", "/privacy-policy").eq("status", "Published"),
@@ -121,6 +103,7 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       supabase.from("cms_documents").select("id", { count: "exact", head: true }).eq("status", "Published").ilike("url", "%under-maintenance%"),
       supabase.rpc("compliance_policy_facts"),
     ]);
+    const qiSurveys = qiSurveysRead ?? 0;
     const casesOverdue = { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 };
     for (const r of (open ?? []) as Row[]) { const k = String(r.kind) as keyof typeof casesOverdue; if (k in casesOverdue) casesOverdue[k] += 1; }
     let avetmissProblems: number | null = null;
@@ -133,9 +116,13 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       cricosCoursesMissing: cricos.filter((c) => !Number(c.cricos_duration_weeks) || !Number(c.cricos_tuition_fee)).map((c) => String(c.code)),
       peopleInControl: { active: active.length, declaredThisYear: fp.ok ? active.length : active.filter((p) => p.declared_on && p.declared_on >= `${year}-01-01`).length },
       // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
-      agenciesExpired, commissionBanVerified: facts.error ? null : (facts.data as Row | null)?.onshoreTransferRule === "verified",
+      agenciesExpired, commissionBanVerified: fx ? fx.onshoreTransferRule === "verified" : null,
       prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
-      deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
+      deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys, casesUnread,
+      // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+      noShows: n("noShows"), resumeDue: n("resumeDue"), usiWaiting: n("usiWaiting"), usiAwarded: n("usiAwarded"), refundsOpen: n("refundsOpen"), refundsOverdue: n("refundsOverdue"),
+      // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
+      attendanceLow: n("attendanceLow"), progressLow: n("progressLow"), attendanceLimit: n("attendanceLimit") ?? undefined, progressLimit: n("progressLimit") ?? undefined,
       contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths, governance, thirdPartiesOverdue,
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
       ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,

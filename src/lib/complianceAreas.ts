@@ -33,7 +33,7 @@ const MAP: Record<string, [AreaId, string]> = {
   "risk-register": ["qa4", "CEO"], conflicts: ["qa4", "CEO"], improvement: ["qa4", "RTO Manager"], "third-parties": ["qa4", "RTO Manager"],
   "cricos-courses": ["cricos", "RTO Manager"], prisms: ["cricos", "Admissions"], under18: ["cricos", "Student Support"], agents: ["cricos", "Admissions"],
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed mapping or display; no configurable value.
-  "commission-ban": ["cricos", "Finance"], transfer: ["cricos", "Student Support"], intervention: ["cricos", "Academic Manager"],
+  "commission-ban": ["cricos", "Finance"], transfer: ["cricos", "Student Support"], intervention: ["cricos", "Academic Manager"], progress: ["cricos", "Academic Manager"],
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed mapping or display; no configurable value.
   "suspend-cancel": ["cricos", "RTO Manager"], refunds: ["cricos", "Finance"], "contact-details": ["cricos", "Student Support"],
   "emergency-contact": ["cricos", "Student Support"], oshc: ["cricos", "Admissions"], "critical-incidents": ["cricos", "Student Support"],

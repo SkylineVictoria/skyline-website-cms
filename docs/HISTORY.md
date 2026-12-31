@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-31 COMPLIANCE-NO-MISS: every obligation on the Compliance overview is counted, and a failed read never shows as met (migration 20261231010000, no Edge Function)
+Owner: "check how many are must to follow and create rules so nothing gets missed".
+- The overview has 39 obligations, each citing its law. 35 are now counted from the records; 4 cannot be counted and always ask a person (yearly reports, personal information sent overseas, marketing messages, AVETMISS 8.1).
+- Was wrong: USI and refunds always showed OK with nothing counted; course progress and attendance had no check; contact details, emergency contact and under 18 read only the first 300 students; a count that failed showed as none; PRISMS counted every overdue task; no-shows needed the daily job removed on 30 Dec.
+- Now: public.compliance_check_facts() counts on the server over every CoE student: contact details, emergency contact, under 18, PRISMS tasks overdue, no-shows and passed resume dates without a task, completed students waiting on a USI and awards without one, open refunds past their deadline, attendance under and Not yet competent over the college's own limits with no open intervention. It reads only; it changes and stops nothing.
+- New check "progress" (National Code Standard 8). The limits are the two existing Compliance settings (Attendance at risk 80, Unsatisfactory course progress 50), which are still marked "needs verification": the college must confirm them.
+- A count that cannot be read shows Watch "Could not be checked" (agencies, certificates, the registers, every server count).
+- Not changed: the five gate rules are still on Warn (only a CEO-signed request turns one to Block); course progress is measured over the units finished so far, not per study period; a certificate overdue still ignores whether fees are paid; the under-18 check counts students, it does not read the welfare arrangement.
+- Rules added (6, fixedRules COMPLIANCE-NO-MISS): every obligation counted over every student; a check that cannot be read says so; under the attendance or progress limit needs an intervention; no-show and resume date counted without a task; completed student waiting on a USI; refund past its deadline.
+- rules-register: COMPLIANCE-NO-MISS
+
 ## 2026-12-30 TASKS-REMOVED: twenty timed jobs are off the scheduler until their flows are defined again (migration 20261230230000, no Edge Function)
 Owner: "We will define this flow later, delete it", picked task by task; then "Remove from scheduler, keep code".
 - Removed from the scheduler's list and from public.system_tick(): initial-fees-pending, queue-retry, course-enrolment-reopen, tga-lookups, document-backup, social, compliance-calendar, finance-reports-daily, attendance-purge, hr-pay-periods-topup, hr-retention-purge, qualification-daily, axcelerate-calendars-extend, payments-settlement, student-board, payment-plans-daily, later-material-fees, bring-a-friend, acm-daily, asm-due-sweep.

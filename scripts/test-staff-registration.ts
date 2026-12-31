@@ -7881,3 +7881,37 @@ test("POLICY-READY: every policy of the catalogue has prepared wording, well for
   assert.equal(sanitizeRichHtml(html).replace(/\s+/g, " "), html.replace(/\s+/g, " "), "the wording is plain: cleaning it changes nothing");
   assert.equal(await m.preparedPolicy("Some Other Policy"), null, "a policy outside the catalogue has none: the AI writes it");
 });
+
+// COMPLIANCE-NO-MISS (owner 2026-12-31): no obligation shows as met without being counted, and a failed read never shows OK
+test("COMPLIANCE-NO-MISS: USI, refunds, PRISMS no-shows, attendance and progress are counted; a read that fails says so", async () => {
+  const cc = await import("../src/lib/complianceCheck.ts");
+  const ca = await import("../src/lib/complianceAreas.ts");
+  const base = { today: "2026-12-31", year: 2026, provider: { legalName: "X", abn: "1", rto: "1", cricos: "1" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
+    agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
+    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0,
+    contactMissing: 0, oshcShort: 0, emergencyMissing: 0, contactOfficer: true, validationOverdue: 0, trainersNotCurrent: 0, governance: { risksOpen: 4, risksOverdue: 0, declarationsMissing: 0, improvementsThisYear: 2, improvementsOverdue: 0 }, thirdPartiesOverdue: 0,
+    noShows: 0, resumeDue: 0, usiWaiting: 0, usiAwarded: 0, refundsOpen: 0, refundsOverdue: 0, attendanceLow: 0, progressLow: 0, attendanceLimit: 80, progressLimit: 50 };
+  const st = (f: object, id: string) => cc.complianceItems({ ...base, ...f } as never).find((i) => i.id === id)!;
+  for (const id of ["usi", "refunds", "prisms", "progress", "agents", "certificates"]) assert.equal(st({}, id).state, "ok", id);
+  assert.equal(st({ usiWaiting: 2 }, "usi").state, "fix"); assert.match(st({ usiWaiting: 2 }, "usi").detail, /2 completed students cannot get a certificate/);
+  assert.equal(st({ usiAwarded: 1 }, "usi").state, "fix"); assert.match(st({ usiAwarded: 1 }, "usi").detail, /award issued but no verified USI/);
+  assert.equal(st({ refundsOverdue: 1, refundsOpen: 3 }, "refunds").state, "fix"); assert.match(st({ refundsOpen: 3 }, "refunds").detail, /3 open refunds, none past its deadline/);
+  assert.equal(st({ noShows: 1 }, "prisms").state, "fix"); assert.match(st({ noShows: 1 }, "prisms").detail, /no attendance a week after the start/);
+  assert.equal(st({ resumeDue: 2 }, "prisms").state, "fix"); assert.match(st({ prismsOverdue: 1, noShows: 1 }, "prisms").detail, /1 PRISMS task overdue; 1 CoE student/);
+  assert.equal(st({ attendanceLow: 1 }, "progress").state, "fix"); assert.match(st({ attendanceLow: 1, attendanceLimit: 85 }, "progress").detail, /under 85% attendance with no open intervention/);
+  assert.equal(st({ progressLow: 4 }, "progress").state, "fix"); assert.match(st({ progressLow: 4 }, "progress").detail, /4 CoE students Not yet competent in 50% or more/);
+  // a read that failed (null) is never OK
+  for (const [f, id] of [[{ usiWaiting: null }, "usi"], [{ refundsOverdue: null }, "refunds"], [{ noShows: null }, "prisms"], [{ attendanceLow: null }, "progress"], [{ agenciesExpired: null }, "agents"], [{ certificatesOverdue: null }, "certificates"]] as const) {
+    assert.equal(st(f, id).state, "watch", id); assert.equal(st(f, id).detail, "Could not be checked", id);
+  }
+  assert.equal(st({ noShows: null, prismsOverdue: 1 }, "prisms").state, "fix", "a known problem still shows when another count failed");
+  for (const id of ["transfer", "intervention", "suspend-cancel", "complaints", "data-breach", "privacy-requests", "critical-incidents"]) assert.equal(st({ casesUnread: true }, id).detail, "Could not be checked", id);
+  assert.equal(st({ casesUnread: true }, "usi").state, "ok", "only the register checks are affected");
+  assert.equal(ca.withArea(st({}, "progress")).qa, "cricos");
+  const load = read("src/lib/complianceLoad.ts");
+  assert.ok(!/slice\(0, 300\)/.test(load), "no check reads only the first 300 students");
+  assert.match(load, /r\.error \? null : r\.count \?\? 0/, "a failed count is null, not 0");
+  // every obligation on the overview is either counted, or says plainly that a person must check it
+  const all = cc.complianceItems(base as never);
+  assert.deepEqual(all.filter((i) => i.state !== "ok").map((i) => i.id).sort(), ["annual", "avetmiss-81", "overseas", "spam"], "with nothing wrong, only the four a person must check are not OK");
+});

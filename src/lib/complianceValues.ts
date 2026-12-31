@@ -11,6 +11,8 @@ export interface ComplianceValue {
   limit_kind: "max" | "min" | null; limit_value: number | null; source: string | null; source_url: string | null;
   // COMPLIANCE-VALUES-TABLE: the policies that depend on it, why it cannot be removed (null = it can), and when it was removed
   policies: ValuePolicy[]; remove_block: string | null; removed_at: string | null; gate_rule: string | null;
+  // COMPLIANCE-VALUES-WIRED: what reads the value, in plain words (null = no check reads it yet)
+  used_by: string | null;
 }
 export interface ValuePolicy { id: string; title: string; retired?: boolean }
 export interface ValuesList { admin: boolean; values: ComplianceValue[]; policies: ValuePolicy[] }

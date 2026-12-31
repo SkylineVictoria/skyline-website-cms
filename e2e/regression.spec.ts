@@ -5810,6 +5810,11 @@ test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › R
   await expect(row).toContainText("At most 10 working days by law");
   await expect(row).toContainText("National Code 2018, Standard 10");
   await expect(row).toContainText("To verify");
+  // COMPLIANCE-VALUES-WIRED: a value says what uses it; one nothing uses yet says so
+  await expect(page.getByTestId("value-used-complaints.start_working_days")).toContainText("The due date of every complaint and appeal");
+  await expect(page.getByTestId("value-unused-avetmiss.release")).toHaveText("Not used by any check yet");
+  await expect(page.getByTestId("value-row-cricos.prisms_report_days")).toContainText("At most 14 days by law");
+  await expect(page.getByTestId("value-row-avetmiss.submission_due")).toContainText("02-28");
   await page.getByTestId("value-open-complaints.start_working_days").click();
   await expect(page.getByTestId("value-drawer")).toBeVisible();
   await expect(page).toHaveURL(/open=value(:|%3A)complaints\.start_working_days/);   // a drawer over the screen, kept in the address

@@ -49,6 +49,8 @@ export interface ComplianceFacts {
   refundsOpen?: number | null; refundsOverdue?: number | null;   // open refunds; those past their deadline
   attendanceLow?: number | null; progressLow?: number | null;    // CoE students under the limits with no open intervention
   attendanceLimit?: number; progressLimit?: number;
+  // COMPLIANCE-VALUES-WIRED: the days and the warning limit set on Compliance > Rules, and the students between warning and at risk
+  noShowDays?: number; prismsDays?: number; attendanceWarning?: number | null; attendanceWarningLimit?: number;
   policyRegister?: { total: number; current: number; overdue: number; dueSoon: number; noCurrent: number; linkProblems: number } | null;
 }
 
@@ -88,9 +90,9 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
       state: "watch", detail: "Status per report on Annual reporting", go: "/admin/lms/annual-reporting", goLabel: "Annual reporting" },
     // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / check counted by the server over every student; no configurable value.
     (() => { const late = f.prismsOverdue, ns = f.noShows ?? 0, rs = f.resumeDue ?? 0; const unread = f.noShows === null || f.resumeDue === null;
-      const parts = [late ? `${plural(late, "PRISMS task")} overdue` : "", ns ? `${plural(ns, "CoE student")} with no attendance a week after the start and no PRISMS task: open the Qualification and record the no-show` : "", rs ? `${plural(rs, "deferred or suspended student")} past the resume date: resume or extend` : ""].filter(Boolean);
+      const parts = [late ? `${plural(late, "PRISMS task")} overdue` : "", ns ? `${plural(ns, "CoE student")} with no attendance ${f.noShowDays ?? 7} days after the start and no PRISMS task: open the Qualification and record the no-show` : "", rs ? `${plural(rs, "deferred or suspended student")} past the resume date: resume or extend` : ""].filter(Boolean);
       // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
-      return { id: "prisms", area: "CRICOS", rule: "Changes to a student's enrolment reported in PRISMS within 14 days", source: "ESOS s19; National Code Std 9",
+      return { id: "prisms", area: "CRICOS", rule: `Changes to a student's enrolment reported in PRISMS within ${f.prismsDays ?? 14} days`, source: "ESOS s19; National Code Std 9",
         state: parts.length ? "fix" as const : unread ? "watch" as const : "ok" as const, detail: parts.length ? parts.join("; ") : unread ? "Could not be checked" : "No PRISMS task overdue, no unrecorded no-show, no resume date passed", go: "/admin", goLabel: "Overview tasks" }; })(),
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "under18", area: "CRICOS", rule: "Under-18 students have approved welfare arrangements (CAAW or parent / relative)", source: "National Code 2018 Std 5",
@@ -115,13 +117,14 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
       state: f.casesOverdue.intervention ? "fix" : "ok", detail: f.casesOverdue.intervention ? `${plural(f.casesOverdue.intervention, "intervention")} past its due date` : "Interventions are recorded with the notice and 20-working-day appeal period before reporting", go: R, goLabel: "Interventions" },
     // rule-policy: regulatory compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): National Code 2018 Standard 8, course progress and attendance are monitored and an intervention is started; the limits are the college's own (Compliance settings); source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
     ...(f.attendanceLow === undefined && f.progressLow === undefined ? [] : [{ id: "progress", area: "CRICOS", rule: "An overseas student under the attendance or course progress limit has an intervention started", source: "National Code 2018 Std 8",
-      state: f.attendanceLow == null || f.progressLow == null ? "watch" as const : f.attendanceLow + f.progressLow ? "fix" as const : "ok" as const,
+      state: f.attendanceLow == null || f.progressLow == null ? "watch" as const : f.attendanceLow + f.progressLow ? "fix" as const : f.attendanceWarning ? "watch" as const : "ok" as const,
       // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
       detail: f.attendanceLow == null || f.progressLow == null ? "Could not be checked"
         // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
         : [f.attendanceLow ? `${plural(f.attendanceLow, "CoE student")} under ${f.attendanceLimit ?? 80}% attendance with no open intervention` : "", f.progressLow ? `${plural(f.progressLow, "CoE student")} Not yet competent in ${f.progressLimit ?? 50}% or more of the units finished, with no open intervention` : ""].filter(Boolean).join("; ")
           // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
-          || `No CoE student is under ${f.attendanceLimit ?? 80}% attendance or over ${f.progressLimit ?? 50}% Not yet competent without an intervention`, go: R, goLabel: "Interventions" }]),
+          || (f.attendanceWarning ? `${plural(f.attendanceWarning, "CoE student")} under the ${f.attendanceWarningLimit ?? 85}% attendance warning, still above ${f.attendanceLimit ?? 80}%: talk to them before they reach the limit`
+            : `No CoE student is under ${f.attendanceLimit ?? 80}% attendance or over ${f.progressLimit ?? 50}% Not yet competent without an intervention`), go: R, goLabel: "Interventions" }]),
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "suspend-cancel", area: "CRICOS", rule: "A provider suspension or cancellation: written notice and 20 working days to appeal first", source: "National Code Std 9",
       state: f.casesOverdue.provider_notice ? "fix" : "ok", detail: f.casesOverdue.provider_notice ? `${plural(f.casesOverdue.provider_notice, "notice")} past its 20 working days` : "Each suspension / cancellation notice is recorded with its 20-working-day appeal period", go: R, goLabel: "Provider notices" },

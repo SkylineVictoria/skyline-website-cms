@@ -124,6 +124,7 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       noShows: n("noShows"), resumeDue: n("resumeDue"), usiWaiting: n("usiWaiting"), usiAwarded: n("usiAwarded"), refundsOpen: n("refundsOpen"), refundsOverdue: n("refundsOverdue"),
       // rule-policy: technical compliance-no-miss 2026-12-31 owner (COMPLIANCE-NO-MISS): display / read-only compliance count; no configurable value.
       attendanceLow: n("attendanceLow"), progressLow: n("progressLow"), attendanceLimit: n("attendanceLimit") ?? undefined, progressLimit: n("progressLimit") ?? undefined,
+      noShowDays: n("noShowDays") ?? undefined, prismsDays: n("prismsDays") ?? undefined, attendanceWarning: n("attendanceWarning"), attendanceWarningLimit: n("attendanceWarningLimit") ?? undefined,
       contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths, governance, thirdPartiesOverdue,
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
       ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,

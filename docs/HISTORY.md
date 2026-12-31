@@ -4,6 +4,19 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-31 COMPLIANCE-VALUES-WIRED: every value on Compliance › Rules is really used, and five more CRICOS / AVETMISS numbers are values (migration 20261231040000, no Edge Function)
+Owner: "find all rules which you find for AVETMISS and CRICOS and implement it"; "check also do we need to maintain anything so if compliance officer comes we have no problem"; "finish all and then release".
+- Inventory (read-only, whole repo): about 74 CRICOS / ESOS and 45 AVETMISS / USI rules are described in All rules. It found that six of the fifteen values released earlier today were read by no check, and that the PRISMS days value did not set the task deadline (a literal 14 did).
+- Fixed: PRISMS days now set the due date and the title of every PRISMS task (status change and no-show) and show their legal maximum of 14; the appeal window sets the intervention / provider notice period and the appeal date; the attendance warning is counted on the overview (students between the warning and the at-risk limit show as Watch).
+- New values, same numbers as the code had: no-show days (7), refund check after a cancellation (14), provider default refund (14, at most 14, ESOS s46D as the code cites), health cover reminder (60), AVETMISS submission day (02-28, checked as MM-DD). 20 values in all.
+- Each value shows "Used by" in plain words. Four are honestly marked "Not used by any check yet": PRISMS days for 18 or over, the two record-keeping periods, the AVETMISS release (the export is still release 8.0).
+- A source link may now be a .gov.au or .edu.au address (NCVER's is .edu.au).
+- NOT made editable, on purpose: AVETMISS code lists, outcome codes, NAT layouts, USI format (fixed by NCVER / the Act); age 18; the 50% prepaid tuition test; the 366-day report period.
+- Found and NOT built (need the owner's decision or real design, listed in chat): the transfer restriction (12 / 6 months) is text only, nothing compares dates; visa refusal refund (5% or $500) has no calculation; the 25-week exception to the 50% rule; no check that the 20-working-day appeal has passed before a suspension, cancellation or report; no under-18 welfare (CAAW) record; no one-third online limit; course progress per study period; AVETMISS 8.1; reportable history kept through deletes (AVM-RET-01 open).
+- Audit readiness on hosted today (told to the owner): 14 policies all draft, 13 website policy links on the placeholder page, 3 of 5 active agencies without a signed agreement, no RTO code or student contact officer on the provider record, registers / validation plan / self-assurance pack empty.
+- Rules added (7, fixedRules COMPLIANCE-VALUES-WIRED). AVETMISS register: AVM-VALUES-01.
+- rules-register: COMPLIANCE-VALUES-WIRED
+
 ## 2026-12-31 COMPLIANCE-VALUES-TABLE: the values table has Edit and Delete and shows the policies that depend on each value; Rules is in the left menu (migration 20261231030000, no Edge Function)
 Owner: "I don't see rules on menu"; then "make it table view with edit delete and if there are policy show dependency on it, on click open policy".
 - Left menu: "Rules" added under Compliance (it was only the ninth tab of a row that scrolls sideways).

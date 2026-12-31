@@ -78,7 +78,9 @@ export default function ValuesPanel({ readOnly, open, onOpen, onClose }: { readO
               <tr key={v.key} className="align-top" data-testid={`value-row-${v.key}`}>
                 <td className="px-3 py-2 text-foreground-700">{v.area}</td>
                 <td className="px-3 py-2 font-medium text-foreground-950">{v.label}<span className="block text-xs font-normal text-foreground-500">{v.unit}</span>
-                  <span className="block text-xs font-normal text-foreground-500">{v.source_url ? <a className="text-primary-700 underline" href={v.source_url} target="_blank" rel="noreferrer">{v.source}</a> : v.source}</span></td>
+                  <span className="block text-xs font-normal text-foreground-500">{v.source_url ? <a className="text-primary-700 underline" href={v.source_url} target="_blank" rel="noreferrer">{v.source}</a> : v.source}</span>
+                  {v.used_by ? <span className="mt-1 block text-xs font-normal text-foreground-600" data-testid={`value-used-${v.key}`}>Used by: {v.used_by}</span>
+                    : <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" data-testid={`value-unused-${v.key}`}>Not used by any check yet</span>}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{valueText(v, v.default_value)}</td>
                 <td className="px-3 py-2 whitespace-nowrap font-semibold" data-testid={`value-now-${v.key}`}>{valueText(v, v.value)}{isDefault(v) ? null : <span className="block text-xs font-normal text-sky-800">Changed</span>}</td>
                 <td className="px-3 py-2 text-foreground-700">{limitText(v) || "The college's own value"}</td>
@@ -155,7 +157,7 @@ function ValueDrawer({ v, all, canChange, why, onClose, onSaved, onPolicy }: { v
           <dt className="text-foreground-600">What the law allows</dt><dd>{limitText(v) || "The college's own value: the law sets no number."}</dd>
           <dt className="text-foreground-600">Source</dt><dd>{v.source_url ? <a className="text-primary-700 underline" href={v.source_url} target="_blank" rel="noreferrer">{v.source}</a> : v.source ?? "Not recorded"}</dd>
           <dt className="text-foreground-600">Checked</dt><dd>{v.needs_verification ? "To verify: nobody at the college has confirmed this against the current law yet." : `Verified${v.verified_at ? ` on ${new Date(v.verified_at).toLocaleDateString("en-AU")}` : ""}`}</dd>
-          {v.gate_rule ? <><dt className="text-foreground-600">Used by the rule</dt><dd>{v.gate_rule}</dd></> : null}
+          <dt className="text-foreground-600">Used by</dt><dd data-testid="value-used">{v.used_by ?? "Nothing yet: changing this value changes no check. It is kept for when the check is built."}</dd>
         </dl>
         {v.help ? <p className="rounded-md border border-background-200 bg-background-50 p-2 text-foreground-700">{v.help}</p> : null}
         <p className="text-xs text-foreground-500">A change applies to records saved from now on. Records already saved keep their dates.</p>

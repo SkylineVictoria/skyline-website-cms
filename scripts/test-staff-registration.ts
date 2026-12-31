@@ -7896,7 +7896,7 @@ test("COMPLIANCE-NO-MISS: USI, refunds, PRISMS no-shows, attendance and progress
   assert.equal(st({ usiWaiting: 2 }, "usi").state, "fix"); assert.match(st({ usiWaiting: 2 }, "usi").detail, /2 completed students cannot get a certificate/);
   assert.equal(st({ usiAwarded: 1 }, "usi").state, "fix"); assert.match(st({ usiAwarded: 1 }, "usi").detail, /award issued but no verified USI/);
   assert.equal(st({ refundsOverdue: 1, refundsOpen: 3 }, "refunds").state, "fix"); assert.match(st({ refundsOpen: 3 }, "refunds").detail, /3 open refunds, none past its deadline/);
-  assert.equal(st({ noShows: 1 }, "prisms").state, "fix"); assert.match(st({ noShows: 1 }, "prisms").detail, /no attendance a week after the start/);
+  assert.equal(st({ noShows: 1 }, "prisms").state, "fix"); assert.match(st({ noShows: 1 }, "prisms").detail, /no attendance 7 days after the start/);
   assert.equal(st({ resumeDue: 2 }, "prisms").state, "fix"); assert.match(st({ prismsOverdue: 1, noShows: 1 }, "prisms").detail, /1 PRISMS task overdue; 1 CoE student/);
   assert.equal(st({ attendanceLow: 1 }, "progress").state, "fix"); assert.match(st({ attendanceLow: 1, attendanceLimit: 85 }, "progress").detail, /under 85% attendance with no open intervention/);
   assert.equal(st({ progressLow: 4 }, "progress").state, "fix"); assert.match(st({ progressLow: 4 }, "progress").detail, /4 CoE students Not yet competent in 50% or more/);
@@ -7949,4 +7949,15 @@ test("COMPLIANCE-VALUES: a value reads in plain words, shows what the law allows
   assert.match(panel, /n\.set\("tab", "policies"\); n\.set\("open", `policy:\$\{id\}`\)/, "a policy opens its own record");
   assert.match(panel, /testId="value-delete-drawer"/, "deleting asks in a drawer, not a popup");
   assert.match(read("src/pages/admin/components/AdminMenu.tsx"), /id: "compliance-rules", label: "Rules", icon: "[^"]+", route: "\/admin\/compliance\?tab=rules"/, "Rules is in the left menu");
+  // COMPLIANCE-VALUES-WIRED: a value says what uses it; the days set show in the checks; the attendance warning is a Watch
+  assert.match(panel, /Not used by any check yet/); assert.match(panel, /Used by: \{v\.used_by\}/);
+  const full = { ...base, certificatesOverdue: 0, contactMissing: 0, oshcShort: 0, emergencyMissing: 0, contactOfficer: true, validationOverdue: 0, trainersNotCurrent: 0, thirdPartiesOverdue: 0, noShows: 1, resumeDue: 0, usiWaiting: 0, usiAwarded: 0, refundsOpen: 0, refundsOverdue: 0, attendanceLow: 0, progressLow: 0, attendanceLimit: 80, progressLimit: 50 };
+  const it = (f: object, id: string) => cc.complianceItems({ ...full, ...f } as never).find((i) => i.id === id)!;
+  assert.match(it({ noShowDays: 5, prismsDays: 10 }, "prisms").detail, /no attendance 5 days after the start/);
+  assert.match(it({ noShowDays: 5, prismsDays: 10 }, "prisms").rule, /reported in PRISMS within 10 days/);
+  assert.match(it({}, "prisms").rule, /within 14 days/, "14 until the days are loaded");
+  assert.equal(it({ noShows: 0, attendanceWarning: 2, attendanceWarningLimit: 85 }, "progress").state, "watch");
+  assert.match(it({ noShows: 0, attendanceWarning: 2, attendanceWarningLimit: 85 }, "progress").detail, /2 CoE students under the 85% attendance warning, still above 80%/);
+  assert.equal(it({ noShows: 0, attendanceWarning: 2, attendanceLow: 1 }, "progress").state, "fix", "under the limit still comes first");
+  assert.equal(it({ noShows: 0, attendanceWarning: 0 }, "progress").state, "ok");
 });

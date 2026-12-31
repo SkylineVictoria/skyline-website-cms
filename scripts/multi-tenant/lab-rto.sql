@@ -20,7 +20,7 @@ insert into hr.att_divisions(id, tenant_id, name, state, address, is_active) sel
   where t.slug = :'slug' and not t.is_founding and not exists (select 1 from hr.att_divisions d where d.tenant_id = t.id and d.name = 'Melbourne');
 insert into hr.att_rules(tenant_id, scope, scope_id, starts_on, rules, id) overriding system value
   select t.id, 'division', d.id, date '2026-12-01', x.rules, nextval(pg_get_serial_sequence('hr.att_rules', 'id')) from public.tenants t join hr.att_divisions d on d.tenant_id = t.id and d.name = 'Melbourne',
-    lateral (select r.rules from hr.att_rules r join public.tenants f on f.id = r.tenant_id and f.is_founding where r.scope = 'division' order by r.id limit 1) x
+    lateral (select r.rules || '{"outside": "block"}' as rules from hr.att_rules r join public.tenants f on f.id = r.tenant_id and f.is_founding where r.scope = 'division' order by r.id limit 1) x
   where t.slug = :'slug' and not t.is_founding and not exists (select 1 from hr.att_rules r where r.scope_id = d.id);
 commit;
 begin; set local session_replication_role = replica;

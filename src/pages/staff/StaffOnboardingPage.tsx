@@ -313,6 +313,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
   };
   const latest = useRef(details);
   const dirty = useRef(new Set<StaffField>());
+  /** Answers on their way to the server: the reply to an earlier save still holds the old answer, which must not come back into the form. */
+  const sending = useRef(new Map<StaffField, number>());
   const timer = useRef<number | undefined>(undefined);
   const top = useRef<HTMLDivElement>(null);
 
@@ -369,7 +371,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     setDetails((prev) => {
       let next = prev;
       for (const key of Object.keys(served) as StaffField[]) {
-        if (key === "is_australian_citizen" || dirty.current.has(key)) continue;
+        if (key === "is_australian_citizen" || dirty.current.has(key) || sending.current.has(key)) continue;
         if (!prev[key] && served[key]) next = { ...next, [key]: served[key] };
       }
       latest.current = next;
@@ -414,6 +416,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     const now = latest.current;
     const patch: Record<string, string | boolean | null> = {};
     for (const field of fields) patch[field] = field === "is_australian_citizen" ? now.is_australian_citizen : normalizeStaffField(field as StaffTextField, now);
+    for (const field of fields) sending.current.set(field, (sending.current.get(field) ?? 0) + 1);
     setSave("saving"); setSaveError("");
     try { onChange(await onboarding.save(token, patch)); setSave("saved"); return true; }
     catch (e) {
@@ -426,6 +429,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
       setSave("error");
       return false;
     }
+    finally { for (const field of fields) { const left = (sending.current.get(field) ?? 1) - 1; if (left > 0) sending.current.set(field, left); else sending.current.delete(field); } }
   }, [flushExtra, onChange, onError, token]);
 
   /** A change to one field: checked at once (as a draft), and saved a moment later when it is valid. */

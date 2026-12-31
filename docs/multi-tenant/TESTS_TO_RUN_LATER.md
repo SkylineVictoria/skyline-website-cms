@@ -47,5 +47,5 @@ Changed with the design, not to hide a fault. Please look at them once.
 - public_assistant_integration: overwriting another RTO's cache is refused instead of quietly doing nothing.
 - bring_a_friend: the owner check is off for one made-up line. staff_attendance: one case uses a real class.
 
-### Seen once, not explained
-continuous_enrolment gave "This batch is full (5 seats)" once in about 20 runs of this branch and never in 15 of main. The function is the same, word for word, and picks between equal batches by chance, so main probably has it too; that is not proved.
+### "This batch is full", explained and fixed
+continuous_enrolment gave "This batch is full (5 seats)" once. A group takes 10 students and each class of a unit 5; automatic placement always took the earliest class, even a full one, although a later class of the same unit had a seat. Main does the same. Fixed by migration 20270302150000: placement takes the next class with a seat. The chance event that filled the fifth seat in that one run was not seen again in 107 repeats, so it is not named here.

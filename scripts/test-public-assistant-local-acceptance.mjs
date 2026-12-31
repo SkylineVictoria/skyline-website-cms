@@ -10,7 +10,10 @@ import { createClient } from "@supabase/supabase-js";
 const execFileAsync = promisify(execFile);
 const localUrl = process.env.LOCAL_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const functionUrl = process.env.LOCAL_FUNCTION_URL ?? "http://127.0.0.1:54325";
-const envFile = "supabase/.temp/start-secrets/supabase_edge_runtime_Skyline-Website/env/docker.env";
+const envFile = process.env.LOCAL_ENV_FILE ?? "supabase/.temp/start-secrets/supabase_edge_runtime_Skyline-Website/env/docker.env";
+const dbContainer = process.env.LOCAL_DB_CONTAINER ?? "supabase_db_Skyline-Website";
+// MULTI-TENANT: every call and every line of SQL names the organisation, by the web address the lab gave it
+const site = process.env.LOCAL_TENANT_HOST ?? "127.0.0.1";
 const testWorkerSecret = "local-public-assistant-worker-test-secret-20261015";
 const fixtureId = `acceptance-pdf-${Date.now()}`;
 const fixturePath = `policies/${fixtureId}.pdf`;
@@ -24,7 +27,9 @@ function localEnv(text) {
 }
 
 function syntheticPdf(text) {
-  const stream = `BT\n/F1 12 Tf\n72 720 Td\n(${text.replace(/[()\\]/g, "\\$&")}) Tj\nET`;
+  // one line per 70 letters: the reader leaves out what runs off the page
+  const lines = text.replace(/[()\\]/g, "\\$&").match(/.{1,70}(?:\s|$)/g) ?? [];
+  const stream = `BT\n/F1 12 Tf\n14 TL\n72 720 Td\n${lines.map((line) => `(${line.trim()}) Tj T*`).join("\n")}\nET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -64,8 +69,9 @@ function startMockProvider() {
   return new Promise((resolve) => server.listen(8787, "127.0.0.1", () => resolve({ server, calls: () => embeddingCalls })));
 }
 
+const inOrganisation = `do $x$ begin perform set_config('app.tenant_id', (select tenant_id::text from public.tenant_domains where hostname = '${site.replaceAll("'", "''")}'), false); end $x$`;
 async function psql(sql) {
-  const { stdout } = await execFileAsync("docker", ["exec", "supabase_db_Skyline-Website", "psql", "-q", "-U", "postgres", "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], { windowsHide: true });
+  const { stdout } = await execFileAsync("docker", ["exec", dbContainer, "psql", "-q", "-U", "postgres", "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1", "-c", inOrganisation, "-c", sql], { windowsHide: true });
   return stdout.trim();
 }
 
@@ -82,7 +88,7 @@ async function main() {
   const env = localEnv(await readFile(envFile, "utf8"));
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   assert.ok(serviceKey, "local service-role key is required");
-  const admin = createClient(localUrl, serviceKey, { auth: { persistSession: false } });
+  const admin = createClient(localUrl, serviceKey, { auth: { persistSession: false }, global: { headers: { "x-tenant-domain": site } } });
   const mock = await startMockProvider();
   try {
     const pdfText = "Nereid Corridor evacuation protocol. When the north stairwell alarm sounds, visitors must assemble at the east lawn beacon beside the blue emergency gate. Do not use the south courtyard.";
@@ -95,10 +101,10 @@ async function main() {
     assert.equal(documentError, null, `CMS document insert failed: ${documentError?.message}`);
 
     let worker;
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      worker = await restJson(`${functionUrl}/public-assistant-index`, { method: "POST", headers: { "x-worker-secret": testWorkerSecret } });
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      worker = await restJson(`${functionUrl}/public-assistant-index`, { method: "POST", headers: { "x-worker-secret": testWorkerSecret, "x-tenant-domain": site } });
       const { data: candidate } = await admin.from("public_assistant_sources").select("id").eq("source_type", "document").eq("source_key", fixtureId).maybeSingle();
-      if (candidate) break;
+      if (candidate || !worker.processed) break;
     }
     assert.equal(worker?.processed, true, "worker did not process the CMS document");
 
@@ -111,7 +117,7 @@ async function main() {
     const { data: chunks } = await admin.from("public_assistant_chunks").select("page_reference,embedding,embedding_dimensions").eq("source_id", source.id);
     assert.ok(chunks?.length); assert.match(chunks[0].page_reference, /1/); assert.equal(chunks[0].embedding_dimensions, 1536); assert.match(String(chunks[0].embedding), /^\[1,0,/);
 
-    const answer = await restJson(`${functionUrl}/public-assistant`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.55" }, body: JSON.stringify({ question: fixtureQuestion }) });
+    const answer = await restJson(`${functionUrl}/public-assistant`, { method: "POST", headers: { "content-type": "application/json", "x-tenant-domain": site, "x-forwarded-for": "203.0.113.55" }, body: JSON.stringify({ question: fixtureQuestion }) });
     assert.match(answer.answer, /east lawn beacon/i); assert.ok(answer.sources.some((item) => item.url === document.url), "assistant answer did not cite the PDF");
     assert.ok(mock.calls() >= 2, "worker and assistant did not use the local OpenAI mock");
 
@@ -119,7 +125,7 @@ async function main() {
     assert.equal(unpublishError, null);
     const { data: hiddenSource } = await admin.from("public_assistant_sources").select("publication_status").eq("id", source.id).single();
     assert.equal(hiddenSource.publication_status, "unpublished");
-    const afterRemoval = await restJson(`${functionUrl}/public-assistant`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.56" }, body: JSON.stringify({ question: fixtureQuestion }) });
+    const afterRemoval = await restJson(`${functionUrl}/public-assistant`, { method: "POST", headers: { "content-type": "application/json", "x-tenant-domain": site, "x-forwarded-for": "203.0.113.56" }, body: JSON.stringify({ question: fixtureQuestion }) });
     assert.ok(!afterRemoval.sources.some((item) => item.url === document.url), "cached/retrieved answer still cites unpublished document");
     assert.doesNotMatch(afterRemoval.answer, /east lawn beacon/i);
 
@@ -148,7 +154,7 @@ async function main() {
     await psql(`insert into public.cms_documents(id,name,category,description,file_name,url,size_label,status,assistant_publication_approved) values (${sqlLiteral(concurrentId)},'Concurrent fixture','Policy','concurrency','c.pdf','/concurrent','1 KB','Published',true);`);
     await psql(`update public.public_assistant_index_jobs set next_attempt_at='epoch'::timestamptz where source_key=${sqlLiteral(concurrentId)};`);
     const holdSql = `begin; select id from public.public_assistant_claim_index_job() where source_key=${sqlLiteral(concurrentId)}; select pg_sleep(2); commit;`;
-    const first = execFileAsync("docker", ["exec", "supabase_db_Skyline-Website", "psql", "-q", "-U", "postgres", "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1", "-c", holdSql], { windowsHide: true });
+    const first = execFileAsync("docker", ["exec", dbContainer, "psql", "-q", "-U", "postgres", "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1", "-c", inOrganisation, "-c", holdSql], { windowsHide: true });
     for (let attempt = 0; attempt < 20; attempt += 1) {
       if (await psql(`select state from public.public_assistant_index_jobs where source_key=${sqlLiteral(concurrentId)};`) === "processing") break;
       await new Promise((resolve) => setTimeout(resolve, 100));

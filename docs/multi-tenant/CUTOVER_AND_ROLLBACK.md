@@ -10,6 +10,9 @@ A plan for later. **Nothing here was run.** Do it out of hours with one person i
 5. Rehearse on a copy of MAIN (a new Supabase branch **with** data, deleted afterwards): apply the 31 migrations, note the time each takes, run the checks below.
 6. Decide every address that opens SLIT. The migrations register slit.edu.au, www.slit.edu.au and skyline-website-cms.vercel.app. Staff who work on `localhost` against MAIN, or on a preview address, need that address registered as well.
 
+- When records are loaded into an empty database, load the code lists first, then courses, students, enrolments and locations: those tables check their codes as they are written.
+- The web address of every new organisation is added in two places by hand: the hosting project (domains) and the allowed redirect addresses of the login service.
+
 ## On the day, in this order
 1. **Stop writes.** Tell staff. Switch the timer off: `select cron.alter_job(jobid, active := false) from cron.job where jobname = 'system-tick';`
 2. **Back up MAIN.** Full database backup (roles, schema, data) and all storage files; write down the row counts and the last migration. Restore the backup into an empty project and compare the counts before going on.

@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 84 tests: 83 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 88 tests: 87 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -51,6 +51,7 @@ Totals: 84 tests: 83 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | all | - | SQL suite studio_compliance | PASS | 41 of 41 |
 | all | - | SQL suite studio_relations | PASS | 449 of 449 |
 | all | - | SQL suite xero_exchange | PASS | 461 of 461 |
+| all | - | Order test: main's database with made-up rows in 670 tables, then the 50 migrations of this branch in order | PASS | order-test.mjs in the main lab: 50 of 50 ran, no row lost, 6,322 rows belong to SLIT, 0 without an owner |
 
 ## Security
 | RTO | Role | Test | Result | Evidence |
@@ -102,6 +103,7 @@ Totals: 84 tests: 83 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | SLIT | visitor | public_assistant_integration.sql and document_extraction_integration.sql | PASS | 67/67 and 26/26, MOCKED provider |
+| SLIT | visitor | test:public-assistant:local-acceptance: a PDF is read, answered with its source, forgotten when unpublished | PASS | lab, MOCKED provider; found and fixed: a PDF document could never be indexed (main too) |
 
 ## Files
 | RTO | Role | Test | Result | Evidence |
@@ -160,6 +162,12 @@ Totals: 84 tests: 83 passed, 1 failed, 0 blocked, 0 not run; 0 of them mocked.
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | SLIT | - | continuous_enrolment, studio_relations, bring_a_friend after 20270302220000 | PASS | 839, 449, 165 |
+
+## HR
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT | employee | Tax step of staff onboarding: Foreign resident, then Continue | PASS | found and fixed: the reply to an earlier save put the old answer back and Continue did nothing (main too) |
+| SLIT | admin | Attendance week and month with 138 employees | PASS | month 24.8 s to 9.2 s, week 5.3 s to 3.4 s, identical answers (md5); migration 20270302230000 |
 
 ## Changed expected answers
 

@@ -9,7 +9,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(857);
+select plan(876);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1493,7 +1493,7 @@ from (values (8, 299), (9, 300)) v(k, d);
 set local session_replication_role = origin;
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select is((public.compliance_check_facts() ->> 'oshcShort')::int - pg_temp.s('oshc0')::int, 2, 'COMPLIANCE-FACTS no cover and cover ending a day early are counted, cover to the course end is not');
-select is(array(select jsonb_object_keys(public.compliance_check_facts()) order by 1), array['attendanceLimit', 'attendanceLow', 'certificateDays', 'certificatesOverdue', 'coeStudents', 'contactMissing', 'emergencyMissing', 'noShows', 'onshoreTransferRule', 'oshcShort', 'prismsOverdue', 'progressLimit', 'progressLow', 'refundsOpen', 'refundsOverdue', 'resumeDue', 'under18Coe', 'usiAwarded', 'usiWaiting'], 'COMPLIANCE-NO-MISS only counts are given, never a name or a record');
+select is(array(select jsonb_object_keys(public.compliance_check_facts()) order by 1), array['attendanceLimit', 'attendanceLow', 'attendanceWarning', 'attendanceWarningLimit', 'certificateDays', 'certificatesOverdue', 'coeStudents', 'contactMissing', 'emergencyMissing', 'noShowDays', 'noShows', 'onshoreTransferRule', 'oshcShort', 'prismsDays', 'prismsOverdue', 'progressLimit', 'progressLow', 'refundsOpen', 'refundsOverdue', 'resumeDue', 'under18Coe', 'usiAwarded', 'usiWaiting'], 'COMPLIANCE-NO-MISS only counts are given, never a name or a record');
 -- COMPLIANCE-NO-MISS (owner 2026-12-31): the server counts over every CoE student, with no limit and no timed job
 insert into t select 'nm0', public.compliance_check_facts()::text;
 select pg_temp.as_postgres();
@@ -1516,7 +1516,7 @@ select ok((public.compliance_check_facts() ->> 'prismsOverdue')::int >= 1 and (p
 select is((public.compliance_check_facts() ->> 'attendanceLimit') || '/' || (public.compliance_check_facts() ->> 'progressLimit'), (select (value #>> '{}') from public.compliance_settings where key = 'cricos.attendance_at_risk_percent') || '/' || (select (value #>> '{}') from public.compliance_settings where key = 'cricos.progress_nyc_percent'), 'COMPLIANCE-NO-MISS the attendance and progress limits are the college''s own settings');
 -- COMPLIANCE-VALUES (owner 2026-12-31): values an Admin can change, with the regulator's default and the law's limit
 select is((select count(*)::int from public.compliance_settings where default_value is null or source is null), 0, 'VALUES every value has its default and its source');
-select is((select string_agg(key || ' ' || limit_kind || ' ' || limit_value, ', ' order by key) from public.compliance_settings where limit_kind is not null), 'certification.issue_days max 30, complaints.start_working_days max 10, cricos.appeal_window_working_days min 20, privacy.breach_assessment_days max 30, privacy.request_days max 30', 'VALUES the law''s limits');
+select is((select string_agg(key || ' ' || limit_kind || ' ' || limit_value, ', ' order by key) from public.compliance_settings where limit_kind is not null), 'certification.issue_days max 30, complaints.start_working_days max 10, cricos.appeal_window_working_days min 20, cricos.prisms_report_days max 14, cricos.provider_default_refund_days max 14, privacy.breach_assessment_days max 30, privacy.request_days max 30', 'VALUES the law''s limits');
 select ok((select bool_and(needs_verification) from public.compliance_settings where key in ('complaints.start_working_days', 'privacy.request_days', 'privacy.breach_assessment_days', 'certification.issue_days', 'cricos.transfer_release_working_days', 'cricos.critical_incident_working_days')), 'VALUES a new value starts as To verify: the system does not say it is verified');
 select throws_ok($$select public.compliance_setting_set('complaints.start_working_days', '11')$$, '23514', 'The law allows at most 10 working days. You can make it shorter, not longer.', 'VALUES a value looser than the law is refused');
 select throws_ok($$select public.compliance_setting_set('cricos.appeal_window_working_days', '19')$$, '23514', 'The law needs at least 20 working days. You can make it longer, not shorter.', 'VALUES an appeal window shorter than the law is refused');
@@ -1544,10 +1544,10 @@ insert into public.compliance_policies(slug, title, area, review_months) values 
 select ok(not has_table_privilege('authenticated', 'public.compliance_setting_policies', 'select') and not has_table_privilege('anon', 'public.compliance_setting_policies', 'select'), 'VALUES-TABLE the links are reached only through the functions');
 select ok(not has_function_privilege('anon', 'public.compliance_values_list()', 'execute') and not has_function_privilege('anon', 'public.compliance_setting_delete(text)', 'execute') and not has_function_privilege('authenticated', 'public.compliance_setting_remove_block(text)', 'execute'), 'VALUES-TABLE a signed-out caller reads and removes nothing');
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
-select is(jsonb_array_length(public.compliance_values_list() -> 'values'), 15, 'VALUES-TABLE the table has the fifteen values');
+select is(jsonb_array_length(public.compliance_values_list() -> 'values'), 20, 'VALUES-TABLE the table has the twenty values');
 select is(public.compliance_values_list() ->> 'admin', 'true', 'VALUES-TABLE an Admin is told they can change them');
 select throws_ok($$select public.compliance_setting_delete('complaints.start_working_days')$$, '23514', 'The law sets this number, so it cannot be removed. Change it, or put the default back.', 'VALUES-TABLE a value the law sets cannot be removed');
-select throws_ok($$select public.compliance_setting_delete('cricos.prisms_report_days')$$, '23514', 'A gate rule uses this value, so it cannot be removed.', 'VALUES-TABLE a value a gate rule uses cannot be removed');
+select throws_ok($$select public.compliance_setting_delete('cricos.prisms_report_days')$$, '23514', null, 'VALUES-TABLE a value a gate rule uses (and the law limits) cannot be removed');
 select lives_ok($$select public.compliance_setting_policy_set('cricos.critical_incident_working_days', (select id from public.compliance_policies where slug = 'zz-values-policy'), true)$$, 'VALUES-TABLE an Admin links a policy to a value');
 select ok((select e -> 'policies' @> '[{"title": "ZZ values policy"}]' and (e ->> 'remove_block') like '%depend%on it%' from jsonb_array_elements(public.compliance_values_list() -> 'values') e where e ->> 'key' = 'cricos.critical_incident_working_days'), 'VALUES-TABLE the row shows the policy and why it cannot be removed');
 select throws_ok($$select public.compliance_setting_delete('cricos.critical_incident_working_days')$$, '23514', null, 'VALUES-TABLE a value a policy depends on cannot be removed');
@@ -1560,6 +1560,33 @@ select throws_ok($$select public.compliance_setting_set('cricos.critical_inciden
 select ok((select (e ->> 'removed_at') is not null from jsonb_array_elements(public.compliance_values_list() -> 'values') e where e ->> 'key' = 'cricos.critical_incident_working_days'), 'VALUES-TABLE it is kept, listed as removed');
 select lives_ok($$select public.compliance_setting_restore('cricos.critical_incident_working_days')$$, 'VALUES-TABLE Put back restores it');
 select is(public.compliance_int('cricos.critical_incident_working_days', 2), 1, 'VALUES-TABLE with the value it had');
+-- COMPLIANCE-VALUES-WIRED (owner 2026-12-31): every value is read by what it names; five fixed numbers are values
+select is((select string_agg(key, ', ' order by key) from public.compliance_settings where used_by is null), 'avetmiss.release, cricos.prisms_report_days_over_18, records.assessment_retention_years, records.qualification_retention', 'VALUES-WIRED only these four are not used by any check, and the table says so');
+select is((select string_agg(key || '=' || (value #>> '{}'), ', ' order by key) from public.compliance_settings where key in ('cricos.no_show_days', 'cricos.refund_check_days', 'cricos.provider_default_refund_days', 'cricos.oshc_reminder_days', 'avetmiss.submission_due')), 'avetmiss.submission_due=02-28, cricos.no_show_days=7, cricos.oshc_reminder_days=60, cricos.provider_default_refund_days=14, cricos.refund_check_days=14', 'VALUES-WIRED the five new values keep the numbers the code had');
+select throws_ok($$select public.compliance_setting_set('cricos.prisms_report_days', '15')$$, '23514', null, 'VALUES-WIRED PRISMS days above 14 are refused');
+select throws_ok($$select public.compliance_setting_set('cricos.provider_default_refund_days', '15')$$, '23514', 'The law allows at most 14 days. You can make it shorter, not longer.', 'VALUES-WIRED a provider default refund later than 14 days is refused');
+select throws_ok($$select public.compliance_setting_set('avetmiss.submission_due', '"28 Feb"')$$, '23514', 'Enter the month and day as MM-DD, for example 02-28.', 'VALUES-WIRED the AVETMISS day must be MM-DD');
+select throws_ok($$select public.compliance_setting_set('avetmiss.submission_due', '"02-30"')$$, '23514', null, 'VALUES-WIRED a day that does not exist is refused');
+insert into public.compliance_cases(kind, summary, opened_on) values ('intervention', 'ZZ wired intervention', public.course_intake_today());
+select pg_temp.as_postgres();
+insert into t select 'wd20', public.payment_add_working_days(public.course_intake_today(), 20)::text; insert into t select 'wd25', public.payment_add_working_days(public.course_intake_today(), 25)::text;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is((select due_on::text from public.compliance_cases where summary = 'ZZ wired intervention'), pg_temp.s('wd20'), 'VALUES-WIRED an intervention is due in the appeal window (20 working days until changed)');
+select lives_ok($$select public.compliance_setting_set('cricos.appeal_window_working_days', '25')$$, 'VALUES-WIRED the appeal window can be made longer');
+insert into public.compliance_cases(kind, summary, opened_on) values ('provider_notice', 'ZZ wired notice', public.course_intake_today());
+select is((select due_on::text from public.compliance_cases where summary = 'ZZ wired notice'), pg_temp.s('wd25'), 'VALUES-WIRED a notice recorded now takes the 25 working days set');
+select is((select due_on::text from public.compliance_cases where summary = 'ZZ wired intervention'), pg_temp.s('wd20'), 'VALUES-WIRED the case already recorded keeps its date');
+select lives_ok($$select public.compliance_setting_set('cricos.no_show_days', '5')$$, 'VALUES-WIRED the no-show days can be changed');
+select is(public.compliance_check_facts() ->> 'noShowDays', '5', 'VALUES-WIRED the overview counts no-shows on the days set');
+select lives_ok($$select public.compliance_setting_set('cricos.prisms_report_days', '10')$$, 'VALUES-WIRED PRISMS days can be made shorter');
+select is(public.compliance_check_facts() ->> 'prismsDays', '10', 'VALUES-WIRED and the overview says the days set');
+select ok(pg_get_functiondef('public.qualification_status_after()'::regprocedure) like '%v_eff + public.compliance_int(''cricos.prisms_report_days'', 14));%' and pg_get_functiondef('public.qualification_status_after()'::regprocedure) not like '%v_eff + 14%', 'VALUES-WIRED the PRISMS task deadline reads the value: no fixed 14 is left');
+select ok(pg_get_functiondef('public.qualification_daily()'::regprocedure) like '%compliance_int(''cricos.no_show_days'', 7)%' and pg_get_functiondef('public.qualification_daily()'::regprocedure) not like '%today() + 14%', 'VALUES-WIRED the no-show task reads both values');
+select ok(pg_get_functiondef('public.finance_refund_provider_default_deadline()'::regprocedure) like '%compliance_int(''cricos.provider_default_refund_days'', 14)%', 'VALUES-WIRED the provider default deadline reads the value');
+select lives_ok($$select public.compliance_setting_set('avetmiss.submission_due', '"03-31"')$$, 'VALUES-WIRED the AVETMISS day can be changed');
+select pg_temp.as_postgres();
+select ok(pg_get_functiondef('skyline_private.compliance_calendar_build(date,date,date)'::regprocedure) like '%compliance_text(''avetmiss.submission_due'', ''02-28'')%' and pg_get_functiondef('skyline_private.compliance_calendar_extra(date)'::regprocedure) like '%compliance_int(''cricos.oshc_reminder_days'', 60)%', 'VALUES-WIRED the calendar reads the AVETMISS day and the health cover reminder');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
 select throws_ok($$select public.compliance_setting_delete('cricos.critical_incident_working_days')$$, '42501', null, 'VALUES-TABLE only an Admin removes a value');
 select throws_ok($$select public.compliance_setting_policy_set('cricos.critical_incident_working_days', gen_random_uuid(), true)$$, '42501', null, 'VALUES-TABLE only an Admin links a policy');

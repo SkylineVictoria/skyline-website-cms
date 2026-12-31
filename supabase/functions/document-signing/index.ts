@@ -5,20 +5,18 @@ import { logoBytes } from "../_shared/rto-logo.ts";
 import { findAuthUserByEmail } from "../_shared/invite-delivery.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { loadLetterhead } from "../_shared/letterhead.ts";
-import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
+import { hrMailNow } from "../_shared/hr-mail.ts";
 import { loadEmailBranding } from "../_shared/email-html.ts";
-import { HR_MAIL_ENV } from "../_shared/hr-mail-drain.ts";
 import { handleSigning, readSigningRequest, SigningError, type SigningPorts } from "./core.ts";
 import { GEOSCAPE_URL, searchAddresses } from "../_shared/validation/address.ts";
 import { isLocalSupabaseUrl } from "../_shared/captcha.ts";
 import { isServiceCaller } from "../_shared/service-role.ts";
-import { rtoEnv } from "../_shared/per-rto.ts";
+import { rtoEnv, rtoEnvAll } from "../_shared/per-rto.ts";
 
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Type": "application/json" };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers });
-const env: Record<string, string> = { SUPABASE_URL: Deno.env.get("SUPABASE_URL") ?? "" };
-for (const key of HR_MAIL_ENV) env[key] = rtoEnv(key) ?? "";
+const env = rtoEnvAll(""); // the settings of the organisation in hand, read when they are used
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 // REPLACE-WIZARD: the AI document designer (OpenAI Responses API; model EF_DOCUMENT_DESIGN_MODEL, default gpt-4.1-mini).
 const OPENAI_KEY = () => rtoEnv("OPENAI_API_KEY") ?? "";
@@ -37,7 +35,7 @@ async function askModel(prompt: string, pictures: string[] = [], model = DESIGN_
   const out = await res.json() as { output_text?: string; output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
   return out.output_text ?? out.output?.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text ?? "";
 }
-const mail = { provider: selectHrMailProvider(env), config: readHrMailConfig(env) };
+const mail = hrMailNow(env);
 // The F04 wizard address boxes: the SAME Geoscape key and helper as the address-search function (the key stays on the server).
 const ADDRESS_KEY = () => rtoEnv("EF_ADDRESS_SEARCH_GEOSCAPE_KEY") ?? "";
 // LAB ONLY: EF_ADDRESS_SEARCH_API_URL sends the lookup to a mock, and only when SUPABASE_URL is local; otherwise plain fetch.

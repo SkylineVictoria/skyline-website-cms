@@ -79,3 +79,4 @@
 | 75 | A change to a person's account never makes them a member of another organisation; somebody who left one organisation can be invited by another and gets in there only (20270302300000) | Joining is its own step; before, the invited person was told they were added but could not get in |
 | 76 | Before the server has answered, the CMS of another organisation starts from its own name and empty lists | The built-in starter content is SLIT's and showed for a moment |
 | 77 | SLIT's names in outgoing texts are replaced by the organisation's own, also in words an Admin typed | A text copied from SLIT must never leave another organisation with SLIT's name |
+| 78 | Mail account, sender and web address are read for every request, never kept while a function starts; a test refuses the old way | A function that is already running serves every organisation, so the first one's settings were kept |

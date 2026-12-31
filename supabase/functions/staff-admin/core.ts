@@ -133,7 +133,8 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
     await deps.textLink({ profileId: pid, baseHash, url, expiresAt: expiresAt ?? null, what }).catch(() => undefined);
   };
   const sendLinkFlow = async (purpose: LinkPurpose, rpc: string, args: Record<string, unknown>, pid: string | null = profileId): Promise<AdminResult> => {
-    if (!deps.config.siteUrl) return { status: 503, body: { error: "Links cannot be sent: EF_HR_PUBLIC_SITE_URL is not set.", code: "configuration_unavailable" } };
+    // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the same refusal in plain words; no configurable value.
+    if (!deps.config.siteUrl) return { status: 503, body: { error: "Links cannot be sent: the web address for links is not set up yet.", code: "configuration_unavailable" } };
     const link = await deps.newLink();
     const made = await deps.adminRpc(rpc, { ...args, p_token_hash: link.hash });
     if (made.error) return fromDb(made.error);
@@ -197,7 +198,8 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       return { status: 400, body: { error: "A login for this email exists but has not confirmed its email. Ask the person to confirm it (or remove that login), then activate again." } };
     }
     if (resend && !found.login) return { status: 400, body: { error: "There is no activation invite waiting for this person." } };
-    if (!deps.config.siteUrl) return { status: 503, body: { error: "The invitation cannot be sent: EF_HR_PUBLIC_SITE_URL is not set.", code: "configuration_unavailable" } };
+    // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the same refusal in plain words; no configurable value.
+    if (!deps.config.siteUrl) return { status: 503, body: { error: "The invitation cannot be sent: the web address for links is not set up yet.", code: "configuration_unavailable" } };
     const invited = await deps.inviteLogin(email, name, `${deps.config.siteUrl}/staff/welcome`);
     if (invited.error || !invited.userId) {
       return { status: 502, body: { inviteSent: false, error: `The invitation email could not be sent (${invited.error ?? "error"}). Nothing was changed; try again.` } };
@@ -286,7 +288,8 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
     case "invite_login": {
       // Staff > Employees > "Send sign-in link" for an ACTIVE employee who never came through onboarding: the login for their email
       // (found or made, unconfirmed, no password anyone knows) is linked to them and ONE email carries a one-time set-password link.
-      if (!deps.config.siteUrl) return { status: 503, body: { error: "The link cannot be sent: EF_HR_PUBLIC_SITE_URL is not set.", code: "configuration_unavailable" } };
+      // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the same refusal in plain words; no configurable value.
+      if (!deps.config.siteUrl) return { status: 503, body: { error: "The link cannot be sent: the web address for links is not set up yet.", code: "configuration_unavailable" } };
       if (!deps.sendTemplate || !deps.accountUrl || !deps.createLogin || !deps.deleteLogin) return { status: 503, body: { error: "Sign-in links cannot be sent here." } };
       const before = await deps.adminRpc("hr_admin_emp_get", { p_id: profileId });
       if (before.error) return fromDb(before.error);
@@ -354,7 +357,8 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       return { status: 200, body: { offer: result.offer, pages: pdf.pages, title: letter.subject, templateName: template.name, edited: prepared.edited } };
     }
     case "offer_send_login": {
-      if (!deps.config.siteUrl) return { status: 503, body: { error: "The offer cannot be sent: EF_HR_PUBLIC_SITE_URL is not set.", code: "configuration_unavailable" } };
+      // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the same refusal in plain words; no configurable value.
+      if (!deps.config.siteUrl) return { status: 503, body: { error: "The offer cannot be sent: the web address for links is not set up yet.", code: "configuration_unavailable" } };
       if (!deps.sendTemplate || !deps.accountUrl || !deps.createLogin || !deps.deleteLogin) return { status: 503, body: { error: "Offers cannot be sent here." } };
       const templateId = typeof body.emailTemplateId === "string" && UUID.test(body.emailTemplateId) ? body.emailTemplateId : null;
       // Admin and state first, with the caller's JWT.
@@ -410,7 +414,8 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       return { status: 200, body: { emailSent: true, needsPassword, expiresAt: made.expiresAt, firstSend: made.firstSend } };
     }
     case "resend_login": {
-      if (!deps.config.siteUrl) return { status: 503, body: { error: "The link cannot be sent: EF_HR_PUBLIC_SITE_URL is not set.", code: "configuration_unavailable" } };
+      // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the same refusal in plain words; no configurable value.
+      if (!deps.config.siteUrl) return { status: 503, body: { error: "The link cannot be sent: the web address for links is not set up yet.", code: "configuration_unavailable" } };
       if (!deps.sendTemplate || !deps.accountUrl) return { status: 503, body: { error: "Sign-in links cannot be sent here." } };
       const link = await deps.newLink();
       const made = await deps.adminRpc("hr_admin_onboarding_login_resend", { p_id: profileId, p_account_hash: link.hash });

@@ -7,10 +7,10 @@ import "../_shared/rto-auth-mail.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
-import { linkUrl, readHrMailConfig, selectHrMailProvider, sendLinkEmail, sendTemplateEmail, setMailInstitution } from "../_shared/hr-mail.ts";
+import { linkUrl, hrMailNow, sendLinkEmail, sendTemplateEmail, setMailInstitution } from "../_shared/hr-mail.ts";
 import { loadEmailBranding } from "../_shared/email-html.ts";
 import type { TemplatePerson, TemplateSource } from "../_shared/hr-template.ts";
-import { HR_MAIL_ENV, drainHrOutbox } from "../_shared/hr-mail-drain.ts";
+import { drainHrOutbox } from "../_shared/hr-mail-drain.ts";
 import { handleAdmin } from "./core.ts";
 import { newLinkToken, sendText, sha256Hex as sha256Text } from "../_shared/contact-links.ts";
 import { findAuthUserByEmail } from "../_shared/invite-delivery.ts";
@@ -20,7 +20,7 @@ import { loadLetterhead, signatorySignature } from "../_shared/letterhead.ts";
 import { loadRules, ruleNumber, ruleText } from "../_shared/business-rules.ts";
 import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
 import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
-import { rtoEnv } from "../_shared/per-rto.ts";
+import { rtoEnv, rtoEnvAll } from "../_shared/per-rto.ts";
 // The PDF code (pdf-lib, the embedded fonts) is loaded only by the requests that make or check a PDF, so the worker boots light.
 const letterPdfModule = () => import("../_shared/offer-letter-pdf.ts");
 const offerPdfModule = () => import("../_shared/offer-pdf.ts");
@@ -28,14 +28,11 @@ const offerPdfModule = () => import("../_shared/offer-pdf.ts");
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
-const env: Record<string, string> = { SUPABASE_URL };
-for (const name of HR_MAIL_ENV) env[name] = rtoEnv(name) ?? "";
-const config = readHrMailConfig(env);
+const env = rtoEnvAll(""); // the settings of the organisation in hand, read when they are used
 // Retention period: Business Rules hrms.onboarding_file_retention_fallback; EF_HR_RETENTION_MONTHS (1-120) only when the rule is missing.
 const retentionRaw = Number(rtoEnv("EF_HR_RETENTION_MONTHS") ?? "");
 const RETENTION_ENV = Number.isInteger(retentionRaw) && retentionRaw >= 1 && retentionRaw <= 120 ? retentionRaw : null;
 const validMonths = (n: number) => (Number.isInteger(n) && n >= 1 && n <= 120 ? n : 6);
-const provider = selectHrMailProvider(env);
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -54,6 +51,7 @@ Deno.serve(forTenant(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   const configuration = backendConfiguration(SUPABASE_URL, SERVICE_KEY, ANON_KEY);
   if (configuration) return json(configuration, 503);
+  const { config, provider } = hrMailNow(env);
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!jwt) return json({ error: "Authentication required." }, 401);
   const length = Number(req.headers.get("content-length") ?? "0");

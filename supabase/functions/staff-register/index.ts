@@ -7,18 +7,17 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { selectCaptchaVerifier } from "../_shared/captcha.ts";
 import { MAX_REQUEST_BYTES, handleApply } from "./core.ts";
-import { HR_MAIL_ENV, drainHrOutbox } from "../_shared/hr-mail-drain.ts";
+import { drainHrOutbox } from "../_shared/hr-mail-drain.ts";
 import { loadRules, ruleNumber, ruleObject } from "../_shared/business-rules.ts";
 import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
-import { rtoEnv } from "../_shared/per-rto.ts";
+import { rtoEnv, rtoEnvAll } from "../_shared/per-rto.ts";
 
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const captcha = selectCaptchaVerifier({ EF_CAPTCHA_SECRET_KEY: rtoEnv("EF_CAPTCHA_SECRET_KEY") ?? "", SUPABASE_URL });
-const mailEnv: Record<string, string> = { SUPABASE_URL };
-for (const name of HR_MAIL_ENV) mailEnv[name] = rtoEnv(name) ?? "";
+const mailEnv = rtoEnvAll(""); // the settings of the organisation in hand, read when they are used
 
 const headers = {
   "Access-Control-Allow-Origin": "*",

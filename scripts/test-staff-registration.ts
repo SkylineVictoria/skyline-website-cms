@@ -3,7 +3,7 @@ refuseHosted("test-staff-registration"); // local stack only; --allow-hosted to 
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createJiti } from "jiti";
 import * as PdfLib from "pdf-lib";
@@ -7982,4 +7982,27 @@ test("COMPLIANCE-VALUES: a value reads in plain words, shows what the law allows
   assert.match(it({ noShows: 0, attendanceWarning: 2, attendanceWarningLimit: 85 }, "progress").detail, /2 CoE students under the 85% attendance warning, still above 80%/);
   assert.equal(it({ noShows: 0, attendanceWarning: 2, attendanceLow: 1 }, "progress").state, "fix", "under the limit still comes first");
   assert.equal(it({ noShows: 0, attendanceWarning: 0 }, "progress").state, "ok");
+});
+
+test("MULTI-TENANT: no function keeps one organisation's mail account, sender, keys or web address in a constant while it starts", () => {
+  // a worker serves every organisation: what is read while it starts is the first organisation's
+  const own = readFileSync("supabase/functions/_shared/tenant.ts", "utf8").match(/^const OWN = \/(.+)\/;$/m)?.[1];
+  assert.ok(own, "the list of settings that belong to one organisation");
+  const mine = new RegExp(own!), wrong: string[] = [];
+  for (const name of readdirSync("supabase/functions")) {
+    const file = `supabase/functions/${name}/index.ts`;
+    if (name === "_shared" || !existsSync(file)) continue;
+    readFileSync(file, "utf8").split(/\r?\n/).forEach((line, i) => {
+      if (!/^(export )?(const|let|var|for)\b/.test(line) || /=>|\bfunction\b/.test(line)) return;
+      const names = [...line.matchAll(/rtoEnv\("([A-Z0-9_]+)"\)/g)].map((m) => m[1]);
+      if (names.some((n) => mine.test(n) || n === "EF_HR_PUBLIC_SITE_URL") || /rtoEnv\([a-z]|readHrMailConfig\(|selectHrMailProvider\(|rto(Words|Short|Site|Zone)\(/.test(line)) wrong.push(`${file}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(wrong, []);
+  const env: Record<string, string> = { EF_HR_PUBLIC_SITE_URL: "https://one.example", EF_HR_EMAIL_FROM: "HR <hr@one.example>", EF_HR_ADMIN_NOTIFY_TO: "hr@one.example" };
+  const mail = hrMail.hrMailNow(env);
+  assert.equal(mail.config.siteUrl, "https://one.example");
+  Object.assign(env, { EF_HR_PUBLIC_SITE_URL: "https://two.example", EF_HR_EMAIL_FROM: "HR <hr@two.example>" });
+  assert.equal(mail.config.siteUrl, "https://two.example", "the next organisation's address"); assert.equal(mail.config.from?.email, "hr@two.example");
+  assert.equal(mail.provider, null, "no mail account of its own: nothing is sent");
 });

@@ -49,6 +49,14 @@ export function readHrMailConfig(env: Record<string, string | undefined>): HrMai
   return { from, adminTo: problems.includes("EF_HR_ADMIN_NOTIFY_TO") ? [] : adminTo, siteUrl, problems };
 }
 
+/**
+ * MULTI-TENANT: the sender, the web address and the mail account of the organisation in hand, read each time they are used. Never keep them in a
+ * constant of the file: a worker serves every organisation, and while it starts there is none in hand, so the first organisation's would be kept.
+ */
+export const hrMailNow = (env: Record<string, string | undefined>): { readonly provider: EmailProvider | null; readonly config: HrMailConfig } => ({
+  get provider() { return selectHrMailProvider(env); }, get config() { return readHrMailConfig(env); },
+});
+
 /** The Postmark provider, or null when sending is switched off. In a local lab EF_POSTMARK_API_URL points it at a mock. */
 export function selectHrMailProvider(env: Record<string, string | undefined>, options: { fetch?: typeof fetch } = {}): EmailProvider | null {
   const base = (env.EF_POSTMARK_API_URL ?? "").trim().replace(/\/+$/, "");

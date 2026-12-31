@@ -892,6 +892,7 @@ begin
 
  -- 29. Concurrent requests cannot overbook: the allocation guard locks the batch row first (a true two-session run is NOT RUN here).
  perform pg_temp.chk('29', 'the allocation guard locks the batch row before counting seats', position('for update' in pg_get_functiondef('public.batch_allocations_guard()'::regprocedure)) > 0);
+ perform pg_temp.chk('29', 'the class group guard holds the group''s row before counting seats', pg_get_functiondef('public.batch_students_guard()'::regprocedure) ~ 'for no key update;\s+select count\(distinct bs.enrolment_id\) into v_live');
 
  -- 12 / 10 / 11. No catch-up batch -> exception; then a catch-up batch is created and several students share it.
  select count(*) into n from public.scheduling_exceptions where enrolment_id = e2 and unit_id = a1 and kind in ('no_regular_batch', 'no_catchup_batch') and status = 'open';

@@ -279,6 +279,9 @@ async function subscribe() {
     for (const table of ["application_statuses", "application_status_transitions", "status_reasons"]) ch.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
     ch.subscribe();
     channel = ch;
+    // Live messages carry no web address, so somebody at two RTOs, or without a staff membership, gets none: read again on coming back to the tab.
+    let last = Date.now();
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - last > 60_000) { last = Date.now(); onChange(); } });
   } catch (e) { console.warn("[application statuses] live refresh is off:", e); }
 }
 

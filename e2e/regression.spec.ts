@@ -128,6 +128,7 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   markStudentDocumentRead(applicationId, "Passport", { first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });
   markStudentDocumentRead(applicationId, "Visa", { visa_subclass: "500", visa_grant_number: "0012345678901", visa_stay_until: "2034-01-01" });
   markStudentDocumentRead(applicationId, "Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" });
+  markStudentDocumentRead(applicationId, "Health Insurance", {});  // the wizard goes on once every file has been read, this one too
   // Only the English result is still needed; Continue waits for it. The student visa answers the residency question (TEMP-VISA-NOT-PR, owner 2026-12-21).
   await expect(page.getByTestId("bulk-continue")).toBeDisabled();
   await expect(wizard.getByTestId("bulk-item-english")).toHaveAttribute("data-state", "missing", { timeout: 60_000 });
@@ -136,10 +137,12 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await expect(wizard.getByTestId("bulk-item-licence")).toHaveAttribute("data-state", "optional");
   await expect(page.getByTestId("bulk-continue")).toBeDisabled();
   await page.screenshot({ path: "test-results/bulk-missing.png" });
-  await wizard.getByTestId("bulk-missing-english").setInputFiles({ name: `results-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor("English") });
+  await wizard.getByTestId("bulk-missing-english").setInputFiles({ name: `results-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor("English", "Bulk Student") });  // the name on the passport (PASSPORT-NAME-TEXT)
   await expect.poll(() => sql(`select count(*) from public.enrollment_application_documents where application_id = '${applicationId}' and category = 'English Test' and is_current`), { timeout: 60_000 }).toBe("1");
   markStudentDocumentRead(applicationId, "English Test", { english_type: "IELTS Academic", english_score: "7.0", english_date: "2025-03-01" });
-  // The wizard now goes on to the questions by itself once every document is in (no Continue to press).
+  // DRAFT-WIZARD-ONLY (owner 2026-12-08): Next is there all the time and works once every required document is in and read.
+  await expect(page.getByTestId("bulk-continue")).toBeEnabled({ timeout: 60_000 });
+  await page.getByTestId("bulk-continue").click();
   // DRAFT-WIZARD-ONLY (owner 2026-12-08, replaces the card view after the bulk upload): the same wizard goes on to the questions.
   await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("one-page-cards")).toHaveCount(0);
@@ -159,9 +162,9 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await expect(wizard.locator("#wizard-mobile-error")).toHaveCount(0);
 });
 
-// STUDENT-INVITE-DOCUMENTS (owner 2026-11-28): an application the agent sent to the student with documents still missing opens on the
-// documents step (all at once: BULK-UPLOAD-SIMPLE, 2026-12-06), not straight on the one page of cards.
-test("a student opening an application sent to them with documents missing gets the documents choice first", async ({ page }) => {
+// STUDENT-SIGN-CARDS (replaces STUDENT-INVITE-DOCUMENTS): an application the agent sent to the student opens on the one page of cards,
+// also with documents still missing (the cards upload them).
+test("a student opening an application sent to them with documents missing gets the one page of cards", async ({ page }) => {
   test.setTimeout(240_000);
   const student = person("invite-docs");
   await page.goto("/login?mode=enroll&as=student");
@@ -186,11 +189,11 @@ test("a student opening an application sent to them with documents missing gets 
     on conflict (application_id) do update set state = 'with_student', sent_at = now()`);
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes("wizard")) localStorage.removeItem(key); });
   await page.goto(`/agency/applications/${applicationId}`);
-  await expect(notice.or(page.getByRole("dialog").getByTestId("bulk-documents")).first()).toBeVisible({ timeout: 30_000 });
-  if (await notice.isVisible()) await notice.click();
-  await expect(page.getByRole("dialog").getByTestId("bulk-documents")).toBeVisible({ timeout: 30_000 });
-  await page.screenshot({ path: "test-results/invite-docs-choice.png" });
-  await expect(page.getByRole("dialog").getByTestId("bulk-choose")).toBeVisible();
+  // STUDENT-SIGN-CARDS (replaces STUDENT-INVITE-DOCUMENTS): the one page of cards, never the document wizard, though every document is missing.
+  await expect(page.getByTestId("one-page-cards")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("one-page-cards").getByTestId("card-edit").first()).toBeVisible();
+  await expect(page.getByRole("dialog").getByTestId("bulk-documents")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/invite-docs-cards.png" });
 });
 
 // DOCS-ONE-PAGE (owner 2026-12-25): there is no "one document at a time" start any more (each card on the all-at-once page uploads its
@@ -2119,6 +2122,8 @@ test("SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft
   sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${full}', 'with_student', now(), '${fullAgent}')
     on conflict (application_id) do update set state = 'with_student', sent_at = now(), signed_at = null, submitted_at = null`);
   expect(sql(`select status from public.enrollment_applications where id = '${full}'`)).toBe("awaiting_student_signature");
+  // What Logi leaves for the student to answer (the visa question and the USI).
+  sql(`update public.enrollment_students set details = details || '{"holds_visa":"No","has_usi":"Yes","usi_number":"ABC234DEF5"}'::jsonb where id = '${fullStudent}'`);
   // One login per student: an earlier run of this test on the same lab may have left one.
   sql(`delete from public.agency_memberships where student_id = '${fullStudent}' and role = 'student'`);
   const fullLogin = await wfPortalUser("signbtn-full", fullAgency, "student", fullStudent);
@@ -2260,7 +2265,7 @@ test("status workflow: an offer letter is uploaded and sent to the agent who sta
   await page.getByTestId("take-action").first().click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   const drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-recipient")).toContainText("Agent");
+  await expect(drawer.getByTestId("offer-recipient")).toContainText("Consultant");
   await expect(drawer.getByTestId("offer-recipient")).toContainText(agent.email);
   await drawer.getByTestId("offer-mode").getByRole("radio", { name: "Upload letter" }).click();
   await drawer.locator("#offer-upload").setInputFiles({ name: "Signed LOO.pdf", mimeType: "application/pdf", buffer: PDF });
@@ -4950,7 +4955,9 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and the letterh
   expect(sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), "the earlier letterhead versions stay").toBe("3");
 });
 
-test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to the workflow's own template", async ({ page }) => {
+// WORKFLOW-PAGE-GONE (owner 2026-12-29): the Workflow connections page these steps start from was taken away, so nobody can do them on screen;
+// the rules behind it are tested in supabase/tests/studio_relations.sql. Waits to be rewritten if the owner brings the page back.
+test.fixme("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to the workflow's own template", async ({ page }) => {
   const admin = await createAdmin("studio-workflows");
   const client = await signedInClient(admin.email);
   const live = () => sql("select version || '|' || (body_html like '%{{letter.%') from hr.sign_templates where category = 'enrolment_letter' and is_default and status = 'active' and deleted_at is null");
@@ -5001,7 +5008,9 @@ test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approv
   expect(sql(`select n.id <> o.id and n.name like regexp_replace(o.name, ' \\(\\d+\\)$', '') || ' (%)' from public.studio_items o, lateral (select id, name from public.studio_items where kind = 'document_template' and doc_type = 'Enrolment letter' and status = 'active' order by created_at desc limit 1) n where o.id = '${item}'`)).toBe("t");
 });
 
-test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in the PDF, published, and asked of new applications only", async ({ page, browser }) => {
+// WORKFLOW-PAGE-GONE (owner 2026-12-29): the Workflow connections page these steps start from was taken away, so nobody can do them on screen;
+// the rules behind it are tested in supabase/tests/studio_relations.sql. Waits to be rewritten if the owner brings the page back.
+test.fixme("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in the PDF, published, and asked of new applications only", async ({ page, browser }) => {
   test.setTimeout(180_000);
   const admin = await createAdmin("studio-forms");
   const agency = wfAgency("studio forms"), tag = person("wf-sf").local.slice(-6), label = `ZZ support ${tag}?`;
@@ -5029,7 +5038,7 @@ test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added
     expect(live(), "nothing live changes").toBe(`${started}|false`);
 
     // a draft: the question, its help, its choices; a protected question stays, with the reason
-    await drawer.getByTestId("studio-tab-questions").click();
+    await drawer.getByTestId("form-steps").getByTestId("studio-tab-questions").click();
     await drawer.getByTestId("studio-form-edit").click();
     await expect(drawer.getByTestId("form-question-passport_number")).toContainText("Stays:", { timeout: 30_000 });
     await expect(drawer.getByTestId("form-question-passport_number").getByTestId("question-remove")).toHaveCount(0);
@@ -5118,7 +5127,9 @@ test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added
   } finally { end(); }
 });
 
-test("STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a new staff member answers the added question, and a parent reads the policies", async ({ page, browser }) => {
+// WORKFLOW-PAGE-GONE (owner 2026-12-29): the Workflow connections page these steps start from was taken away, so nobody can do them on screen;
+// the rules behind it are tested in supabase/tests/studio_relations.sql. Waits to be rewritten if the owner brings the page back.
+test.fixme("STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a new staff member answers the added question, and a parent reads the policies", async ({ page, browser }) => {
   test.setTimeout(200_000);
   const admin = await createAdmin("studio-rest");
   const tag = person("wf-sr").local.slice(-6), KINDS = "('agent_application_form', 'staff_registration_form')";
@@ -5140,7 +5151,7 @@ test("STUDIO-FORMS-REST: the agent forms and the staff registration form are man
     await page.goto("/admin/studio?s=workflows");
     await page.getByTestId(`studio-import-${key}`).click();
     await expect(drawer).toBeVisible({ timeout: 40_000 });
-    await expect(drawer.getByTestId("studio-tab-questions")).toBeVisible();
+    await expect(drawer.getByTestId("form-steps").getByTestId("studio-tab-questions")).toBeVisible();
     await expect(drawer.getByTestId("studio-tab-content"), "its pages are not designed here").toHaveCount(0);
     await drawer.getByTestId("studio-form-edit").click();
     await drawer.getByTestId("form-add").click();
@@ -5271,7 +5282,7 @@ test("UNIVERSAL-FORMS: a new form is made in Studio step by step, with a questio
   // FORM-STEPS (owner 2026-12-29): a fill-in form opens on Full Form and is made in steps; reading a file was taken out (STUDIO-SIMPLE, same day)
   await expect(drawer.getByTestId("form-steps")).toBeVisible();
   await expect(drawer.getByTestId("studio-tab-content"), "it has no pages to design").toHaveCount(0);
-  await drawer.getByTestId("studio-tab-questions").click();
+  await drawer.getByTestId("form-steps").getByTestId("studio-tab-questions").click();
   await expect(drawer.getByTestId("fill-in-intro")).toBeVisible();
   // 2-3. its questions: mandatory, and one that waits for another answer
   const ask = async (label: string, type: string, required: boolean) => {
@@ -5285,7 +5296,7 @@ test("UNIVERSAL-FORMS: a new form is made in Studio step by step, with a questio
   await choose(drawer.getByTestId("field-show"), { label: "Only when “Do you drive to campus?” is answered…" });
   await choose(drawer.getByTestId("field-show-answer"), { value: "Yes" });
   await ask("Anything else?", "long_text", false);
-  await drawer.getByTestId("studio-tab-preview").click();
+  await drawer.getByTestId("form-steps").getByTestId("studio-tab-preview").click();
   const preview = drawer.getByTestId("form-preview");
   await expect(preview).toContainText("Do you drive to campus?");
   // the preview starts with made-up answers (Yes): the dependent question goes when the answer changes, and comes back
@@ -5438,7 +5449,8 @@ test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answ
   const [signed] = await Promise.all([page.waitForResponse((r) => r.url().includes("/storage/v1/object/sign/form-uploads/"), { timeout: 30_000 }), row.getByTestId("fill-in-row-file").click()]);
   expect(signed.status()).toBe(200);
   for (const other of page.context().pages()) if (other !== page) await other.close();
-  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), responses.getByTestId("fill-in-export").click()]);
+  // The opened file may also arrive as a download, before or after this one: wait for the spreadsheet itself.
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000, predicate: (d) => d.suggestedFilename().endsWith(".csv") }), responses.getByTestId("fill-in-export").click()]);
   const csv = readFileSync((await file.path())!, "utf8");
   expect(file.suggestedFilename()).toBe(`${name} - answers.csv`);
   expect(csv).toContain('"Reference","Who","Workspace","Sent","Changed","Version","Where it stands","Outcome","Are you coming?","Permission slip","Your signature"'); expect(csv).toMatch(/"F\d\d-\d{6}","E2E ufm-student","Students",.*"Received","","No","slip\.pdf","Signed"/);
@@ -5487,16 +5499,16 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await expect(page).toHaveURL(/\/admin/);
   const drawer = page.getByTestId("studio-item");
   await page.goto(`/admin/studio?s=forms&open=${item}`);
-  await drawer.getByTestId("studio-tab-questions").click({ timeout: 40_000 });
+  await drawer.getByTestId("form-steps").getByTestId("studio-tab-questions").click({ timeout: 40_000 });
   await expect(drawer.getByTestId("fill-in-action")).toContainText("Sending it makes a leave of absence request");  // Form Builder says what sending it does
   await drawer.getByTestId("studio-tab-publish").click();
+  await drawer.getByText("More options").click();
   await expect(drawer.getByTestId("fill-in-sends")).toBeVisible();
   await expect(drawer.getByTestId("fill-in-anonymous")).toBeDisabled();
   await drawer.getByTestId("fill-in-audience-student").check();
   await drawer.getByTestId("fill-in-audience-staff").check();
   await expect(drawer.getByTestId("fill-in-publish-button")).toBeDisabled();  // a student request goes to students only
   await drawer.getByTestId("fill-in-audience-staff").uncheck();
-  await drawer.getByText("More options").click();
   await drawer.getByTestId("fill-in-repeatable").check();
   await drawer.getByTestId("fill-in-publish-button").click();
   await expect(drawer.getByTestId("fill-in-state")).toContainText("Students", { timeout: 30_000 });
@@ -5518,7 +5530,7 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await expect(form.locator("[data-field=x_leave_from] input")).toHaveValue(day(10));  // the draft is back
   await form.getByTestId("my-form-send").click();
   await expect(form.getByTestId("my-form-error")).toBeVisible();  // the reason is mandatory
-  await form.locator("[data-field=x_leave_reason]").getByRole("combobox").click(); await mine.getByRole("option", { name: "Sick", exact: true }).click();
+  await form.locator("[data-field=x_leave_reason]").getByText("Sick", { exact: true }).click();  // FORM-WORKSPACE-2: choices are buttons, not a list
   await form.getByTestId("my-form-send").click();
   await expect(mine.getByTestId("my-forms-bar")).toContainText(/was sent\. Thank you\. Your reference is F\d\d-\d{6}\./, { timeout: 30_000 });
   const leave = () => sql(`select count(*) || '|' || coalesce(min(status), '') from public.student_absence_requests where student_id = '${studentId}'`);
@@ -5537,7 +5549,7 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await mine.getByTestId("my-forms-list").getByTestId("my-forms-item").filter({ hasText: name }).getByRole("button").click();
   await form.locator("[data-field=x_leave_from] input").fill(day(11));
   await form.locator("[data-field=x_leave_to] input").fill(day(12));
-  await form.locator("[data-field=x_leave_reason]").getByRole("combobox").click(); await mine.getByRole("option", { name: "Travel", exact: true }).click();
+  await form.locator("[data-field=x_leave_reason]").getByText("Travel", { exact: true }).click();  // FORM-WORKSPACE-2: choices are buttons, not a list
   await form.getByTestId("my-form-send").click();
   await expect(form.getByTestId("my-form-error")).toContainText("You already asked for leave on some of these days.", { timeout: 30_000 });
   expect(leave().split("|")[0]).toBe("1");
@@ -6013,7 +6025,8 @@ test("CHANGE-LOG: one entry per change with what was updated with it and what st
   await expect(entry.getByTestId("change-log-behind")).toContainText("fixed to that version on purpose");
   // the letterhead's own entry is not listed separately: it is under the change that caused it
   await page.getByTestId("change-log-search").fill(`ZZ Log follows ${tag}`);
-  await expect(page.getByTestId("change-log-entry").filter({ hasText: "first published" })).toHaveCount(1);
+  await expect(entry).toHaveCount(1);
+  await expect(page.getByTestId("change-log-entry").filter({ hasText: `Because ZZ Log footer ${tag}` })).toHaveCount(0);
   await page.getByTestId("change-log-search").fill("zz-nothing-like-this");
   await expect(page.getByTestId("change-log-empty")).toHaveText("Nothing matches.");
   await shot(page, "studio-change-log");

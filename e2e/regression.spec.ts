@@ -31,17 +31,12 @@ test("student registration still works and opens the application wizard", async 
   expect(sql(`select count(*) from hr.staff_profiles where email = '${student.email}'`)).toBe("0");
 });
 
-test("the Enroll now choices: Student and Agent unchanged, Staff now needs approval", async ({ page }) => {
+// Students only since 2026-11-12 (885a0598): agencies and staff are set up by the organisation, by invitation.
+test("Enroll now is for students only: it opens on the student's details and says how agencies and staff join", async ({ page }) => {
   await page.goto("/login?mode=enroll");
-  await expect(page.getByRole("heading", { name: "Who are you enrolling as?" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: /Agency/ })).toContainText("Needs approval");
-  await expect(page.getByRole("radio", { name: /Staff/ })).toContainText("Needs approval");
-  await expect(page.getByRole("radio", { name: /Student/ })).not.toContainText("Needs approval");
-  await expect(page.getByRole("radio", { name: /Staff/ })).not.toContainText("Invite only");
-  // Agent step 2 is still the business (ABN) step.
-  await page.getByRole("radio", { name: /Agency/ }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText(/ABN/i).first()).toBeVisible();
+  await expect(page.getByTestId("enrol-first-name")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /Agency|Staff/ })).toHaveCount(0);
+  await expect(page.getByText(/Agencies and staff are set up by/)).toBeVisible();
 });
 
 /** A checksum-valid ABN nobody has registered yet (the ATO weighting: subtract 1 from the first digit, weights 10,1,3,5,7,9,11,13,15,17,19, sum divisible by 89). */
@@ -55,7 +50,7 @@ function freshAbn(): string {
   }
 }
 
-test("agent registration still creates an inactive business awaiting review, with its invitation", async () => {
+test("an agency cannot register itself: it is told to ask for an invitation, and nothing is stored", async () => {
   const agent = person("reg-agent");
   const abn = freshAbn();
   const response = await fetch(`${E2E_API_URL}/functions/v1/portal-self-register`, {
@@ -63,11 +58,10 @@ test("agent registration still creates an inactive business awaiting review, wit
     body: JSON.stringify({ action: "register", kind: "agent", email: agent.email, contactName: "Agent Contact", abn, businessName: `E2E Agency ${agent.email.slice(10, 16)}`, phone: agent.local, agreed: true, redirectTo: `http://127.0.0.1:${E2E_PORT}/reset-password` }),
   });
   const body = await response.json() as Record<string, unknown>;
-  expect(response.status, JSON.stringify(body)).toBe(200);
-  expect(body.ok).toBe(true);
-  expect(sql(`select status || '/' || (registration_requested_at is not null)::text from public.agencies where registration_number = '${abn}' order by created_at desc limit 1`)).toBe("Inactive/true");
-  expect(sql(`select role from public.agency_invitations where email = '${agent.email}'`)).toBe("agency_admin");
-  expect(sql(`select count(*) from hr.staff_profiles where email = '${agent.email}'`)).toBe("0");
+  expect(response.status, JSON.stringify(body)).toBe(400);
+  expect(String(body.error)).toContain("by invitation only");
+  expect(sql(`select count(*) from public.agencies where registration_number = '${abn}'`)).toBe("0");
+  expect(sql(`select count(*) from public.agency_invitations where email = '${agent.email}'`)).toBe("0");
 });
 
 test("the admin staff invitation still works: invite, mail, sign in", async ({ page }) => {
@@ -957,7 +951,6 @@ test("student picker: an admin searches, selects an existing student (mobile pre
   await page.getByTestId("student-result").click();
   await expect(page.getByTestId("student-picked")).toContainText(`Pickable ${tag}`);
   await expect(page.getByTestId("student-picked")).toContainText(who.email);
-  await page.getByRole("radio", { name: "No" }).check();
   await page.getByTestId("student-continue").click();
   await expect(page.getByRole("heading", { name: /^Enrollment form/, level: 2 })).toBeVisible({ timeout: 30_000 });
   expect(sql(`select count(*) from public.enrollment_students where lower(email) = '${who.email}'`)).toBe("1");
@@ -979,7 +972,6 @@ test("dropdowns in the application wizard opened in a record drawer: picked by m
   await page.goto("/admin/applications/new");
   await page.getByTestId("student-search").fill(`Popup ${who.local.slice(-6)}`);
   await page.getByTestId("student-result").click();
-  await page.getByRole("radio", { name: "No" }).check();
   await page.getByTestId("student-continue").click();
   await expect(page.locator("#wizard-title")).toBeVisible({ timeout: 30_000 });
   const applicationId = sql(`select id from public.enrollment_applications where student_id = '${student}' order by created_at desc limit 1`);
@@ -2561,8 +2553,8 @@ function seedSlitLetter(): string {
     create temp table seed_fn on commit drop as select p.oid::regprocedure::text as sig, case when p.prokind = 'f' then pg_get_functiondef(p.oid) end as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in (${SEED_SCHEMAS}) and p.prokind = 'f';
     create temp table seed_lv on commit drop as select * from public.letter_variables;
-    ${readFileSync("supabase/migrations/20261113300000_standard_letter_of_offer.sql", "utf8")}
-    ${readFileSync("supabase/migrations/20261113320000_slit_letter_of_offer.sql", "utf8")}
+    ${readFileSync("supabase/migrations/20261113300000_standard_letter_of_offer.sql", "utf8").replaceAll("on conflict (key) do", "on conflict (tenant_id, key) do")}
+    ${readFileSync("supabase/migrations/20261113320000_slit_letter_of_offer.sql", "utf8").replaceAll("on conflict (key) do", "on conflict (tenant_id, key) do")}
     ${readFileSync("supabase/migrations/20261207290000_offer_letter_autofill.sql", "utf8")}
     do $seed$ declare x record; begin
       for x in select b.def from seed_fn b where not exists (select 1 from pg_proc p where p.oid::regprocedure::text = b.sig and p.prokind = 'f' and (case when p.prokind = 'f' then pg_get_functiondef(p.oid) end) = b.def) loop
@@ -2958,7 +2950,7 @@ const signing = async (body: Record<string, unknown>) => {
 };
 const offerMails = async (email: string) => (await hrMails(email)).filter((m) => /^Offer letter for application/.test(m.subject));
 const letterBytes = (id: string, column = "content") => Uint8Array.from(Buffer.from(sql(`select encode(${column}, 'base64') from public.enrollment_offer_letters where application_id = '${id}' order by issued_at desc limit 1`).replace(/\s+/g, ""), "base64"));
-const activateNotifications = () => sql(`insert into public.notification_activation(tenant_id, note) select null, 'e2e offer signing' where not exists (select 1 from public.notification_activation where tenant_id is null and revoked_at is null)`);
+const activateNotifications = () => sql(`insert into public.notification_activation(note) select 'e2e offer signing' where not exists (select 1 from public.notification_activation where tenant_id = current_setting('app.tenant_id')::uuid and revoked_at is null)`);
 
 test("offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without logging in (code, initials; no YES / NO since OFFER-AUTOFILL); Offer accepted with no payment on the page; the course's initial fees invoiced on the application and emailed once with the pay link (INITIAL-FEES); signed copy and certificate in Documents; the link then says Already signed", async ({ page, browser }) => {
   test.setTimeout(240_000); // long: issue, email, code, sign, then the initial fees email

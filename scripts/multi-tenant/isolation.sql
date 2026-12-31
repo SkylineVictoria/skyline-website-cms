@@ -74,6 +74,12 @@ begin
   bad := ''; begin insert into storage.objects(bucket_id, name, owner_id) values ('cms-media', a || '/zz.png', ub::text); bad := 'wrote in A''s folder'; exception when others then null; end;
   begin insert into storage.objects(bucket_id, name, owner_id) values ('cms-media', 'zz-iso/a.png', ub::text); bad := bad || ' took over A''s path'; exception when others then null; end;
   execute 'reset role'; insert into _i values ('B cannot see, change or add files of A', n = 0 and m = 0 and bad = '' and not public.tenant_files_allowed(b, 'student-documents', array[ua || '/zz-iso.pdf']) and public.tenant_files_allowed(a, 'student-documents', array[ua || '/zz-iso.pdf']), bad);
+  -- somebody who is an Admin at A cannot be added at B with another role (they would be an Admin there too); with the same role they can
+  c := '';
+  begin insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'editor', true); c := c || ' added as an editor;'; exception when check_violation then null; end;
+  begin insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'staff', true); c := c || ' added as staff;'; exception when check_violation then null; end;
+  begin insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values (b, ua, 'tenant_admin', true); delete from public.tenant_memberships where tenant_id = b and auth_user_id = ua; exception when others then c := c || ' refused as an admin: ' || sqlerrm; end;
+  insert into _i values ('one sign-in has one role at every organisation', c = '', c);
   -- the wrong address, no address, access switched off, RTO suspended
   execute 'set local role authenticated'; c := '';
   perform set_config('request.headers', '{"x-tenant-domain":"zz-iso-a.invalid"}', true); if public.cms_is_admin() or (select count(*) from public.agencies) > 0 then c := c || ' admin of B at A;'; end if;

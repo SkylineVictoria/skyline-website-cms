@@ -30,6 +30,7 @@ export async function listOpenJobs(): Promise<Job[]> {
 
 /** One job by id, open or closed; null when there is no such job. */
 export async function getJob(id: string): Promise<Job | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null; // a mistyped address: no such job, not a fault
   const { data, error } = await supabase.rpc("jobs_open", { p_id: id });
   if (error) fail(error, "The job could not be loaded.");
   return ((data ?? []) as Job[])[0] ?? null;

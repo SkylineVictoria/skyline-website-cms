@@ -21,6 +21,8 @@ export default function CertificatePage() {
   const [file, setFile] = useState<{ blob: Blob; url: string } | null>(null);
   const urlRef = useRef("");
   const load = useCallback(async () => {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) { setC(null); return; } // a mistyped address: "could not be found"
+    if (!(await supabase.auth.getSession()).data.session) { setError("Sign in to open this document. To check that a certificate is genuine, use the code printed on it."); setC(null); return; }
     const { data, error: e } = await supabase.rpc("course_completion_get", { p_id: id });
     // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     if (e) { setError(/Not allowed|42501/.test(e.message) ? "You cannot open this document." : e.message); setC(null); return; }

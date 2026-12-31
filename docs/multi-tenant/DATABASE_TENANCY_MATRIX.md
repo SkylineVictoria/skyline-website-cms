@@ -1,6 +1,6 @@
 # Database tenancy matrix
 
-Written from the registry (`tenancy.tables`) on the BRANCH after migration 20261231250000. 728 tables. The registry is the source; the isolation check fails on a table that is not in it.
+Written from the registry (`tenancy.tables`) on the BRANCH after migration 20261231260000. 728 tables. The registry is the source; the isolation check fails on a table that is not in it.
 
 ## Owned: the row names its RTO (362)
 

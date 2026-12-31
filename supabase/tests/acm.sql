@@ -9,7 +9,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(821);
+select plan(838);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1493,7 +1493,7 @@ from (values (8, 299), (9, 300)) v(k, d);
 set local session_replication_role = origin;
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select is((public.compliance_check_facts() ->> 'oshcShort')::int - pg_temp.s('oshc0')::int, 2, 'COMPLIANCE-FACTS no cover and cover ending a day early are counted, cover to the course end is not');
-select is(array(select jsonb_object_keys(public.compliance_check_facts()) order by 1), array['attendanceLimit', 'attendanceLow', 'coeStudents', 'contactMissing', 'emergencyMissing', 'noShows', 'onshoreTransferRule', 'oshcShort', 'prismsOverdue', 'progressLimit', 'progressLow', 'refundsOpen', 'refundsOverdue', 'resumeDue', 'under18Coe', 'usiAwarded', 'usiWaiting'], 'COMPLIANCE-NO-MISS only counts are given, never a name or a record');
+select is(array(select jsonb_object_keys(public.compliance_check_facts()) order by 1), array['attendanceLimit', 'attendanceLow', 'certificateDays', 'certificatesOverdue', 'coeStudents', 'contactMissing', 'emergencyMissing', 'noShows', 'onshoreTransferRule', 'oshcShort', 'prismsOverdue', 'progressLimit', 'progressLow', 'refundsOpen', 'refundsOverdue', 'resumeDue', 'under18Coe', 'usiAwarded', 'usiWaiting'], 'COMPLIANCE-NO-MISS only counts are given, never a name or a record');
 -- COMPLIANCE-NO-MISS (owner 2026-12-31): the server counts over every CoE student, with no limit and no timed job
 insert into t select 'nm0', public.compliance_check_facts()::text;
 select pg_temp.as_postgres();
@@ -1514,6 +1514,32 @@ insert into public.qualification_tasks(kind, event, enrolment_id, student_id, ti
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select ok((public.compliance_check_facts() ->> 'prismsOverdue')::int >= 1 and (public.compliance_check_facts() ->> 'noShows')::int = ((pg_temp.s('nm1'))::jsonb ->> 'noShows')::int - 1, 'COMPLIANCE-NO-MISS once the no-show has its PRISMS task it is no longer a no-show to record, and the task past its day is overdue');
 select is((public.compliance_check_facts() ->> 'attendanceLimit') || '/' || (public.compliance_check_facts() ->> 'progressLimit'), (select (value #>> '{}') from public.compliance_settings where key = 'cricos.attendance_at_risk_percent') || '/' || (select (value #>> '{}') from public.compliance_settings where key = 'cricos.progress_nyc_percent'), 'COMPLIANCE-NO-MISS the attendance and progress limits are the college''s own settings');
+-- COMPLIANCE-VALUES (owner 2026-12-31): values an Admin can change, with the regulator's default and the law's limit
+select is((select count(*)::int from public.compliance_settings where default_value is null or source is null), 0, 'VALUES every value has its default and its source');
+select is((select string_agg(key || ' ' || limit_kind || ' ' || limit_value, ', ' order by key) from public.compliance_settings where limit_kind is not null), 'certification.issue_days max 30, complaints.start_working_days max 10, cricos.appeal_window_working_days min 20, privacy.breach_assessment_days max 30, privacy.request_days max 30', 'VALUES the law''s limits');
+select ok((select bool_and(needs_verification) from public.compliance_settings where key in ('complaints.start_working_days', 'privacy.request_days', 'privacy.breach_assessment_days', 'certification.issue_days', 'cricos.transfer_release_working_days', 'cricos.critical_incident_working_days')), 'VALUES a new value starts as To verify: the system does not say it is verified');
+select throws_ok($$select public.compliance_setting_set('complaints.start_working_days', '11')$$, '23514', 'The law allows at most 10 working days. You can make it shorter, not longer.', 'VALUES a value looser than the law is refused');
+select throws_ok($$select public.compliance_setting_set('cricos.appeal_window_working_days', '19')$$, '23514', 'The law needs at least 20 working days. You can make it longer, not shorter.', 'VALUES an appeal window shorter than the law is refused');
+select throws_ok($$select public.compliance_setting_set('complaints.start_working_days', '0')$$, '23514', null, 'VALUES zero days is not a time limit');
+select lives_ok($$select public.compliance_setting_set('complaints.start_working_days', '5')$$, 'VALUES a stricter value is saved');
+insert into public.compliance_cases(kind, summary, opened_on) values ('complaint', 'ZZ values complaint', public.course_intake_today());
+select pg_temp.as_postgres();
+insert into t select 'vd5', public.payment_add_working_days(public.course_intake_today(), 5)::text;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is((select due_on::text from public.compliance_cases where summary = 'ZZ values complaint'), pg_temp.s('vd5'), 'VALUES a complaint recorded now is due in the 5 working days set');
+select is(public.compliance_setting_reset('complaints.start_working_days') ->> 'value', '10', 'VALUES Back to the default puts 10 back');
+select is((select count(*)::int from public.lms_audit_log where action = 'compliance_setting_changed' and entity_id = 'complaints.start_working_days'), 2, 'VALUES each change is in the audit log');
+select lives_ok($$select public.compliance_setting_set('privacy.request_days', '20')$$, 'VALUES the privacy request time can be made shorter');
+insert into public.compliance_cases(kind, summary, opened_on) values ('privacy_request', 'ZZ values request', public.course_intake_today()), ('data_breach', 'ZZ values breach', public.course_intake_today());
+select is((select string_agg((due_on - opened_on)::text, ',' order by kind) from public.compliance_cases where summary like 'ZZ values %' and kind in ('privacy_request', 'data_breach')), '30,20', 'VALUES a privacy request takes its own days and a data breach keeps its own');
+select lives_ok($$select public.compliance_setting_set('certification.issue_days', '21')$$, 'VALUES the certificate days can be made shorter');
+select is(public.compliance_check_facts() ->> 'certificateDays', '21', 'VALUES the certificates count uses the days set');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select throws_ok($$select public.compliance_setting_set('complaints.start_working_days', '5')$$, '42501', null, 'VALUES only an Admin changes a value');
+select throws_ok($$select public.compliance_setting_reset('complaints.start_working_days')$$, '42501', null, 'VALUES only an Admin puts a default back');
+select pg_temp.as_postgres();
+select ok(not has_function_privilege('anon', 'public.compliance_setting_reset(text)', 'execute'), 'VALUES a signed-out caller cannot reset');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select throws_ok($$select 1 from public.application_induction_submissions$$, '42501', null, 'COMPLIANCE-FACTS the health cover table stays closed');
 select pg_temp.as_postgres();
 insert into t values ('rulestatus', (select verification_status from public.acm_regulatory_rules where rule_code = 'NC-STD4-ONSHORE-TRANSFER' order by version desc limit 1));

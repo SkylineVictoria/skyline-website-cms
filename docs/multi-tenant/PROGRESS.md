@@ -16,7 +16,7 @@ State on 31 December 2026. "Done" means built, applied to the BRANCH and given t
 
 - **Next step:** the unexplained suite cases in TESTS_TO_RUN_LATER.md, the owner's steps in MANUAL_STEPS.md, the rest of the tests, then CUTOVER_AND_ROLLBACK.md.
 - **Blocked:** nothing.
-- **Last migration on the BRANCH:** 20261231260000 (26 in this build, 20261231010000 onwards).
+- **Last migration on the BRANCH:** 20270301260000 (26 in this build, 20270301010000 onwards).
 - **Functions deployed:** all 64 from 1a4b75ed, attendance-agent again from ecca9ada.
 - **Website repository:** started at 9ccc647c; last commit: `git log` of feature/multi-tenant-saas. **Desktop repository:** 7926265 on feature/multi-tenant-saas; its main is untouched (aad1880).
 - **Restore point of the BRANCH:** taken before the first migration, kept outside the repository.

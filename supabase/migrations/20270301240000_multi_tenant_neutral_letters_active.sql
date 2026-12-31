@@ -1,4 +1,4 @@
--- MULTI-TENANT phase 4: 20261231230000 corrected the letters outside any organisation, where their list of details cannot be seen, so the guard on offer and scholarship letters switched
+-- MULTI-TENANT phase 4: 20270301230000 corrected the letters outside any organisation, where their list of details cannot be seen, so the guard on offer and scholarship letters switched
 -- them off. They are switched on again inside each organisation; the guard checks every detail as it does so.
 -- rules-register: none puts the starting letters back in use
 do $$

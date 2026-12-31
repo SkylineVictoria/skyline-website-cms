@@ -1,4 +1,4 @@
--- MULTI-TENANT (owner 2026-12-31): the check of 20261231120000 asked for the first organisation in the wrong way, so suspending stopped with an error.
+-- MULTI-TENANT (owner 2026-12-31): the check of 20270301120000 asked for the first organisation in the wrong way, so suspending stopped with an error.
 -- rules-register: MULTI-TENANT
 do $$
 begin

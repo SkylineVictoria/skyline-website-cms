@@ -1,5 +1,5 @@
 -- MULTI-TENANT phase 4: the starter letterhead of a new organisation prints in every document. Policies know an organisation's details as organisation_name, organisation_address and so on, not
--- by the names the enrolment form uses, so 20261231210000 left its placeholders in the page. Only details the organisation has are used: a document never waits for an empty phone number.
+-- by the names the enrolment form uses, so 20270301210000 left its placeholders in the page. Only details the organisation has are used: a document never waits for an empty phone number.
 -- rules-register: none the rule is unchanged (a new organisation starts with its own standard letterhead)
 create or replace function tenancy.starter_letterhead(p_tenant uuid) returns integer language plpgsql security definer set search_path = '' as $$
 declare t public.tenants; v_line text; v_contact text; v_codes text; v_head uuid; v_foot uuid; v_letter uuid; v_hv uuid; v_fv uuid; v_n integer := 1; v_was text := current_setting('app.tenant_id', true); v_setup text := current_setting('app.tenant_setup', true); v_org jsonb;

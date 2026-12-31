@@ -1,5 +1,5 @@
 -- MULTI-TENANT phase 4: the starter letterhead is written out with the organisation's own details, as every letterhead made in Document Studio is: a document fills in the details of its own
--- text only, so the placeholders of 20261231220000 stayed in the header of a policy.
+-- text only, so the placeholders of 20270301220000 stayed in the header of a policy.
 -- rules-register: none the rule is unchanged (a new organisation starts with its own standard letterhead)
 create or replace function tenancy.org_text(p_html text, p_org jsonb) returns text language plpgsql immutable set search_path = '' as $$
 declare r record; begin

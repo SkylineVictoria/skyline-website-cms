@@ -20,7 +20,7 @@ The suites were written for one RTO on a lab with its own data, so a failure her
 
 | Suite | Result | What is known |
 |---|---|---|
-| acm | SLIT 813 pass, 1 fail; Harbour 809 pass, 5 fail | Harbour: 255, 261 expect the word "SLIT" and 524 the word "Melbourne"; 371 was a real fault (no Head Office on the direct agency), corrected in 20261231260000; 499 fails for both, **not explained** |
+| acm | SLIT 813 pass, 1 fail; Harbour 809 pass, 5 fail | Harbour: 255, 261 expect the word "SLIT" and 524 the word "Melbourne"; 371 was a real fault (no Head Office on the direct agency), corrected in 20270301260000; 499 fails for both, **not explained** |
 | qualification | 242 pass, 5 fail, the same five cases for SLIT and Harbour (26, 228, 230, 231 and one more) | **Not explained**; not compared with the code before this build |
 | student_payments | earlier 582 pass, 6 fail for Harbour, then stops in the certificate part; it stops there for SLIT too | It stops because its certificate has a course that does not exist, so no RTO owns it. The 6 failures are **not explained** |
 | assessment_management | earlier 176 pass, 1 fail; now stops early for both | It writes rows for a second RTO in the same request, which the guard refuses. The 1 failure is **not explained** |

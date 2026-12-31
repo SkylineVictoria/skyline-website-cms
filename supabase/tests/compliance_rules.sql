@@ -1,6 +1,10 @@
 begin;
 -- COMPLIANCE-RULES (owner 2026-12-23): the five rules, the gate, overrides, the CEO's signature and the log, checked in the database.
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Set skyline.allow_hosted to on only for an approved, rolled-back hosted test.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
@@ -175,7 +179,8 @@ select throws_like($$update public.intake_batches set default_trainer_id = '7c00
 select set_config('axcelerate.importing', 'off', true);
 insert into public.trainer_development(profile_id, kind, activity_on, hours, title) values ('7c0000a4-0000-0000-0000-000000000001', 'industry_currency', current_date - 5, 2, 'Zz new');
 set local session_replication_role = replica;
-insert into hr.staff_documents(application_id, profile_id, category, bucket_name, storage_path, filename, mime_type, file_size, is_current) values (gen_random_uuid(), '7c0000a4-0000-0000-0000-000000000001', 'TAE', 'staff-documents', 'zz/tae.pdf', 'tae.pdf', 'application/pdf', 10, true);
+insert into hr.staff_applications(id, profile_id) values ('7c0000a7-0000-0000-0000-000000000001', '7c0000a4-0000-0000-0000-000000000001');
+insert into hr.staff_documents(application_id, profile_id, category, bucket_name, storage_path, filename, mime_type, file_size, is_current) values ('7c0000a7-0000-0000-0000-000000000001', '7c0000a4-0000-0000-0000-000000000001', 'TAE', 'staff-documents', 'zz/tae.pdf', 'tae.pdf', 'application/pdf', 10, true);
 set local session_replication_role = origin;
 select lives_ok($$update public.intake_batches set default_trainer_id = '7c0000a4-0000-0000-0000-000000000001' where id = '7c0000a6-0000-0000-0000-000000000001'$$, 'TRAINER: everything there = allowed');
 set local session_replication_role = replica;
@@ -251,7 +256,7 @@ insert into public.agency_memberships(user_id, agency_id, role, student_id, stat
 insert into public.intake_enrolments(id, intake_id, student_id, status, course_id, enrolled_on) values ('7c0000a9-0000-0000-0000-000000000011', '7c0000a5-0000-0000-0000-000000000001', '7c0000a2-0000-0000-0000-000000000011', 'active', 'zz-crule-course', current_date);
 insert into public.student_payment_plans(id, student_id, intake_enrolment_id, plan_name, status, total_cents, commencement_date) values ('7c0000ac-0000-0000-0000-000000000011', '7c0000a2-0000-0000-0000-000000000011', '7c0000a9-0000-0000-0000-000000000011', 'Zz plan', 'active', 100000, current_date), ('7c0000ac-0000-0000-0000-000000000012', '7c0000a2-0000-0000-0000-000000000012', '7c0000a9-0000-0000-0000-000000000012', 'Zz other plan', 'active', 100000, current_date);
 insert into storage.objects(bucket_id, name, owner) values ('support-attachments', '7c000000-0000-0000-0000-000000000011/a/letter.pdf', '7c000000-0000-0000-0000-000000000011'), ('support-attachments', '7c000000-0000-0000-0000-000000000001/a/plan.pdf', '7c000000-0000-0000-0000-000000000001'), ('support-attachments', '7c000000-0000-0000-0000-000000000001/a/private.pdf', '7c000000-0000-0000-0000-000000000001');
-set local session_replication_role = origin;
+set local session_replication_role = origin; select pg_temp.rto_files();
 create temp table ss(k text primary key, v text); grant all on ss to public;
 create function pg_temp.g(text) returns text language sql stable as $$ select v from ss where k = $1 $$;
 create function pg_temp.p(text, text) returns void language sql as $$ insert into ss values ($1, $2) on conflict (k) do update set v = excluded.v $$;
@@ -438,7 +443,11 @@ select set_config('skyline.view_switch', '', true);
 select pg_temp.nobody();
 set local session_replication_role = replica;
 insert into public.tenants(id, name, slug, status) values ('7c0000b0-0000-0000-0000-000000000001', 'Zz Other', 'zz-other-ss', 'active');
-insert into public.support_cases(id, tenant_id, student_id, areas, raised_how, raised_on, need) values ('7c0000b1-0000-0000-0000-000000000001', '7c0000b0-0000-0000-0000-000000000001', '7c0000a2-0000-0000-0000-000000000002', array['academic'], 'staff', current_date, 'Zz other organisation');
+select pg_temp.rto('7c0000b0-0000-0000-0000-000000000001');
+insert into public.agencies(id, name, code) values ('7c0000b2-0000-0000-0000-000000000001', 'Zz Other Agency', 'ZZ-OTH');
+insert into public.enrollment_students(id, agency_id, full_name) values ('7c0000b3-0000-0000-0000-000000000001', '7c0000b2-0000-0000-0000-000000000001', 'Zz Other Student');
+insert into public.support_cases(id, tenant_id, student_id, areas, raised_how, raised_on, need) values ('7c0000b1-0000-0000-0000-000000000001', '7c0000b0-0000-0000-0000-000000000001', '7c0000b3-0000-0000-0000-000000000001', array['academic'], 'staff', current_date, 'Zz other organisation');
+select pg_temp.rto();
 set local session_replication_role = origin;
 select pg_temp.be(1);
 select throws_ok($$select public.support_case_detail('7c0000b1-0000-0000-0000-000000000001')$$, 'P0002', null, 'ORGANISATIONS: a case of another organisation is not found');

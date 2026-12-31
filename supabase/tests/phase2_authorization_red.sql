@@ -3,6 +3,10 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 select plan(585);
 -- Backend-driven admin navigation: grants, protection and fail-closed reads.
 select is(has_table_privilege('anon','public.admin_menu_items','select'),false,'menu is not public');
@@ -89,14 +93,25 @@ insert into auth.users(id,email,email_confirmed_at) values
  ('a0000000-0000-0000-0000-000000000001','admin-a@example.test',now()),('a0000000-0000-0000-0000-000000000002','admin-b@example.test',now()),
  ('a0000000-0000-0000-0000-000000000003','platform@example.test',now()),('a0000000-0000-0000-0000-000000000004','editor-a@example.test',now()),
  ('a0000000-0000-0000-0000-000000000005','newcomer@example.test',now());
-insert into public.agencies(id,name,code) values ('12000000-0000-0000-0000-0000000000a1','P06 shared agency','P6-SHARED');
+insert into public.tenants(id,slug,name) values ('1a000000-0000-0000-0000-000000000001','p06-a','Institution A'),('1a000000-0000-0000-0000-000000000002','p06-b','Institution B');
+update public.tenants set short_name = name, number_prefix = upper(right(slug, 1)) || 'P6' where slug in ('p06-a', 'p06-b');
+-- set up as a new RTO is: its own statuses, settings and lists
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001'); select tenancy.provision('1a000000-0000-0000-0000-000000000001'); select pg_temp.rto('1a000000-0000-0000-0000-000000000002'); select tenancy.provision('1a000000-0000-0000-0000-000000000002');
+-- each RTO keeps its own record of a shared agency: ...a1 is B's, ...a2 is A's
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001'); insert into public.agencies(id,name,code) values ('12000000-0000-0000-0000-0000000000a2','P06 shared agency','P6-SHARED');
+insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002'); insert into public.agencies(id,name,code) values ('12000000-0000-0000-0000-0000000000a1','P06 shared agency','P6-SHARED'), ('12000000-0000-0000-0000-0000000000a3','P06 other agency','P6-OTHER');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
-insert into public.tenants(id,slug,name) values ('1a000000-0000-0000-0000-000000000001','p06-a','Institution A'),('1a000000-0000-0000-0000-000000000002','p06-b','Institution B');
+select pg_temp.rto(''); -- these are other RTOs' records: each names its RTO, and a signed-in person works at the RTO of their web address or their own
 insert into public.tenant_memberships(tenant_id,auth_user_id,role) values
  ('1a000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001','tenant_admin'),
  ('1a000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000004','editor'),
  ('1a000000-0000-0000-0000-000000000002','a0000000-0000-0000-0000-000000000002','tenant_admin');
+-- the staff of an RTO have their CMS user record at that RTO
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001'); insert into public.cms_users(id, name, email, role, status, auth_user_id, home_tenant_id) values ('zz-p06-1', 'Admin A', 'admin-a@example.test', 'Admin', 'Active', 'a0000000-0000-0000-0000-000000000001', '1a000000-0000-0000-0000-000000000001'), ('zz-p06-4', 'Editor A', 'editor-a@example.test', 'Editor', 'Active', 'a0000000-0000-0000-0000-000000000004', '1a000000-0000-0000-0000-000000000001');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002'); insert into public.cms_users(id, name, email, role, status, auth_user_id, home_tenant_id) values ('zz-p06-2', 'Admin B', 'admin-b@example.test', 'Admin', 'Active', 'a0000000-0000-0000-0000-000000000002', '1a000000-0000-0000-0000-000000000002'), ('zz-p06-3', 'Platform and B', 'platform@example.test', 'Admin', 'Active', 'a0000000-0000-0000-0000-000000000003', '1a000000-0000-0000-0000-000000000002'); -- the platform person is also an Admin at B (platform rights alone open no RTO)
+select pg_temp.rto('');
 insert into public.platform_admins(auth_user_id) values ('a0000000-0000-0000-0000-000000000003');
 insert into public.tenant_domains(hostname,tenant_id,verified_at,verification_evidence) values
  ('a.p06.example.test','1a000000-0000-0000-0000-000000000001',now(),'DNS proof'),('b.p06.example.test','1a000000-0000-0000-0000-000000000002',now(),'DNS proof');
@@ -119,6 +134,7 @@ reset role;
 set local request.headers='{}';
 set local role authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select is(public.tenant_admin_overview('1a000000-0000-0000-0000-000000000001')->'tenant'->>'name','Institution A','tenant admin reads own institution overview');
 select throws_ok($$select public.tenant_admin_overview('1a000000-0000-0000-0000-000000000002')$$,'42501',null,'tenant admin cannot read another institution');
 select lives_ok($$select public.tenant_update_details('1a000000-0000-0000-0000-000000000001','  Institution A Renamed ')$$,'tenant admin updates own details');
@@ -131,10 +147,12 @@ select is((select count(*)::int from public.tenant_member_invites where tenant_i
 select lives_ok($$select public.tenant_grant_membership('1a000000-0000-0000-0000-000000000001','nobody@example.test','staff',true)$$,'an address without an account gets exactly the same response');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000005';
 set local request.headers='{"x-tenant-domain":"a.p06.example.test"}';
+select pg_temp.rto('');
 select is(public.tenant_accept_pending_invites(),1,'the invited account receives its role when it signs in');
 select is((select role from public.tenant_memberships where tenant_id='1a000000-0000-0000-0000-000000000001' and auth_user_id='a0000000-0000-0000-0000-000000000005'),'staff','the accepted invitation created the membership with the invited role');
 set local request.headers='{}';
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.tenant_grant_membership('1a000000-0000-0000-0000-000000000001','newcomer@example.test','platform_admin',true)$$,'22023',null,'platform role cannot be granted through membership');
 select throws_ok($$select public.tenant_grant_membership('1a000000-0000-0000-0000-000000000002','newcomer@example.test','staff',true)$$,'42501',null,'tenant admin cannot add members to another institution');
 select throws_ok($$insert into public.platform_admins(auth_user_id) values ('a0000000-0000-0000-0000-000000000005')$$,'42501',null,'tenant admin cannot write platform admins directly');
@@ -151,6 +169,7 @@ set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000004';
 select throws_ok($$select public.tenant_update_details('1a000000-0000-0000-0000-000000000001','Editor rename')$$,'42501',null,'editor cannot administer the institution');
 select throws_ok($$select public.tenant_grant_membership('1a000000-0000-0000-0000-000000000001','newcomer@example.test','tenant_admin',true)$$,'42501',null,'editor cannot self-escalate by granting roles');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select throws_ok($$select public.tenant_verify_domain('1a000000-0000-0000-0000-000000000001','new.p06.example.test','  ')$$,'22023',null,'verification needs evidence');
 select lives_ok($$select public.tenant_verify_domain('1a000000-0000-0000-0000-000000000001','new.p06.example.test','DNS TXT record checked')$$,'platform admin verifies a claimed domain');
 select is(public.tenant_resolve('new.p06.example.test'),'1a000000-0000-0000-0000-000000000001'::uuid,'verified domain resolves to its institution');
@@ -160,10 +179,13 @@ select lives_ok($$select public.tenant_set_agency('1a000000-0000-0000-0000-00000
 select lives_ok($$select public.tenant_set_agency('1a000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-0000000000a1',false)$$,'platform admin ends one link');
 select is((select count(*)::int from public.agency_tenants where agency_id='12000000-0000-0000-0000-0000000000a1' and tenant_id='1a000000-0000-0000-0000-000000000002' and active),1,'the other institution keeps the shared agency');
 reset role;
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select status from public.agencies where id='12000000-0000-0000-0000-0000000000a1'),'Active','the shared agency itself is untouched');
 set local role authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.tenant_revoke_domain('1a000000-0000-0000-0000-000000000001','a.p06.example.test','Retired hostname')$$,'tenant admin revokes a domain once another verified one exists');
 select is(public.tenant_resolve('a.p06.example.test'),null,'a revoked domain stops resolving immediately');
 select is((select details->>'reason' from public.tenant_access_audit where tenant_id='1a000000-0000-0000-0000-000000000001' and action='domain_revoke'),'Retired hostname','revocation is audited with its reason');
@@ -202,8 +224,11 @@ select throws_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-00
 select throws_ok($$select public.tenant_config_effective('1a000000-0000-0000-0000-000000000001','integration')$$,'42501',null,'integration configuration is administrator-only');
 select lives_ok($$select public.tenant_config_effective('1a000000-0000-0000-0000-000000000001','branding')$$,'members can read the effective branding');
 reset role;
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select throws_ok($$update public.tenant_config_versions set config='{"primaryColor":"#ffffff"}' where tenant_id='1a000000-0000-0000-0000-000000000001' and kind='branding' and version=1$$,'55000',null,'a superseded version is immutable');
 select throws_ok($$delete from public.tenant_config_versions where tenant_id='1a000000-0000-0000-0000-000000000001'$$,'55000',null,'configuration history cannot be deleted');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from public.tenant_config_versions where config::text ~ '(eyJ|sk_live)'),0,'no credential value exists in stored configuration');
 -- Workflow pinning: platform admin publishes versions for institution B; applications keep the version in force at creation.
 set local role authenticated;
@@ -211,11 +236,15 @@ set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 select lives_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','workflow','{"statuses":["draft","submitted","under_review","enrolled"],"transitions":[{"from":"draft","to":"submitted"},{"from":"submitted","to":"under_review"},{"from":"under_review","to":"enrolled"}]}',0)$$,'platform admin drafts a workflow for an institution');
 select is(public.tenant_config_publish('1a000000-0000-0000-0000-000000000002','workflow',0),1,'workflow version 1 published');
 reset role;
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.enrollment_applications(id,agency_id,tenant_id,status,data) values ('42000000-0000-0000-0000-0000000000b1','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','{}');
 set local role authenticated;
 select lives_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','workflow','{"statuses":["draft","submitted","under_review","action_required","enrolled"],"transitions":[{"from":"draft","to":"submitted"},{"from":"submitted","to":"under_review"},{"from":"under_review","to":"action_required"},{"from":"action_required","to":"under_review"},{"from":"under_review","to":"enrolled"}]}',1)$$,'a second workflow version is drafted');
 select is(public.tenant_config_publish('1a000000-0000-0000-0000-000000000002','workflow',1),2,'workflow version 2 published');
 reset role;
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.enrollment_applications(id,agency_id,tenant_id,status,data) values ('42000000-0000-0000-0000-0000000000b2','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','{}');
 select is((select v.version from public.enrollment_applications a join public.tenant_config_versions v on v.id=a.workflow_version_id where a.id='42000000-0000-0000-0000-0000000000b1'),1,'an existing application stays pinned to the version it started on');
 select is((select v.version from public.enrollment_applications a join public.tenant_config_versions v on v.id=a.workflow_version_id where a.id='42000000-0000-0000-0000-0000000000b2'),2,'a new application pins the newly published version');
@@ -223,10 +252,15 @@ update public.enrollment_applications set workflow_version_id=null where id='420
 select is((select v.version from public.enrollment_applications a join public.tenant_config_versions v on v.id=a.workflow_version_id where a.id='42000000-0000-0000-0000-0000000000b1'),1,'the pinned version cannot be changed afterwards');
 -- P06-04 enforcement: default config equals the hard-coded rules; published roles/pinned workflows are enforced server-side.
 reset role;
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into auth.users(id,email) values ('a0000000-0000-0000-0000-000000000006','viewer-a@example.test');
+select pg_temp.rto('');
 insert into public.tenant_memberships(tenant_id,auth_user_id,role) values ('1a000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000006','viewer');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 insert into public.cms_pages(id,slug,title,tenant_id) values ('p06-page','p06-page','Original','1a000000-0000-0000-0000-000000000001');
 -- P08-04 (deliberate): the default workflow no longer contains under_review; 20261113260000 adds offer_issued, so parity is over the 9 default statuses (81 pairs); offer_issued -> offer_accepted is in tenant graphs for reachability but is the recipient's acceptance, never a staff move (20261113280000).
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from (select f,t from unnest(array['draft','submitted','action_required','offer_issued','offer_accepted','coe_issued','enrolled','rejected','withdrawn']) f cross join unnest(array['draft','submitted','action_required','offer_issued','offer_accepted','coe_issued','enrolled','rejected','withdrawn']) t
   where not (f='offer_issued' and t='offer_accepted') and public.portal_legacy_transition_allowed(f,t) is distinct from public.portal_pinned_transition_allowed(public.tenant_config_defaults('workflow'),f,t,null,true)) x),0,'the default workflow allows exactly the catalogue transitions (81 pairs)');
 select is(public.portal_pinned_transition_allowed('{"transitions":[{"from":"draft","to":"submitted"}]}','draft','submitted','tenant_admin',true),false,'a configured workflow cannot move a draft through the reviewer command');
@@ -236,6 +270,7 @@ select is(public.portal_pinned_transition_allowed('{"transitions":[{"from":"subm
 select is(public.portal_pinned_transition_allowed('{"transitions":[{"from":"submitted","to":"rejected","roles":["tenant_admin"]}]}','submitted','rejected',null,false),false,'a caller without an institution role cannot use a role-limited transition');
 set local role authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select is((select concat_ws(',',public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['tenant_admin','editor']),public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['tenant_admin','editor','staff']),public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['tenant_admin','staff']),public.tenant_has_role('1a000000-0000-0000-0000-000000000001'))),'t,t,t,t','default roles: administrator passes every check');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000004';
 select is((select concat_ws(',',public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['editor','tenant_admin']),public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['tenant_admin','editor','staff']),public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['tenant_admin','staff']),public.tenant_has_role('1a000000-0000-0000-0000-000000000001'))),'t,t,f,t','default roles: editor matches the hard-coded arrays');
@@ -246,6 +281,7 @@ select is((select concat_ws(',',public.tenant_has_role('1a000000-0000-0000-0000-
 -- Real RLS: the editor can update a CMS page by default.
 set local request.headers='{"x-tenant-domain":"new.p06.example.test"}';
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000004';
+select pg_temp.rto('');
 with changed as (update public.cms_pages set title='Edited by editor' where id='p06-page' returning id) select is((select count(*)::int from changed),1,'default roles: an editor can update CMS content');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
 select throws_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000001','roles','{"roles":{"tenant_admin":["members.manage","domains.manage","config.manage"],"editor":["members.manage"]}}',0)$$,'22023',null,'administration permissions cannot be given to other roles');
@@ -274,6 +310,7 @@ select is(public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['t
 reset role;
 set local request.jwt.claim.sub='';
 -- fixture only: submitted applications (the submit guards need the full AVETMISS record since 20261126124153; paused for these rows)
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 set local session_replication_role = replica; update public.enrollment_applications set status='submitted' where id in ('42000000-0000-0000-0000-0000000000b1','42000000-0000-0000-0000-0000000000b2'); set local session_replication_role = origin;
 -- Fixture only: give an application's student a complete AVETMISS record (NAT00080) and a study reason, as the wizard would, so
 -- moves out of Draft / Action required pass the submit guard (enrollment_applications_avetmiss_submit, 20261126124153).
@@ -297,6 +334,7 @@ select pg_temp.avetmiss_ready(id) from public.enrollment_applications where id i
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local request.headers='{"x-tenant-domain":"b.p06.example.test"}';
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b1','under_review')$$,'pinned v1: a listed transition is allowed');
 select throws_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b1','action_required','needs fix')$$,'22023',null,'pinned v1: a transition the version lacks is denied');
 select throws_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b1','offer_issued')$$,'22023',null,'pinned v1: a hard-coded transition the version lacks is denied');
@@ -307,13 +345,16 @@ select is((select detail->>'workflowVersion' from public.portal_audit_log where 
 reset role;
 -- P06-03 lifecycle: onboarding, invitations, suspension, revocation, shared identity, audit.
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into auth.users(id,email,email_confirmed_at) values
  ('a0000000-0000-0000-0000-000000000007','unconfirmed@example.test',null),
  ('a0000000-0000-0000-0000-000000000008','first-admin@example.test',now());
+select pg_temp.rto('');
 insert into public.tenant_memberships(tenant_id,auth_user_id,role) values ('1a000000-0000-0000-0000-000000000002','a0000000-0000-0000-0000-000000000005','editor');
 set local role authenticated;
 set local request.headers='{}';
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.tenant_onboard('p06-c','Institution C','first-admin@example.test')$$,'42501',null,'tenant admin cannot onboard institutions');
 select throws_ok($$select public.tenant_set_status('1a000000-0000-0000-0000-000000000001','inactive','self-suspend')$$,'42501',null,'tenant admin cannot suspend an institution');
 select lives_ok($$select public.tenant_grant_membership('1a000000-0000-0000-0000-000000000001','unconfirmed@example.test','viewer',true)$$,'an invitation for an unconfirmed account is recorded like any other');
@@ -324,6 +365,7 @@ select throws_ok($$insert into public.tenant_member_invites(tenant_id,email,role
 select throws_ok($$insert into public.tenant_access_audit(tenant_id,actor,action) values ('1a000000-0000-0000-0000-000000000001',null,'forged')$$,'42501',null,'the audit trail cannot be forged by a browser role');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000007';
 set local request.headers='{"x-tenant-domain":"new.p06.example.test"}';
+select pg_temp.rto('');
 select is(public.tenant_accept_pending_invites(),0,'an unconfirmed email cannot claim an invitation');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000004';
 select is(public.tenant_accept_pending_invites(),0,'a member without an invitation gains nothing');
@@ -345,9 +387,11 @@ select throws_ok($$select public.tenant_set_status('1a000000-0000-0000-0000-0000
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 select throws_ok($$select public.tenant_set_status('1a000000-0000-0000-0000-000000000001','inactive','  ')$$,'22023',null,'suspension needs a reason');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select set_config('p06.members_before',(select count(*)::text from public.tenant_memberships where tenant_id='1a000000-0000-0000-0000-000000000001'),true);
 select set_config('p06.pages_before',(select count(*)::text from public.cms_pages where tenant_id='1a000000-0000-0000-0000-000000000001'),true);
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.tenant_set_status('1a000000-0000-0000-0000-000000000001','inactive','Contract lapsed')$$,'a platform administrator suspends an institution');
 select is(public.tenant_resolve('new.p06.example.test'),null,'a suspended institution stops resolving its domain');
 select is((select count(*)::int from jsonb_array_elements(public.tenant_platform_audit('1a000000-0000-0000-0000-000000000001')) e where e->>'action'='suspend' and e->>'actor'='platform@example.test' and e->'details'->>'reason'='Contract lapsed'),1,'suspension is audited with actor, tenant and reason');
@@ -362,11 +406,13 @@ set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000005';
 select is(public.tenant_has_role('1a000000-0000-0000-0000-000000000002',array['tenant_admin','editor']),true,'shared identity: the same account keeps its other institution');
 select is(public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['tenant_admin','staff']),false,'shared identity: access to the suspended institution is denied');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select throws_ok($$insert into public.enrollment_applications(agency_id,tenant_id,status,data) values ('12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000001','draft','{}')$$,'42501',null,'no new application can be created for a suspended institution');
 select is((select count(*)::text from public.tenant_memberships where tenant_id='1a000000-0000-0000-0000-000000000001'),current_setting('p06.members_before'),'suspension keeps every membership');
 select is((select count(*)::text from public.cms_pages where tenant_id='1a000000-0000-0000-0000-000000000001'),current_setting('p06.pages_before'),'suspension keeps every content record');
 set local role authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
+select pg_temp.rto('');
 select lives_ok($$select public.tenant_set_status('1a000000-0000-0000-0000-000000000001','active','Contract renewed')$$,'a platform administrator reactivates the institution');
 select is(public.tenant_resolve('new.p06.example.test'),'1a000000-0000-0000-0000-000000000001'::uuid,'reactivation restores the domain');
 select is((select count(*)::int from public.tenant_access_audit where tenant_id='1a000000-0000-0000-0000-000000000001' and action='reactivate' and actor='a0000000-0000-0000-0000-000000000003'),1,'reactivation is audited');
@@ -385,11 +431,14 @@ select is(public.tenant_accept_pending_invites(),1,'the re-invited member accept
 select is(public.tenant_has_role('1a000000-0000-0000-0000-000000000001',array['tenant_admin','staff']),true,'acceptance reactivates the revoked membership');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000001';
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.tenant_member_invites(tenant_id,email,role) values ('1a000000-0000-0000-0000-000000000002','b-invite@example.test','viewer');
 set local role authenticated;
+select pg_temp.rto('');
 select is((select count(*)::int from public.tenant_member_invites where tenant_id='1a000000-0000-0000-0000-000000000002'),0,'another institution''s invitations are invisible');
 -- P07-01 transactional notification outbox: one event per committed transition, durable deliveries, versioned templates.
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.notification_activation(tenant_id,note) values ('1a000000-0000-0000-0000-000000000002','test activation') on conflict do nothing;
 insert into auth.users(id,email,email_confirmed_at) values ('a0000000-0000-0000-0000-000000000009','notify-admin@example.test',now());
 insert into public.portal_profiles(id,auth_user_id,full_name,email,status) values
@@ -400,12 +449,13 @@ insert into public.portal_profiles(id,auth_user_id,full_name,email,status) value
 insert into public.agency_memberships(user_id,agency_id,role) values
  ('23000000-0000-0000-0000-0000000000c1','12000000-0000-0000-0000-0000000000a1','agency_admin'),
  ('23000000-0000-0000-0000-0000000000c2','12000000-0000-0000-0000-0000000000a1','agency_admin'),
- ('23000000-0000-0000-0000-0000000000c3','12000000-0000-0000-0000-000000000002','agent'),
+ ('23000000-0000-0000-0000-0000000000c3','12000000-0000-0000-0000-0000000000a3','agent'),
  ('23000000-0000-0000-0000-0000000000c4','12000000-0000-0000-0000-0000000000a1','agent');
 create temporary table p07_probe(msg text);
 create temporary table p07_base as select (select count(*)::int from public.admission_event_outbox where application_id='42000000-0000-0000-0000-0000000000b2' and event='application_status_changed') events;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local request.headers='{"x-tenant-domain":"b.p06.example.test"}';
+select pg_temp.rto('');
 do $$ declare e int; d int; begin
   perform public.portal_set_application_status('42000000-0000-0000-0000-0000000000b2','action_required','needs fix');
   select count(*) into e from public.admission_event_outbox where application_id='42000000-0000-0000-0000-0000000000b2' and event='application_status_changed';
@@ -413,14 +463,17 @@ do $$ declare e int; d int; begin
   raise exception 'probe:%:%', e, d;
 exception when others then insert into p07_probe values (sqlerrm);
 end $$;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select msg from p07_probe),'probe:'||((select events from p07_base)+1)||':1','inside the transaction the transition wrote one event and one delivery');
 select is((select count(*)::int from public.admission_event_outbox where application_id='42000000-0000-0000-0000-0000000000b2' and event='application_status_changed'),(select events from p07_base),'a rolled-back transition leaves no event');
 select is((select count(*)::int from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2'),0,'a rolled-back transition leaves no delivery');
 select is((select status from public.enrollment_applications where id='42000000-0000-0000-0000-0000000000b2'),'under_review','a rolled-back transition leaves the status unchanged');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b2','action_required','needs fix')$$,'a committed transition (built-in template)');
 select lives_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b2','action_required','needs fix again')$$,'the same request repeated is a no-op');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from public.admission_event_outbox where application_id='42000000-0000-0000-0000-0000000000b2' and event='application_status_changed')-(select events from p07_base),1,'a committed transition yields exactly one outbox event, even when requested twice');
 select is((select count(*)::int from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2'),1,'one delivery for the one recipient');
 select is((select recipient_email||'|'||subject||'|'||template_source||'|'||state from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2'),'notify-admin@example.test|Application 42000000 is now Action required|default|pending','the delivery is rendered from the built-in template and addressed in lower case');
@@ -428,6 +481,7 @@ select is((select count(*)::int from public.notification_deliveries where recipi
 select is((select count(*)::int from public.portal_notifications where recipient='a0000000-0000-0000-0000-000000000009' and application_id='42000000-0000-0000-0000-0000000000b2' and event='status_change'),1,'the in-app inbox notification is preserved');
 select throws_ok($$insert into public.notification_deliveries(outbox_id,tenant_id,application_id,recipient_user,recipient_email,event,template_source,subject,body) select outbox_id,tenant_id,application_id,recipient_user,recipient_email,event,template_source,subject,body from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2'$$,'23505',null,'a recipient cannot receive the same event twice');
 set local role authenticated;
+select pg_temp.rto('');
 select throws_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','notifications','{"templates":{"application_status_changed":{"subject":"x {{password}}","body":"b"}}}',0)$$,'22023',null,'unknown template placeholder rejected');
 select throws_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','notifications','{"templates":{"application_status_changed":{"subject":"x","body":"<b>{{reference}}</b>"}}}',0)$$,'22023',null,'HTML in a template rejected');
 select throws_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','notifications','{"templates":{"application_status_changed":{"subject":"x {{reference","body":"b"}}}',0)$$,'22023',null,'malformed placeholder rejected');
@@ -438,18 +492,24 @@ select lives_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-000
 select is(public.tenant_config_publish('1a000000-0000-0000-0000-000000000002','notifications',0),1,'notification configuration version 1 published');
 select lives_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b2','under_review')$$,'a transition after publishing');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select subject||'|'||template_source||'|'||coalesce(sender->>'email','none')||'|'||(template_version_id is not null)::text from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2' order by seq desc limit 1),'[Institution B] 42000000: Under review|published|none|true','the delivery uses the published template; an unapproved sender is not used');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','notifications','{"templates":{"application_status_changed":{"subject":"v2 {{reference}}","body":"Changed to {{status}}."}}}',1)$$,'a second version is drafted');
 select is(public.tenant_config_publish('1a000000-0000-0000-0000-000000000002','notifications',1),2,'notification configuration version 2 published');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2' and subject='[Institution B] 42000000: Under review'),1,'publishing a new version never rewrites a delivery already created');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b2','action_required','third')$$,'a transition under version 2');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select subject from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2' order by seq desc limit 1),'v2 42000000','the next delivery uses version 2');
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000009';
 set local role authenticated;
+select pg_temp.rto('');
 select throws_ok($$select public.portal_set_notification_preference('application_deleted',false)$$,'22023',null,'an unknown event cannot be set as a preference');
 select lives_ok($$select public.portal_set_notification_preference('application_status_changed',false)$$,'a recipient opts out of status emails');
 select is((select count(*)::int from public.notification_preferences),1,'a user sees only their own preference');
@@ -457,21 +517,28 @@ select throws_ok($$select count(*) from public.notification_deliveries$$,'42501'
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 select lives_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b2','under_review')$$,'a transition after the recipient opted out');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||state_reason from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b2' order by seq desc limit 1),'suppressed|recipient_opted_out','an opted-out recipient gets a suppressed delivery for the audit trail');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','notifications','{"defaults":{"application_status_changed":false}}',2)$$,'status emails are switched off for the institution');
 select is(public.tenant_config_publish('1a000000-0000-0000-0000-000000000002','notifications',2),3,'notification configuration version 3 published');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select set_config('p07.deliveries_before',(select count(*)::text from public.notification_deliveries),true);
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.portal_set_application_status('42000000-0000-0000-0000-0000000000b2','action_required','fourth')$$,'a transition while the event is switched off');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::text from public.notification_deliveries),current_setting('p07.deliveries_before'),'a switched-off event creates no deliveries');
 select is((select count(*)::int from public.admission_event_outbox where application_id='42000000-0000-0000-0000-0000000000b2' and event='application_status_changed')-(select events from p07_base),5,'but the outbox still records every committed transition');
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('42000000-0000-0000-0000-0000000000b1','1a000000-0000-0000-0000-000000000002','application_submitted','{"reference":"X","version":1}');
 select is((select subject||'|'||state from public.notification_deliveries where application_id='42000000-0000-0000-0000-0000000000b1' and event='application_submitted'),'Application 42000000 was submitted|pending','a submission event is also expanded into a delivery');
 -- P07-02 delivery lifecycle: leased claim, bounded retries, no automatic resend after an unknown outcome, deduplicated callbacks.
 reset role;
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.notification_activation(tenant_id,note) values ('1a000000-0000-0000-0000-000000000002','test activation') on conflict do nothing;
 update public.notification_deliveries set state='suppressed', state_reason='test isolation';
 delete from public.notification_preferences;
@@ -482,6 +549,7 @@ create temporary table p0702_c(n int, id uuid, lease uuid, attempt int);
 grant all on p0702_d, p0702_c to service_role;
 select is((select count(*)::int from p0702_d),7,'seven fresh pending deliveries');
 set local role service_role;
+select pg_temp.rto('');
 insert into p0702_c select 1, id, lease_token, attempt_count from public.notification_claim_delivery();
 insert into p0702_c select 2, id, lease_token, attempt_count from public.notification_claim_delivery();
 select is((select string_agg(c.n::text||':'||(c.id=d.id)::text||':'||c.attempt,',' order by c.n) from p0702_c c join p0702_d d on d.n=c.n),'1:true:1,2:true:1','claims take pending deliveries in order and never the same one twice');
@@ -497,46 +565,60 @@ select throws_ok($$select public.notification_apply_provider_event('x','Open','p
 select is(public.notification_apply_provider_event('Delivery:pm-future:','Delivery','pm-future','{}'),'unmatched','a callback for an unknown message is kept, not applied');
 select is(public.notification_record_attempt((select id from p0702_c where n=2),(select lease from p0702_c where n=2),'accepted','pm-future',null,false,null),true,'the second delivery is accepted afterwards');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||coalesce(last_error_code,'') from public.notification_deliveries where id=(select id from p0702_c where n=1)),'bounced|HardBounce','callbacks only move a delivery forward (a late delivery never undoes a bounce)');
 select is((select state from public.notification_deliveries where id=(select id from p0702_c where n=2)),'delivered','an early callback is applied once the message id is recorded');
 select is((select count(*)::int from public.notification_provider_events where provider_message_id='pm-1'),3,'every distinct callback is stored exactly once');
 select is((select count(*)::int from public.notification_delivery_attempts where delivery_id in (select id from p0702_c)),2,'each accepted attempt is recorded');
 set local role service_role;
+select pg_temp.rto('');
 insert into p0702_c select 3, id, lease_token, attempt_count from public.notification_claim_delivery();
 select is(public.notification_record_attempt((select id from p0702_c where n=3),(select lease from p0702_c where n=3),'failed',null,'rate_limit',true,600),true,'a rate-limited attempt is recorded for retry');
 insert into p0702_c select 4, id, lease_token, attempt_count from public.notification_claim_delivery();
 select is((select (c.id=d.id)::text from p0702_c c join p0702_d d on d.n=4 where c.n=4),'true','a delivery waiting for its retry time is skipped');
 select is(public.notification_record_attempt((select id from p0702_c where n=4),(select lease from p0702_c where n=4),'unknown',null,'timeout',false,null),true,'a timed-out request is recorded as unknown');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state from public.notification_deliveries where id=(select id from p0702_c where n=4)),'unknown','an unknown outcome is never retried automatically');
 update public.notification_deliveries set next_attempt_at=now() where id=(select id from p0702_c where n=3);
 set local role service_role;
+select pg_temp.rto('');
 insert into p0702_c select 33, id, lease_token, attempt_count from public.notification_claim_delivery();
 select is(public.notification_record_attempt((select id from p0702_c where n=33),(select lease from p0702_c where n=33),'failed',null,'rate_limit',true,600),true,'attempt 2 fails and is retried');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 update public.notification_deliveries set next_attempt_at=now() where id=(select id from p0702_c where n=3);
 set local role service_role;
+select pg_temp.rto('');
 insert into p0702_c select 333, id, lease_token, attempt_count from public.notification_claim_delivery();
 select is(public.notification_record_attempt((select id from p0702_c where n=333),(select lease from p0702_c where n=333),'failed',null,'rate_limit',true,600),true,'attempt 3 fails');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||attempt_count||'|'||last_error_code from public.notification_deliveries where id=(select id from p0702_c where n=3)),'failed|3|rate_limit','retries are bounded: the third failure dead-letters the delivery');
 select is((select count(*)::int from public.notification_delivery_attempts where delivery_id=(select id from p0702_c where n=3)),3,'all three attempts are recorded');
 set local role service_role;
+select pg_temp.rto('');
 insert into p0702_c select 5, id, lease_token, attempt_count from public.notification_claim_delivery();
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 update public.notification_deliveries set lease_expires_at=now()-interval '1 second' where id=(select id from p0702_c where n=5);
 insert into public.notification_preferences(auth_user_id,event,email_enabled) values ('a0000000-0000-0000-0000-000000000009','application_submitted',false);
 set local role service_role;
+select pg_temp.rto('');
 select is((select count(*)::int from public.notification_claim_delivery()),0,'a claim that meets an opted-out recipient sends nothing');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||last_error_code from public.notification_deliveries where id=(select id from p0702_c where n=5)),'unknown|lease_expired','a worker that died while sending leaves an unknown outcome, never a resend');
 select is((select state||'|'||state_reason from public.notification_deliveries where id=(select id from p0702_d where n=6)),'suppressed|recipient_opted_out','opting out after creation suppresses the delivery before sending');
 delete from public.notification_preferences;
+select pg_temp.rto('');
 update public.tenants set status='inactive' where id='1a000000-0000-0000-0000-000000000002';
 set local role service_role;
 select is((select count(*)::int from public.notification_claim_delivery()),0,'a suspended institution sends nothing');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state from public.notification_deliveries where id=(select id from p0702_d where n=7)),'pending','its delivery waits instead of being lost');
+select pg_temp.rto('');
 update public.tenants set status='active' where id='1a000000-0000-0000-0000-000000000002';
 set local role service_role;
 select is((select count(*)::int from public.notification_claim_delivery()),1,'after reactivation the delivery is sent');
@@ -544,20 +626,25 @@ set local role authenticated;
 select throws_ok($$select * from public.notification_claim_delivery()$$,'42501',null,'browser roles cannot claim deliveries');
 select throws_ok($$select public.notification_apply_provider_event('k','Delivery','pm-1','{}')$$,'42501',null,'browser roles cannot inject provider callbacks');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is(public.notification_render('{{reference}} / {{institution}}','{"reference":"A-1","institution":"{{reference}}"}'),'A-1 / {{reference}}','a value that looks like a placeholder is never expanded');
 select is(public.notification_render('S: {{status}}','{"status":"a\r\nBcc: x\tb"}'),'S: a Bcc: x b','line breaks in values cannot inject headers');
 select is(public.notification_render('{{status}}','{"status":"<script>alert(1)</script>"}'),'<script>alert(1)</script>','values are inserted as literal plain text (the email has no HTML part)');
 -- P07-03 recovery, sender ownership, activation gate and administrator visibility.
 reset role;
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 create temporary table p0703(n int, id uuid);
 grant all on p0703 to service_role, authenticated;
 insert into p0703 select row_number() over (order by seq)::int, id from public.notification_deliveries where tenant_id='1a000000-0000-0000-0000-000000000002' and state='unknown';
 select is((select count(*)::int from p0703),2,'two deliveries are waiting for review after the earlier crash and timeout tests');
 select is(public.notification_sender_allowed('1a000000-0000-0000-0000-000000000002','admissions@example.test'),false,'an unapproved sender address is not allowed');
 select is(public.notification_sender_allowed('1a000000-0000-0000-0000-000000000002','anyone@b.p06.example.test'),true,'an address on one of the institution''s verified hostnames is allowed');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select is(public.notification_sender_allowed('1a000000-0000-0000-0000-000000000001','anyone@b.p06.example.test'),false,'another institution''s hostname gives no ownership');
 set local role authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000002';
+select pg_temp.rto('');
 select throws_ok($$select public.tenant_set_notification_sender('1a000000-0000-0000-0000-000000000002','admissions@example.test',true,'self-approved')$$,'42501',null,'an institution administrator cannot approve its own sender');
 select throws_ok($$select public.notification_set_activation('1a000000-0000-0000-0000-000000000002',true,'self-activated')$$,'42501',null,'an institution administrator cannot activate sending');
 select ok(public.tenant_notification_overview('1a000000-0000-0000-0000-000000000002')::text not like '%notify-admin@example.test%','the overview never exposes a full recipient address');
@@ -576,72 +663,100 @@ select throws_ok($$select public.tenant_notification_resolve('1a000000-0000-0000
 select lives_ok($$select public.tenant_notification_resolve('1a000000-0000-0000-0000-000000000002',(select id from p0703 where n=2),'abandon','Recipient confirmed by phone')$$,'an administrator abandons an unknown delivery');
 select throws_ok($$select public.tenant_notification_resolve('1a000000-0000-0000-0000-000000000002',(select id from p0703 where n=2),'retry','again')$$,'22023',null,'a closed delivery cannot be reopened');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||last_error_code from public.notification_deliveries where id=(select id from p0703 where n=2)),'failed|abandoned','the abandoned delivery is closed');
 set local role service_role;
+select pg_temp.rto('');
 select is((select count(*)::int from public.notification_claim_delivery()),0,'an unresolved unknown delivery is still not sent');
 set local role authenticated;
 select lives_ok($$select public.tenant_notification_resolve('1a000000-0000-0000-0000-000000000002',(select id from p0703 where n=1),'retry','Provider log shows it was not sent')$$,'an administrator accepts the duplicate risk and requeues one');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||last_error_code from public.notification_deliveries where id=(select id from p0703 where n=1)),'pending|review_retry','the requeued delivery is pending again');
 select is((select count(*)::int from public.tenant_access_audit where tenant_id='1a000000-0000-0000-0000-000000000002' and action in ('notification_retry','notification_abandon') and actor='a0000000-0000-0000-0000-000000000002' and (action='notification_abandon' or (details->>'duplicateRiskAccepted')='true')),2,'both decisions are audited with actor, tenant and the duplicate-risk flag');
 -- Activation gate.
 set local role authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
+select pg_temp.rto('');
 select throws_ok($$select public.notification_set_activation('1a000000-0000-0000-0000-000000000002',false,'  ')$$,'22023',null,'activation changes need a note');
 select lives_ok($$select public.notification_set_activation('1a000000-0000-0000-0000-000000000002',false,'Owner pause')$$,'a platform administrator pauses sending for an institution');
 set local role service_role;
 select is((select count(*)::int from public.notification_claim_delivery()),0,'a paused institution sends nothing');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state from public.notification_deliveries where id=(select id from p0703 where n=1)),'pending','its deliveries wait instead of being lost');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.notification_set_activation('1a000000-0000-0000-0000-000000000002',true,'Owner reviewed templates and sender')$$,'the owner activates sending again');
 set local role service_role;
 select is((select count(*)::int from public.notification_claim_delivery()),0,'after the pause and resume an older pending delivery is not released');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||state_reason from public.notification_deliveries where id=(select id from p0703 where n=1)),'suppressed|created_before_activation','it is suppressed instead of being sent late');
 reset role;
+select pg_temp.rto('');
 -- Sender ownership in practice.
 set local role authenticated;
 select lives_ok($$select public.tenant_config_save_draft('1a000000-0000-0000-0000-000000000002','notifications','{"sender":{"name":"Skyline Admissions","email":"admissions@example.test"},"defaults":{"application_submitted":true,"application_status_changed":true}}',3)$$,'a configuration naming an external sender is drafted');
 select is(public.tenant_config_publish('1a000000-0000-0000-0000-000000000002','notifications',3),4,'it is published as version 4');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('42000000-0000-0000-0000-0000000000b1','1a000000-0000-0000-0000-000000000002','application_submitted','{}');
 select is((select coalesce(sender->>'email','none') from public.notification_deliveries order by seq desc limit 1),'none','an unapproved configured sender is not used');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.tenant_set_notification_sender('1a000000-0000-0000-0000-000000000002','Admissions@Example.test',true,'Registrar confirmed ownership')$$,'a platform administrator approves the sender');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('42000000-0000-0000-0000-0000000000b1','1a000000-0000-0000-0000-000000000002','application_submitted','{}');
 select is((select coalesce(sender->>'email','none') from public.notification_deliveries order by seq desc limit 1),'admissions@example.test','an approved sender is snapshotted on the delivery');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.tenant_set_notification_sender('1a000000-0000-0000-0000-000000000002','admissions@example.test',false,'Approval withdrawn')$$,'the approval is withdrawn before sending');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 update public.notification_deliveries set state='suppressed', state_reason='test isolation' where state='pending' and tenant_id='1a000000-0000-0000-0000-000000000002' and sender is null;
 update public.notification_deliveries set next_attempt_at=now() where state='pending' and tenant_id='1a000000-0000-0000-0000-000000000002';
 set local role service_role;
+select pg_temp.rto('');
 select is((select coalesce(sender->>'email','none') from public.notification_claim_delivery()),'none','a withdrawn sender is dropped again at claim time');
 -- Recovery sweep.
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 update public.notification_deliveries set state='sending', lease_token=gen_random_uuid(), lease_expires_at=now()-interval '1 minute' where id=(select id from p0703 where n=2);
 set local role service_role;
+select pg_temp.rto('');
 select is(public.notification_recover_stuck(),1,'the recovery sweep finds a delivery whose worker died');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state||'|'||last_error_code from public.notification_deliveries where id=(select id from p0703 where n=2)),'unknown|lease_expired','and marks it unknown rather than resending it');
 set local role authenticated;
+select pg_temp.rto('');
 select throws_ok($$select public.notification_recover_stuck()$$,'42501',null,'browser roles cannot run the recovery sweep');
 -- P08-01 manual registration (CoE) model: authority, lifecycle, evidence, duplicates, tenant relations, append-only history.
 reset role;
 set local request.jwt.claim.sub='';
 set local request.headers='{}';
 insert into public.tenant_memberships(tenant_id,auth_user_id,role) values ('1a000000-0000-0000-0000-000000000002','a0000000-0000-0000-0000-000000000006','staff') on conflict (tenant_id,auth_user_id) do update set role='staff', active=true;
+-- the people who review applications at an RTO are its CMS Admins
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002'); insert into public.cms_users(id, name, email, role, status, auth_user_id, home_tenant_id) values ('zz-p06-6', 'Reviewer B', 'viewer-a@example.test', 'Admin', 'Active', 'a0000000-0000-0000-0000-000000000006', '1a000000-0000-0000-0000-000000000002');
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 update public.agency_tenants set active=true where tenant_id='1a000000-0000-0000-0000-000000000001' and agency_id='12000000-0000-0000-0000-0000000000a1';
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.enrollment_applications(id,agency_id,tenant_id,status,data) values
  ('45000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','{}'),
  ('45000000-0000-0000-0000-000000000002','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','{}'),
  ('45000000-0000-0000-0000-000000000003','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','{}'),
- ('45000000-0000-0000-0000-000000000004','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','{}'),
- ('45000000-0000-0000-0000-0000000000a1','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000001','draft','{}');
+ ('45000000-0000-0000-0000-000000000004','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','{}');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
+insert into public.enrollment_applications(id,agency_id,tenant_id,status,data) values
+ ('45000000-0000-0000-0000-0000000000a1','12000000-0000-0000-0000-0000000000a2','1a000000-0000-0000-0000-000000000001','draft','{}');
+select pg_temp.rto('');
 -- fixture only: the statuses these registrations need (the submit / enrolment guards need full AVETMISS and offer records since 20261126124153; paused for these rows)
 set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '45000000-0000-0000-0000-000000000001' then 'coe_issued' when '45000000-0000-0000-0000-000000000002' then 'offer_accepted' when '45000000-0000-0000-0000-000000000003' then 'submitted' when '45000000-0000-0000-0000-000000000004' then 'coe_issued' when '45000000-0000-0000-0000-0000000000a1' then 'coe_issued' end where id in ('45000000-0000-0000-0000-000000000001','45000000-0000-0000-0000-000000000002','45000000-0000-0000-0000-000000000003','45000000-0000-0000-0000-000000000004','45000000-0000-0000-0000-0000000000a1'); set local session_replication_role = origin;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select pg_temp.checked_upload('45000000-0000-0000-0000-000000000001/a.pdf', 'Passport'), pg_temp.checked_upload('45000000-0000-0000-0000-000000000004/a.pdf', 'Passport');
 insert into public.enrollment_application_documents(id,application_id,category,storage_path,filename) values
  ('55000000-0000-0000-0000-000000000001','45000000-0000-0000-0000-000000000001','Passport','45000000-0000-0000-0000-000000000001/a.pdf','a.pdf'),
@@ -651,6 +766,7 @@ grant all on p0801 to authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local request.headers='{"x-tenant-domain":"b.p06.example.test"}';
 set local role authenticated;
+select pg_temp.rto('');
 select throws_ok($$select public.portal_registration_create('45000000-0000-0000-0000-000000000003','early')$$,'22023',null,'registration cannot start before the offer is accepted');
 select throws_ok($$select public.portal_registration_create('45000000-0000-0000-0000-0000000000a1','foreign')$$,'42501',null,'a reviewer of one institution cannot register another institution''s application');
 select throws_ok($$select public.portal_registration_create('45000000-0000-0000-0000-000000000099','missing')$$,'42501',null,'an unknown application is refused like a foreign one');
@@ -694,12 +810,18 @@ select throws_ok($$select public.portal_registration_transition((select id from 
 select lives_ok($$select public.portal_registration_transition((select id from p0801 where n=1),'verified','e0000000001')$$,'an operator verifies the external registration');
 select is((select state||'|'||coe_number from public.enrollment_registrations where id=(select id from p0801 where n=1)),'verified|E0000000001','the CoE number is normalised and stored');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select status from public.enrollment_applications where id='45000000-0000-0000-0000-000000000001'),'coe_issued','verifying a registration does not change the application status');
 set local request.jwt.claim.sub='';
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 update public.enrollment_applications set status='enrolled' where id='45000000-0000-0000-0000-000000000001';
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
+select pg_temp.rto('');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select state from public.enrollment_registrations where id=(select id from p0801 where n=1)),'verified','and changing the application status does not change the registration');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.portal_registration_add_evidence((select id from p0801 where n=4),'other','Evidence for the second application')$$,'evidence for the second application');
 select throws_ok($$select public.portal_registration_transition((select id from p0801 where n=4),'verified','E0000000001')$$,'23505',null,'a CoE number cannot be on two active registrations of an institution');
 select throws_ok($$select public.portal_registration_transition((select id from p0801 where n=1),'cancelled')$$,'22023',null,'cancelling needs a reason');
@@ -711,6 +833,7 @@ select lives_ok($$select public.portal_registration_add_evidence((select id from
 select lives_ok($$select public.portal_registration_transition((select id from p0801 where n=5),'lodged')$$,'the replacement is lodged');
 select lives_ok($$select public.portal_registration_transition((select id from p0801 where n=5),'verified','E0000000001')$$,'a cancelled registration releases its CoE number');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select string_agg(coalesce(from_state,'-')||'>'||to_state, ',' order by id) from public.enrollment_registration_history where registration_id=(select id from p0801 where n=1)),'->draft,draft>lodged,lodged>verified,verified>cancelled','the history records every transition in order');
 select is((select actor::text from public.enrollment_registration_history where registration_id=(select id from p0801 where n=1) and to_state='lodged'),'a0000000-0000-0000-0000-000000000006','the history attributes each step to the acting operator');
 select throws_ok($$update public.enrollment_registration_history set note='rewritten'$$,'55000',null,'history cannot be rewritten');
@@ -720,7 +843,9 @@ select throws_ok($$delete from public.enrollment_registrations where id=(select 
 select throws_ok($$delete from public.enrollment_applications where id='45000000-0000-0000-0000-000000000001'$$,'23503',null,'an application with a registration cannot be deleted');
 select throws_ok($$update public.enrollment_registrations set state='verified', coe_number=null where id=(select id from p0801 where n=4)$$,'23514',null,'the table itself refuses a verified registration without a CoE number');
 select throws_ok($$update public.enrollment_registrations set coe_number='abc' where id=(select id from p0801 where n=4)$$,'23514',null,'and a malformed CoE number');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 select throws_ok($$insert into public.enrollment_registration_evidence(registration_id,tenant_id,kind,description) values ((select id from p0801 where n=4),'1a000000-0000-0000-0000-000000000001','other','wrong tenant')$$,'23503',null,'evidence must carry its registration''s tenant');
+select pg_temp.rto('');
 update public.tenants set status='inactive' where id='1a000000-0000-0000-0000-000000000002';
 set local role authenticated;
 select throws_ok($$select public.portal_registration_transition((select id from p0801 where n=2),'cancelled',null,'suspended')$$,'42501',null,'a suspended institution accepts no registration changes');
@@ -756,16 +881,20 @@ select throws_ok($$select public.portal_registration_export(array(select gen_ran
 select is((select array_agg(k order by k) from jsonb_object_keys(public.portal_registration_export(array['45000000-0000-0000-0000-000000000001'::uuid])->0) k),array['applicationStatus','coeNumber','courses','intake','lodgedAt','reference','registrationState','studentName','verifiedAt'],'an export contains only the minimal operational columns');
 select is(jsonb_array_length(public.portal_registration_export(array['45000000-0000-0000-0000-000000000001'::uuid,'45000000-0000-0000-0000-000000000004'::uuid,'45000000-0000-0000-0000-0000000000a1'::uuid])),2,'applications outside the caller''s scope are omitted from an export');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from public.portal_audit_log where action='registration_exported' and detail->>'requested'='3' and detail->>'exported'='2'),1,'every export is audited with how many were requested and exported');
 select is((select count(*)::int from public.portal_audit_log where action='registration_created' and application_id='45000000-0000-0000-0000-000000000001'),2,'creating registrations is audited');
 select is((select detail->>'coeNumber' from public.portal_audit_log where action='registration_verified' and application_id='45000000-0000-0000-0000-000000000001' order by created_at desc, id limit 1),'E0000000001','verification is audited with the CoE number');
 select is((select detail->>'note' from public.portal_audit_log where action='registration_cancelled' and application_id='45000000-0000-0000-0000-000000000001'),'Registered against the wrong course','cancellation is audited with its reason');
 set local role authenticated;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
+select pg_temp.rto('');
 select lives_ok($$select public.portal_registration_transition((select id from p0801 where n=4),'verified','e0000000004')$$,'the flagged application is verified by an operator');
 select is((select (e->>'warning')::text from jsonb_array_elements(public.portal_registration_workbench()) e where e->>'applicationId'='45000000-0000-0000-0000-000000000004'),'false','the warning clears once a registration is verified');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select status from public.enrollment_applications where id='45000000-0000-0000-0000-000000000004'),'coe_issued','and the application status is untouched');
+select pg_temp.rto('');
 update public.tenants set status='inactive' where id='1a000000-0000-0000-0000-000000000002';
 set local role authenticated;
 select throws_ok($$select public.portal_registration_workbench()$$,'42501',null,'a suspended institution has no workbench');
@@ -774,28 +903,34 @@ update public.tenants set status='active' where id='1a000000-0000-0000-0000-0000
 -- P08-03 reconciliation: computed exceptions, reviewed decisions, attributable corrections, retention.
 reset role;
 set local request.jwt.claim.sub='';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.enrollment_applications(id,agency_id,tenant_id,status,student_name,data) values
  ('46000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','Unregistered Student','{}'),
  ('46000000-0000-0000-0000-000000000002','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','Waiting Student','{}'),
  ('46000000-0000-0000-0000-000000000003','12000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000002','draft','Withdrawing Student','{}');
 -- fixture only: the statuses these applications need (submit / enrolment guards need full AVETMISS and offer records since 20261126124153; paused for these rows)
 set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '46000000-0000-0000-0000-000000000001' then 'enrolled' when '46000000-0000-0000-0000-000000000002' then 'coe_issued' when '46000000-0000-0000-0000-000000000003' then 'coe_issued' end where id in ('46000000-0000-0000-0000-000000000001','46000000-0000-0000-0000-000000000002','46000000-0000-0000-0000-000000000003'); set local session_replication_role = origin;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 update public.enrollment_applications set status='enrolled' where id='45000000-0000-0000-0000-0000000000a1';
 -- fixture only: answers on an already signed application (SIGNED-APPLICATION refuses them since 20261128015517)
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 set local session_replication_role = replica; update public.enrollment_applications set student_name='Same Person', data='{"values":{"dob":"2000-01-02"}}' where id in ('45000000-0000-0000-0000-000000000001','45000000-0000-0000-0000-000000000004'); set local session_replication_role = origin;
 update public.enrollment_registrations set lodged_at=now()-interval '20 days' where id=(select id from p0801 where n=2);
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local request.headers='{"x-tenant-domain":"b.p06.example.test"}';
 set local role authenticated;
+select pg_temp.rto('');
 insert into p0801 select 6, public.portal_registration_create('46000000-0000-0000-0000-000000000003');
 select public.portal_registration_add_evidence((select id from p0801 where n=6),'other','Evidence before withdrawal');
 select public.portal_registration_transition((select id from p0801 where n=6),'lodged');
 select public.portal_registration_transition((select id from p0801 where n=6),'verified','E0000000030');
 reset role;
 set local request.jwt.claim.sub='';
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 update public.enrollment_applications set status='withdrawn' where id='46000000-0000-0000-0000-000000000003';
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local role authenticated;
+select pg_temp.rto('');
 select is((select count(*)::int from jsonb_array_elements(public.portal_registration_exceptions()) e where e->>'kind'='enrolled_without_verified' and e->>'applicationId'='46000000-0000-0000-0000-000000000001'),1,'an enrolled application without a verified registration is listed as an exception');
 select is((select count(*)::int from jsonb_array_elements(public.portal_registration_exceptions()) e where e->>'kind'='enrolled_without_verified' and e->>'applicationId'='45000000-0000-0000-0000-000000000001'),0,'an enrolled application with a verified registration is not');
 select is((select count(*)::int from jsonb_array_elements(public.portal_registration_exceptions()) e where e->>'applicationId'='46000000-0000-0000-0000-000000000002'),0,'coe_issued without a registration is only a workbench warning, not an exception');
@@ -818,11 +953,13 @@ select is((select e->'accepted'->>'note' from jsonb_array_elements(public.portal
 select lives_ok($$select public.portal_registration_review_exception('46000000-0000-0000-0000-000000000001','enrolled_without_verified','reopen','Legacy CoE could not be found')$$,'the decision can be reopened');
 select is((select (e->'accepted')::text from jsonb_array_elements(public.portal_registration_exceptions()) e where e->>'kind'='enrolled_without_verified' and e->>'applicationId'='46000000-0000-0000-0000-000000000001'),'null','a reopened exception is no longer marked as accepted');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from public.enrollment_registration_reviews where application_id='46000000-0000-0000-0000-000000000001' and actor='a0000000-0000-0000-0000-000000000003'),2,'both decisions are recorded with the acting operator');
 select is((select count(*)::int from public.portal_audit_log where action in ('registration_exception_accept','registration_exception_reopen') and application_id='46000000-0000-0000-0000-000000000001'),2,'and appear in the audit log');
 select throws_ok($$update public.enrollment_registration_reviews set note='rewritten'$$,'55000',null,'review decisions cannot be rewritten');
 -- Corrections.
 set local role authenticated;
+select pg_temp.rto('');
 select throws_ok($$select public.portal_registration_correct_coe((select id from p0801 where n=2),'E0000000050','not verified yet')$$,'22023',null,'only a verified registration has a CoE number to correct');
 select throws_ok($$select public.portal_registration_correct_coe((select id from p0801 where n=5),'x!','bad')$$,'22023',null,'a malformed replacement number is refused');
 select throws_ok($$select public.portal_registration_correct_coe((select id from p0801 where n=5),'E0000000001','same')$$,'22023',null,'an unchanged number is refused');
@@ -835,6 +972,7 @@ select lives_ok($$select public.portal_registration_correct_coe((select id from 
 select is((select state||'|'||coe_number from public.enrollment_registrations where id=(select id from p0801 where n=5)),'verified|E0000000050','the registration stays verified under the corrected number');
 select lives_ok($$select public.portal_registration_correct_coe((select id from p0801 where n=4),'E0000000001','Number freed by the previous correction')$$,'the old number can be used again once it is released');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select old_value||'>'||new_value||'|'||(actor_name<>'')::text from public.enrollment_registration_corrections where registration_id=(select id from p0801 where n=5)),'E0000000001>E0000000050|true','the correction keeps the old and new values and who made it');
 select is((select to_state||'|'||note from public.enrollment_registration_history where registration_id=(select id from p0801 where n=5) order by id desc limit 1),'verified|CoE number corrected: The external record shows a different number','the registration history records the correction');
 select is((select detail->>'from'||'>'||(detail->>'to') from public.portal_audit_log where action='registration_corrected' and target_id=(select id::text from p0801 where n=5)),'E0000000001>E0000000050','the audit log records the correction');
@@ -843,28 +981,39 @@ select is((select status from public.enrollment_applications where id='45000000-
 select throws_ok($$delete from public.enrollment_registration_corrections$$,'55000',null,'corrections cannot be deleted');
 select is((select count(*)::int from public.enrollment_registration_evidence where registration_id=(select id from p0801 where n=1)),2,'a cancelled registration keeps all of its evidence');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.portal_registration_transition((select id from p0801 where n=6),'cancelled',null,'Application withdrawn; external registration cancelled by hand')$$,'cancelling resolves an outdated registration');
 select is((select count(*)::int from jsonb_array_elements(public.portal_registration_exceptions()) e where e->>'kind'='verified_application_closed'),0,'the resolved exception disappears from the list');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from public.enrollment_registration_history where registration_id=(select id from p0801 where n=6)),4,'and its full history is retained');
+select pg_temp.rto('');
 update public.tenants set status='inactive' where id='1a000000-0000-0000-0000-000000000002';
 set local role authenticated;
 select throws_ok($$select public.portal_registration_exceptions()$$,'42501',null,'a suspended institution has no reconciliation view');
 reset role;
 update public.tenants set status='active' where id='1a000000-0000-0000-0000-000000000002';
+select pg_temp.rto();
 -- Release fix: deliveries are never sent retroactively (legacy scope, activation point in time).
 reset role;
 set local request.jwt.claim.sub='';
 set local request.headers='{}';
-insert into public.enrollment_applications(id,agency_id,tenant_id,status,student_name,data) values ('47000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-0000000000a1',null,'draft','Legacy Student','{}');
+insert into public.agencies(id,name,code) values ('12000000-0000-0000-0000-0000000000a4','P06 shared agency','P6-SHARED'); -- SLIT's own record of the shared agency
+insert into public.business_documents(business_id, kind, file_name, storage_path) values ('12000000-0000-0000-0000-0000000000a4', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/p06-a4/agreement.pdf');
+-- the same agency admin works for this agency at each RTO
+insert into public.agency_memberships(user_id,agency_id,role) values ('23000000-0000-0000-0000-0000000000c1','12000000-0000-0000-0000-0000000000a4','agency_admin');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001'); insert into public.agency_memberships(user_id,agency_id,role) values ('23000000-0000-0000-0000-0000000000c1','12000000-0000-0000-0000-0000000000a2','agency_admin'); select pg_temp.rto();
+insert into public.enrollment_applications(id,agency_id,tenant_id,status,student_name,data) values ('47000000-0000-0000-0000-000000000001','12000000-0000-0000-0000-0000000000a4',null,'draft','Legacy Student','{}');
 -- fixture only: a submitted legacy application (the submit guard needs the full AVETMISS record since 20261126124153; paused for this row)
 set local session_replication_role = replica; update public.enrollment_applications set status='submitted' where id='47000000-0000-0000-0000-000000000001'; set local session_replication_role = origin;
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('47000000-0000-0000-0000-000000000001',null,'application_status_changed','{"from":"submitted","to":"under_review"}');
 select is((select state||'|'||state_reason from public.notification_deliveries where application_id='47000000-0000-0000-0000-000000000001'),'suppressed|legacy_scope_not_activated','an application without a tenant produces a suppressed delivery, never a pending one');
+select pg_temp.rto('1a000000-0000-0000-0000-000000000001');
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('45000000-0000-0000-0000-0000000000a1','1a000000-0000-0000-0000-000000000001','application_status_changed','{"from":"coe_issued","to":"enrolled"}');
 select is((select state||'|'||state_reason from public.notification_deliveries where application_id='45000000-0000-0000-0000-0000000000a1' order by seq desc limit 1),'suppressed|legacy_scope_not_activated','an institution that has not been activated also produces suppressed deliveries');
+select pg_temp.rto();
 set local role service_role;
-select is((select count(*)::int from public.notification_claim_delivery() where tenant_id is null),0,'a suppressed legacy delivery can never be claimed');
+select is((select count(*)::int from public.notification_claim_delivery() where tenant_id = current_setting('zz.slit')::uuid),0,'a suppressed legacy delivery can never be claimed');
 reset role;
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local role authenticated;
@@ -892,29 +1041,34 @@ set local request.jwt.claim.sub='';
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('47000000-0000-0000-0000-000000000001',null,'application_status_changed','{"from":"offer_accepted","to":"coe_issued"}');
 set local role service_role;
 -- 20261112160438_email_html_all: notification_claim_delivery keeps application_submitted (PDF); support_mail_claim claims every other event.
-select is((select count(*)::int from public.support_mail_claim() where tenant_id is null),1,'a delivery created after the activation is claimable');
+select is((select count(*)::int from public.support_mail_claim() where tenant_id = current_setting('zz.slit')::uuid),1,'a delivery created after the activation is claimable');
 reset role;
 select is((select count(*)::int from public.notification_deliveries where application_id='47000000-0000-0000-0000-000000000001' and state in ('sending','sent','unknown')),1,'and exactly that one is in flight');
 -- The claim itself refuses anything older than the activation, even if a sweep were missed.
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('47000000-0000-0000-0000-000000000001',null,'application_status_changed','{"from":"coe_issued","to":"enrolled"}');
-update public.notification_deliveries set created_at=(select approved_at from public.notification_activation where tenant_id is null and revoked_at is null)-interval '1 minute' where application_id='47000000-0000-0000-0000-000000000001' and state='pending';
+update public.notification_deliveries set created_at=(select approved_at from public.notification_activation where tenant_id = current_setting('zz.slit')::uuid and revoked_at is null)-interval '1 minute' where application_id='47000000-0000-0000-0000-000000000001' and state='pending';
 set local role service_role;
-select is((select count(*)::int from public.support_mail_claim() where tenant_id is null),0,'the claim ignores a pending delivery that predates the activation');
+select is((select count(*)::int from public.support_mail_claim() where tenant_id = current_setting('zz.slit')::uuid),0,'the claim ignores a pending delivery that predates the activation');
 reset role;
-select is((select state from public.notification_deliveries where application_id='47000000-0000-0000-0000-000000000001' and created_at<(select approved_at from public.notification_activation where tenant_id is null and revoked_at is null) and state='pending' limit 1),'pending','which stays pending (never sent) until the next activation suppresses it');
+select is((select state from public.notification_deliveries where application_id='47000000-0000-0000-0000-000000000001' and created_at<(select approved_at from public.notification_activation where tenant_id = current_setting('zz.slit')::uuid and revoked_at is null) and state='pending' limit 1),'pending','which stays pending (never sent) until the next activation suppresses it');
 -- Tenant scope: backlog built up while an institution was active is not released by a pause and resume.
 set local request.jwt.claim.sub='a0000000-0000-0000-0000-000000000003';
 set local request.headers='{"x-tenant-domain":"b.p06.example.test"}';
+select pg_temp.rto('');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('45000000-0000-0000-0000-000000000004','1a000000-0000-0000-0000-000000000002','application_submitted','{}');
 select is((select count(*)::int from public.notification_deliveries where application_id='45000000-0000-0000-0000-000000000004' and state='pending'),1,'an activated institution still creates pending deliveries');
 set local role authenticated;
+select pg_temp.rto('');
 select lives_ok($$select public.notification_set_activation('1a000000-0000-0000-0000-000000000002',false,'Pause institution')$$,'the institution is paused');
 select lives_ok($$select public.notification_set_activation('1a000000-0000-0000-0000-000000000002',true,'Resume institution after review')$$,'and resumed');
 reset role;
+select pg_temp.rto('1a000000-0000-0000-0000-000000000002');
 select is((select count(*)::int from public.notification_deliveries where application_id='45000000-0000-0000-0000-000000000004' and state='pending'),0,'the backlog from before the resume is suppressed, not released');
 select is((select count(*)::int from public.notification_deliveries where application_id='45000000-0000-0000-0000-000000000004' and state_reason='created_before_activation'),1,'with the reason created_before_activation');
 select is((select count(*)::int from public.notification_deliveries where state in ('sending','sent','unknown','delivered','bounced','complained','failed') and state_reason='created_before_activation'),0,'deliveries already sent or in flight are never rewritten');
+select pg_temp.rto();
 -- Unified agencies: registry grouping, page boundaries, status and duplicate protection.
 reset role;
 insert into auth.users(id,email,email_confirmed_at) values ('a9000000-0000-0000-0000-000000000001','directory-admin@example.test',now());
@@ -926,7 +1080,7 @@ insert into public.agencies(id,name,code,status,country) values
  ('a9000000-0000-0000-0000-000000000003','Directory Fixture Local','DIR-FIX-LOCAL','Active','Australia');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
-set local request.headers='{}';
+set local request.headers='{}'; select pg_temp.rto();
 set local request.jwt.claim.sub='a9000000-0000-0000-0000-000000000001';
 set local role authenticated;
 select is((public.admin_agency_directory('Directory Fixture')->>'total')::int,2,'the directory lists the businesses on the portal (the registry import was retired)');
@@ -948,9 +1102,9 @@ select is(coalesce(public.admin_agency_directory('Directory Fixture Alpha')->'ro
 select is(public.agency_directory_key(' DIRECTORY   FIXTURE ALPHA ',' Australia '), public.agency_directory_key('Directory Fixture Alpha','Australia'), 'the directory key folds case and spacing');
 select is((select count(*)::int from public.admin_menu_items where id in ('agent_users','agency_directory')),0,'retired admin links hidden');
 select is((select coalesce(route,'(group)') || '|' || (select route from public.admin_menu_items where id='agency_businesses') from public.admin_menu_items where id='agencies'),'(group)|/admin/agencies','Master Data is a menu group (20261109153953); Agencies (was Businesses, AGENCY-RENAME 20261218231000) is the direct destination');
-set local request.headers='{"x-tenant-domain":"unknown-directory-fixture.invalid"}';
+set local request.headers='{"x-tenant-domain":"unknown-directory-fixture.invalid"}'; select pg_temp.rto(''); -- the web address chooses the RTO
 select throws_ok($$select public.admin_agency_directory()$$,'42501',null,'unknown tenant cannot query the directory');
-set local request.headers='{}';
+set local request.headers='{}'; select pg_temp.rto();
 set local request.jwt.claim.sub='';
 select throws_ok($$select public.admin_agency_directory()$$,'42501',null,'missing identity denied');
 reset role;
@@ -1296,6 +1450,7 @@ insert into hr.leave_requests(id, profile_id, leave_type_id, start_date, end_dat
 insert into hr.public_holidays(id, name, holiday_date) values ('a1c50000-0000-4000-8000-000000000003', 'SIU optional day', current_date + 40);
 insert into hr.optional_holiday_requests(id, profile_id, holiday_id, created_by, status) values
  ('a1c50000-0000-4000-8000-000000000004', 'a1c40000-0000-4000-8000-000000000008', 'a1c50000-0000-4000-8000-000000000003', 'a1c00000-0000-4000-8000-000000000008', 'pending');
+insert into public.cms_courses(id, slug, code, name, status) values ('siu-course', 'siu-course', 'SIU', 'SIU course', 'Draft') on conflict (id) do nothing;
 insert into public.course_completions(id, enrolment_id, student_id, course_id, kind, certificate_no, student_name) values
  ('a1c60000-0000-4000-8000-000000000001', gen_random_uuid(), 'a1c20000-0000-4000-8000-000000000001', 'siu-course', 'certificate', 'ZZ-SIU-1', 'Zz Siu A');
 insert into public.asm_attempts(id, assignment_id, version_id, student_id) values
@@ -1385,8 +1540,9 @@ select is((select count(*)::int from unnest(array['public.batch_is_soft(uuid)', 
 reset role;
 insert into auth.users(id,email) values ('9f500000-0000-4000-8000-000000000001','zz-hard-host@blackhole.postmarkapp.com');
 set local session_replication_role = replica;
+insert into public.cms_courses(id, slug, code, name, status) values ('zz-hard-course', 'zz-hard-course', 'ZZ002', 'Zz hard course', 'Draft');
 insert into public.course_completions (enrolment_id, student_id, course_id, kind, certificate_no, student_name, course_code, course_name, units, issued_at)
-values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'certificate', 'ZZHARD-1', 'Zz Hard Person', 'ZZ002', 'Zz hard course', '[]', now());
+values (gen_random_uuid(), gen_random_uuid(), 'zz-hard-course', 'certificate', 'ZZHARD-1', 'Zz Hard Person', 'ZZ002', 'Zz hard course', '[]', now());
 insert into public.booking_hosts (user_id, handle, display_name, email, timezone) values ('9f500000-0000-4000-8000-000000000001', 'zz-hard-host', 'Zz Hard Host', 'zz-hard-host@blackhole.postmarkapp.com', 'UTC');
 set local session_replication_role = origin;
 insert into public.booking_availability (user_id, weekday, start_time, end_time) select '9f500000-0000-4000-8000-000000000001', d, '00:00', '23:30' from generate_series(0, 6) d;

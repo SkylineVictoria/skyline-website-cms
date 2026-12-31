@@ -2,6 +2,10 @@
 -- screenshots and the clean-up. Every person here is a ZZ test person; the whole file is rolled back.
 begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
@@ -579,7 +583,8 @@ select pg_temp.be(1); insert into seen select e->>'id' from jsonb_array_elements
 insert into public.agencies(id, code, name) values ('7d0000f0-0000-0000-0000-000000000001', 'ZZATT', 'Zz Agency');
 insert into public.enrollment_students(id, agency_id, full_name) values ('7d0000f0-0000-0000-0000-000000000002', '7d0000f0-0000-0000-0000-000000000001', 'Zz Student');
 insert into public.intake_enrolments(id, student_id, intake_id, course_id) values ('7d0000f0-0000-0000-0000-000000000003', '7d0000f0-0000-0000-0000-000000000002', gen_random_uuid(), 'zz-none');
-insert into public.class_reschedule_requests(id, session_id, kind, data, requested_by) values ('7d0000f0-0000-0000-0000-000000000010', gen_random_uuid(), 'later', '{"reason":"unwell"}', '7d000000-0000-0000-0000-000000000001');
+insert into public.cms_courses(id, slug, code, name, status) values ('zz-none', 'zz-none', 'ZZNONE', 'Zz Course', 'Draft'); insert into public.course_intakes(id, course_id, start_date) values ('7d0000f0-0000-0000-0000-000000000011', 'zz-none', current_date); insert into public.intake_batches(id, intake_id, code) values ('7d0000f0-0000-0000-0000-000000000013', '7d0000f0-0000-0000-0000-000000000011', 'ZZNB'); insert into public.class_sessions(id, intake_id, batch_id, session_date, start_time, end_time, session_type) values ('7d0000f0-0000-0000-0000-000000000012', '7d0000f0-0000-0000-0000-000000000011', '7d0000f0-0000-0000-0000-000000000013', current_date, '09:00', '10:00', 'theory');
+insert into public.class_reschedule_requests(id, session_id, kind, data, requested_by) values ('7d0000f0-0000-0000-0000-000000000010', '7d0000f0-0000-0000-0000-000000000012', 'later', '{"reason":"unwell"}', '7d000000-0000-0000-0000-000000000001');
 insert into public.student_absence_requests(student_id, from_date, to_date, reason) values ('7d0000f0-0000-0000-0000-000000000002', current_date, current_date, 'Doctor');
 insert into public.qualification_deferral_requests(enrolment_id, effective_on, resume_date, reason) values ('7d0000f0-0000-0000-0000-000000000003', current_date, current_date + 30, 'Family');
 insert into public.qualification_return_requests(enrolment_id, return_on) values ('7d0000f0-0000-0000-0000-000000000003', current_date + 10);

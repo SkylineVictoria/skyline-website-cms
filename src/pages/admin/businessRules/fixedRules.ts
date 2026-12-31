@@ -1457,4 +1457,12 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Every organisation has its own student numbers", why: "A student number starts with the organisation's own letters and counts from 1 there. SLIT's numbers keep starting with SK.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "documents", name: "A new organisation starts with its own standard letterhead", why: "Document Studio of a new organisation has a plain header, footer and letterhead that print its own logo, address and codes. Change them or make new ones at any time.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Each RTO has its own compliance values, linked policies and overview", why: "The days, percentages and policy links on the Compliance values screen are this RTO's own. The regulator's starting values and legal limits are shared, and changing a value here changes nothing at another RTO.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Removing a person who also works at another RTO only ends their place at this one", why: "Their access here stops at once. Their sign-in and record go on at the other RTO; a person who works nowhere else is removed with their sign-in.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "Email settings opened without naming an RTO are this RTO's own", why: "The sender, the attachment choice and pausing or starting email act on the RTO you are working in. A sender domain for any RTO other than SLIT is approved by the platform team.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: security multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "system", name: "A document whose file belongs to another RTO is never read by the assistant", why: "The website assistant answers only from this RTO's own documents.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

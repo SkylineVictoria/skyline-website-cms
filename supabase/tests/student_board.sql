@@ -1,6 +1,10 @@
 begin;
 -- STUDENT-BOARD (owner 2026-12-23): the rules of the Student board, checked in the database.
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Set skyline.allow_hosted to on only for an approved, rolled-back hosted test.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
@@ -17,15 +21,22 @@ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_c
 insert into public.tenants(id, slug, name) values ('5b0000aa-0000-0000-0000-000000000001', 'zz-board-other', 'Zz Other RTO');
 insert into public.agencies(id, name, code) values ('5b0000ab-0000-0000-0000-000000000001', 'Zz Board Agency', 'ZZ-BOARD');
 insert into public.portal_profiles(id, auth_user_id, full_name, email) select ('5b0000ac-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid,
-  ('5b000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, 'Zz Person ' || n, 'zz.board' || n || '@example.test' from unnest(array[11, 12, 13, 14, 15, 16, 21]) n;
+  ('5b000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, 'Zz Person ' || n, 'zz.board' || n || '@example.test' from unnest(array[11, 12, 13, 14, 15, 21]) n;
+select pg_temp.rto('5b0000aa-0000-0000-0000-000000000001');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('5b0000ac-0000-0000-0000-000000000016', '5b000000-0000-0000-0000-000000000016', 'Zz Person 16', 'zz.board16@example.test');
+select pg_temp.rto();
 insert into public.enrollment_students(id, agency_id, full_name, email, phone, date_of_birth, student_number, tenant_id) values
  ('5b0000ad-0000-0000-0000-000000000011', '5b0000ab-0000-0000-0000-000000000001', 'Asha Zzstudent', 'asha.secret@example.test', '0400111222', date '2000-01-01', 'ZZB011', null),
  ('5b0000ad-0000-0000-0000-000000000012', '5b0000ab-0000-0000-0000-000000000001', 'Ben Zzstudent', 'ben.secret@example.test', '0400333444', date '2001-01-01', 'ZZB012', null),
  ('5b0000ad-0000-0000-0000-000000000013', '5b0000ab-0000-0000-0000-000000000001', 'Chen Zzstudent', 'chen.secret@example.test', '0400555666', date '1999-01-01', 'ZZB013', null),
  ('5b0000ad-0000-0000-0000-000000000014', '5b0000ab-0000-0000-0000-000000000001', 'Dev Zzyoung', 'dev@example.test', null, (now() at time zone 'Australia/Melbourne')::date - interval '17 years', 'ZZB014', null),
- ('5b0000ad-0000-0000-0000-000000000015', '5b0000ab-0000-0000-0000-000000000001', 'Eli Zzleft', 'eli@example.test', null, date '1998-01-01', 'ZZB015', null),
- ('5b0000ad-0000-0000-0000-000000000016', '5b0000ab-0000-0000-0000-000000000001', 'Fay Zzother', 'fay@example.test', null, date '1998-01-01', 'ZZB016', '5b0000aa-0000-0000-0000-000000000001');
-insert into public.agency_memberships(user_id, agency_id, role, student_id, status) select ('5b0000ac-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, '5b0000ab-0000-0000-0000-000000000001', 'student',
+ ('5b0000ad-0000-0000-0000-000000000015', '5b0000ab-0000-0000-0000-000000000001', 'Eli Zzleft', 'eli@example.test', null, date '1998-01-01', 'ZZB015', null);
+select pg_temp.rto('5b0000aa-0000-0000-0000-000000000001');
+insert into public.agencies(id, name, code) values ('5b0000ab-0000-0000-0000-000000000016', 'Zz Board Agency', 'ZZ-BOARD'); -- each RTO keeps its own record of an agency
+insert into public.enrollment_students(id, agency_id, full_name, email, phone, date_of_birth, student_number, tenant_id) values
+ ('5b0000ad-0000-0000-0000-000000000016', '5b0000ab-0000-0000-0000-000000000016', 'Fay Zzother', 'fay@example.test', null, date '1998-01-01', 'ZZB016', '5b0000aa-0000-0000-0000-000000000001');
+select pg_temp.rto('');
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status) select ('5b0000ac-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, case n when 16 then '5b0000ab-0000-0000-0000-000000000016' else '5b0000ab-0000-0000-0000-000000000001' end::uuid, 'student',
   ('5b0000ad-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, 'Active' from unnest(array[11, 12, 13, 14, 15, 16]) n;
 insert into public.agency_memberships(user_id, agency_id, role, status) values ('5b0000ac-0000-0000-0000-000000000021', '5b0000ab-0000-0000-0000-000000000001', 'agent', 'Active');
 -- current enrolments (the system places students; the fixture does it directly); 11 is on course ZZ-A and new, 12 and 13 on ZZ-B, 15 withdrew
@@ -36,6 +47,7 @@ insert into public.intake_enrolments(intake_id, student_id, status, course_id, c
  ('5b0000ae-0000-0000-0000-000000000001', '5b0000ad-0000-0000-0000-000000000014', 'active', 'zz-board-course-b', date '2025-01-01', current_date),
  ('5b0000ae-0000-0000-0000-000000000001', '5b0000ad-0000-0000-0000-000000000015', 'withdrawn', 'zz-board-course-b', date '2025-01-01', current_date),
  ('5b0000ae-0000-0000-0000-000000000001', '5b0000ad-0000-0000-0000-000000000016', 'active', 'zz-board-course-b', date '2025-01-01', current_date);
+select pg_temp.rto();
 insert into public.cms_courses(id, slug, code, name, status) values ('zz-board-course-a', 'zz-board-course-a', 'ZZA', 'Zz Course A', 'Draft'), ('zz-board-course-b', 'zz-board-course-b', 'ZZB', 'Zz Course B', 'Draft');
 set local session_replication_role = origin;
 
@@ -321,8 +333,8 @@ select pg_temp.be(1);
 select throws_ok($$select public.board_staff_ad_save(jsonb_build_object('id',(select id from public.board_ads where student_id is not null limit 1),'kind','offer','category','books','title','Changed'))$$, 'P0002', null, 'SLIT AD: staff cannot rewrite a student''s ad');
 select lives_ok($$select public.board_decide(jsonb_build_object('kind','ad','id',(select id from ids where name = 'slitad2'),'action','approve'))$$, 'SLIT AD: an Admin approves it');
 select pg_temp.be(2);
-insert into storage.objects(bucket_id, name) select 'board-photos', 'main/' || id || '/5b0000ef-0000-0000-0000-0000000000aa.jpg' from ids where name = 'slitad2';
-select lives_ok($$select public.board_ad_photo_set((select id from ids where name = 'slitad2'), 'main/' || (select id from ids where name = 'slitad2') || '/5b0000ef-0000-0000-0000-0000000000aa.jpg')$$, 'SLIT AD: a photo is set');
+insert into storage.objects(bucket_id, name) select 'board-photos', current_setting('zz.slit') || '/' || id || '/5b0000ef-0000-0000-0000-0000000000aa.jpg' from ids where name = 'slitad2';
+select lives_ok($$select public.board_ad_photo_set((select id from ids where name = 'slitad2'), current_setting('zz.slit') || '/' || (select id from ids where name = 'slitad2') || '/5b0000ef-0000-0000-0000-0000000000aa.jpg')$$, 'SLIT AD: a photo is set');
 select is((select status from public.board_ads where id = (select id from ids where name = 'slitad2')), 'waiting', 'SLIT AD: a new photo by other staff waits for an Admin again');
 select pg_temp.be(12);
 select throws_ok($$select public.board_staff_ad_save('{"kind":"offer","category":"books","title":"Sneaky"}')$$, '42501', null, 'SLIT AD: a student cannot post as SLIT');

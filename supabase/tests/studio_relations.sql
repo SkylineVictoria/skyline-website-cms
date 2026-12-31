@@ -1,6 +1,10 @@
 begin;
 -- STUDIO-RELATIONS (owner 2026-12-26): the relationship engine of Document Studio, checked in the database.
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Set skyline.allow_hosted to on only for an approved, rolled-back hosted test.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
@@ -480,11 +484,11 @@ select throws_ok($$select public.studio_issue_pack(pg_temp.id('CPo'), public.stu
 select throws_ok($$select public.studio_issue_pack(pg_temp.id('EH2'), (select v.id from public.studio_versions v where v.item_id = pg_temp.id('EH2') limit 1))$$, '23514', 'Only a policy, a document, a form or an email can be made.', 'ISSUE: not a header');
 select throws_ok($$select public.studio_issue_pack(pg_temp.id('EDoc'), (select v.id from public.studio_versions v where v.item_id = pg_temp.id('EDoc') and v.effective_from > now()))$$, '23514', null, 'LATER START: a version that has not started cannot be made');
 -- issuing: nothing required left empty, the parts recorded from the stored links to any depth
-insert into storage.objects (bucket_id, name) values ('studio-issued', 'default/zz/one.pdf'), ('studio-issued', 'default/zz/two.pdf');
+insert into storage.objects (bucket_id, name) values ('studio-issued', current_setting('zz.slit') || '/zz/one.pdf'), ('studio-issued', current_setting('zz.slit') || '/zz/two.pdf');
 create or replace function pg_temp.issue(p_path text, p_values jsonb, p_of uuid default null) returns jsonb language sql as $$
   select public.studio_docs('issue', jsonb_strip_nulls(jsonb_build_object('version', public.studio_current_version(pg_temp.id('CD')), 'file_path', p_path, 'sha256', repeat('a', 64), 'size', 10, 'values', p_values, 'title', 'ZZ made', 'reissue_of', p_of, 'parts', '[{"role":"made up","name":"x"}]'::jsonb))) $$;
-select throws_ok($$select pg_temp.issue('default/zz/one.pdf', '{"learner":""}')$$, '23514', 'These details are missing, so the document was not recorded: Learner name.', 'ISSUE: a missing required detail is refused by the server');
-insert into zz select 'Iss', (pg_temp.issue('default/zz/one.pdf', '{"learner":"Zz Person"}') ->> 'id')::uuid;
+select throws_ok($$select pg_temp.issue(current_setting('zz.slit') || '/zz/one.pdf', '{"learner":""}')$$, '23514', 'These details are missing, so the document was not recorded: Learner name.', 'ISSUE: a missing required detail is refused by the server');
+insert into zz select 'Iss', (pg_temp.issue(current_setting('zz.slit') || '/zz/one.pdf', '{"learner":"Zz Person"}') ->> 'id')::uuid;
 select is((select string_agg(e ->> 'role', ', ' order by e ->> 'role') from public.studio_issued x, jsonb_array_elements(x.parts) e where x.id = pg_temp.id('Iss') and e ->> 'role' like 'block%'), 'block 1, block 1 > includes, block 1 > letterhead, block 1 > letterhead > footer, block 1 > letterhead > header', 'ISSUE: every exact version is recorded, to any depth, from the stored links');
 select ok(not exists (select 1 from public.studio_issued x, jsonb_array_elements(x.parts) e where x.id = pg_temp.id('Iss') and e ->> 'role' = 'made up'), 'ISSUE: parts named by the caller are not taken');
 create temp table c_iss as select to_jsonb(x) as j from public.studio_issued x where x.id = pg_temp.id('Iss');
@@ -492,7 +496,7 @@ select pg_temp.edit('CC', '{"html":"<p>Clause for {{student_name}}, third wordin
 select public.studio_rel('approve', jsonb_build_object('set', public.studio_rel('prepare', jsonb_build_object('item', pg_temp.id('CC'))) ->> 'set'));
 select is((select to_jsonb(x) from public.studio_issued x where x.id = pg_temp.id('Iss')), (select j from c_iss), 'ISSUED: new versions of its parts do not touch a document already made');
 select throws_ok($$update public.studio_issued set title = 'x' where id = pg_temp.id('Iss')$$, null, null, 'ISSUED: it cannot be changed');
-select is((pg_temp.issue('default/zz/two.pdf', '{"learner":"Zz Person"}', pg_temp.id('Iss')) ->> 'reissue_of')::uuid, pg_temp.id('Iss'), 'ISSUED: a correction is a new document linked to the first');
+select is((pg_temp.issue(current_setting('zz.slit') || '/zz/two.pdf', '{"learner":"Zz Person"}', pg_temp.id('Iss')) ->> 'reissue_of')::uuid, pg_temp.id('Iss'), 'ISSUED: a correction is a new document linked to the first');
 select is((select missing[1] from (select public.studio_missing_values(public.studio_current_version(pg_temp.id('CPo')), '{}') as missing) q), 'student_name', 'POLICY DOCUMENT: its details are checked as well');
 
 -- STALE-SCREEN: two administrators, one with the page open from before the other changed the default

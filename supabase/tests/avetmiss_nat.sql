@@ -1,6 +1,10 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
 select plan(62);
@@ -199,9 +203,11 @@ select lives_ok($$update public.cms_settings set avetmiss_contact_email = null, 
   'phone and email stay optional (NAT00010 checks only the contact name)');
 -- NAT-ORG-INSERT-DEFAULT (20261215290000): a settings row with no AVETMISS details typed in (only the column default type 91) is saved;
 -- one with a detail typed in is checked.
+insert into public.tenants(id, slug, name) values ('7e0000aa-0000-0000-0000-000000000001', 'zz-nat-other', 'ZZ Other RTO'); select pg_temp.rto('7e0000aa-0000-0000-0000-000000000001'); -- an RTO has one settings row: this one is another RTO's
 select lives_ok($$insert into public.cms_settings(id, name) values (30001, 'ZZ website only')$$, 'a settings row with no AVETMISS details (only the default organisation type) is saved');
 select throws_ok($$insert into public.cms_settings(id, name, avetmiss_toid) values (30002, 'ZZ part', 'ZZ2')$$, '23514',
   'Enter the training organisation legal name: NCVER needs it in NAT00010.', 'a settings row with an AVETMISS detail typed in is checked');
+select pg_temp.rto();
 select lives_ok($$update public.cms_settings s set abn = s.abn where id = (select id from nor_row)$$,
   'a save that does not touch the AVETMISS details is not checked');
 -- HOURS-CHOICES (owner 2026-12-18): Your RTO hours (the NAT00060 nominal hours) are only 20, 40, 60, 80, 100 or 120; a row saved earlier with

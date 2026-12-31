@@ -3,6 +3,10 @@ begin;
 alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
@@ -307,7 +311,7 @@ insert into public.course_completion_files(completion_id, sha256, path, bytes) v
 insert into storage.objects(bucket_id, name) values
  ('certificates', '65000000-0000-0000-0000-0000000000c1/' || repeat('a', 64) || '.pdf'),
  ('certificates', '65000000-0000-0000-0000-0000000000c2/' || repeat('b', 64) || '.pdf');
-set local session_replication_role = origin;
+set local session_replication_role = origin; select pg_temp.rto_files();
 set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
 select is((select array_agg(split_part(name, '/', 1) order by name) from storage.objects where bucket_id = 'certificates'), array['65000000-0000-0000-0000-0000000000c1'],
@@ -481,6 +485,7 @@ create function pg_temp.copy(p_id uuid, p_letter text, p_reason text default nul
 begin
   set local session_replication_role = replica;
   insert into storage.objects(bucket_id, name) values ('certificates', p_id::text || '/' || repeat(p_letter, 64) || '.pdf') on conflict do nothing;
+  perform pg_temp.rto_files();
   set local session_replication_role = origin;
   return public.certificate_signed_copy_record('35000000-0000-0000-0000-000000000009', p_id, repeat(p_letter, 64), 100, pg_temp.v('ck'), null, p_reason);
 end $f$;
@@ -682,8 +687,9 @@ select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'true', 'DIGITAL-I
 select is(pg_temp.st('student', pg_temp.v('ids1'))->>'validTo', public.qualification_course_end_info(pg_temp.v('ide1'))->>'courseEnd', 'DIGITAL-ID: valid to = the course end');
 select is(pg_temp.st('student', pg_temp.v('ids1'))->>'label', 'Current student', 'DIGITAL-ID: a student is shown as Current student');
 set local session_replication_role = replica;
+with doc as (insert into public.intake_enrolment_documents(id, enrolment_id, kind, title, content) values (gen_random_uuid(), pg_temp.v('ide1'), 'voe', 'Zz extension', '\x00') returning id)
 insert into public.qualification_end_extensions(intake_enrolment_id, kind, document_number, previous_end_date, new_end_date, reason, document_id, created_by_name)
-values (pg_temp.v('ide1'), 'voe', 'ZZ-EXT-1', current_date, (now() at time zone 'Australia/Melbourne')::date + 400, 'test extension', gen_random_uuid(), 'Test');
+select pg_temp.v('ide1'), 'voe', 'ZZ-EXT-1', current_date, (now() at time zone 'Australia/Melbourne')::date + 400, 'test extension', doc.id, 'Test' from doc;
 set local session_replication_role = origin;
 select is((pg_temp.st('student', pg_temp.v('ids1'))->>'validTo')::date, (now() at time zone 'Australia/Melbourne')::date + 400, 'DIGITAL-ID: an extension moves valid to');
 create function pg_temp.with_status(p_status text) returns text language plpgsql as $f$
@@ -706,8 +712,9 @@ set local session_replication_role = origin;
 select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'false', 'DIGITAL-ID: an inactive student record = not valid');
 set local session_replication_role = replica;
 update public.enrollment_students set status = 'Active' where id = pg_temp.v('ids1');
+with doc as (insert into public.intake_enrolment_documents(id, enrolment_id, kind, title, content) values (gen_random_uuid(), pg_temp.v('ide1'), 'voe', 'Zz extension 2', '\x00') returning id)
 insert into public.qualification_end_extensions(intake_enrolment_id, kind, document_number, previous_end_date, new_end_date, reason, document_id, created_by_name, created_at)
-values (pg_temp.v('ide1'), 'voe', 'ZZ-EXT-2', current_date - 30, (now() at time zone 'Australia/Melbourne')::date - 1, 'test ended', gen_random_uuid(), 'Test', clock_timestamp() + interval '1 second');
+select pg_temp.v('ide1'), 'voe', 'ZZ-EXT-2', current_date - 30, (now() at time zone 'Australia/Melbourne')::date - 1, 'test ended', doc.id, 'Test', clock_timestamp() + interval '1 second' from doc;
 set local session_replication_role = origin;
 select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'false', 'DIGITAL-ID: after the course end date = not valid');
 set local session_replication_role = replica;
@@ -1193,7 +1200,7 @@ reset role;
 reset role; select set_config('request.jwt.claims', '', true);
 create temp table zz_bp on commit drop as select gen_random_uuid() as id;
 grant select on zz_bp to authenticated, anon;
-insert into public.board_settings(tenant_id, enabled, safety_person, safety_phone, after_hours) values (null, true, 'Zz', '1', 'Zz') on conflict (tenant_id) do update set enabled = true;
+insert into public.board_settings(tenant_id, enabled, safety_person, safety_phone, after_hours) values (current_setting('zz.slit')::uuid, true, 'Zz', '1', 'Zz') on conflict (tenant_id) do update set enabled = true;
 insert into public.board_ads(id, kind, category, title, staff_user, status, ends_on, photo_path) select id, 'job', 'jobs', 'ZZ storage job', null, 'removed', current_date + 5, 'main/' || id || '/5b0000ef-0000-0000-0000-000000000002.jpg' from zz_bp;
 update public.board_ads set status = 'live', past_student = true where id = (select id from zz_bp);
 insert into storage.objects(bucket_id, name, metadata) select 'board-photos', 'main/' || id || '/5b0000ef-0000-0000-0000-000000000002.jpg', '{"mimetype":"image/jpeg","size":900}' from zz_bp;
@@ -1213,7 +1220,7 @@ select is((select count(*)::int from storage.objects where bucket_id = 'board-ph
 reset role; set local role anon;
 select throws_ok($$ select count(*) from storage.objects where bucket_id = 'board-photos' $$, '42501', null, 'BOARD: the public opens no photo');
 reset role;
-update public.board_settings set enabled = false where tenant_id is null;
+update public.board_settings set enabled = false where tenant_id = current_setting('zz.slit')::uuid;
 set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select is((select count(*)::int from storage.objects where bucket_id = 'board-photos'), 0, 'BOARD: with the board off nobody opens a photo');
@@ -1275,7 +1282,7 @@ insert into public.agency_memberships(user_id, agency_id, role) values ('2a00000
 set local session_replication_role = replica;
 insert into public.agents(business_id, profile_id, full_name, email, status) values
  ('15000000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000001', 'Storage agent', 'storage@example.test', 'Active'),
- ('1a000000-0000-0000-0000-0000000000b2', '2a000000-0000-0000-0000-0000000000b2', 'ZZ Agent B', 'mc.agentb@example.test', 'Active') on conflict (profile_id) do nothing;
+ ('1a000000-0000-0000-0000-0000000000b2', '2a000000-0000-0000-0000-0000000000b2', 'ZZ Agent B', 'mc.agentb@example.test', 'Active') on conflict (profile_id, business_id) do nothing;
 create temp table mc_ids on commit drop as select 'A'::text k, (select id from public.agents where profile_id = '25000000-0000-0000-0000-000000000001') v
   union all select 'B', (select id from public.agents where profile_id = '2a000000-0000-0000-0000-0000000000b2');
 grant select on mc_ids to public;
@@ -1310,7 +1317,7 @@ insert into public.payments(id, subject_type, subject_id, description, amount_ce
  ('7baa0000-0000-0000-0000-0000000000e2', 'other', '7baa0000-0000-0000-0000-0000000000e2', 'ZZ after the change', 10000, 'paid', now() + interval '1 minute', '5a000000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e1');
 insert into public.payment_allocations(payment_id, invoice_id, amount_cents) values
  ('7baa0000-0000-0000-0000-0000000000e1', '7caa0000-0000-0000-0000-0000000000e1', 10000), ('7baa0000-0000-0000-0000-0000000000e2', '7caa0000-0000-0000-0000-0000000000e1', 10000);
-set local session_replication_role = origin;
+set local session_replication_role = origin; select pg_temp.rto_files();
 
 -- Before any change: agency A sees both courses (as today); agency B sees nothing
 select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');

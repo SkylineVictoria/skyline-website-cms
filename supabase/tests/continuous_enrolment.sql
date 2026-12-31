@@ -7,6 +7,10 @@ begin;
 -- COURSE-END-DATE: the made-up courses of this suite run 52 weeks (a course without weeks makes no Qualification).
 alter table public.cms_courses alter column duration set default '52 weeks';
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run on the hosted project.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 create temp table ce_results (n serial, scenario text, name text, ok boolean, detail text);
 create function pg_temp.chk(p_scn text, p_name text, p_ok boolean, p_detail text default null) returns void language sql as $$ insert into ce_results(scenario, name, ok, detail) values (p_scn, p_name, coalesce(p_ok, false), p_detail) $$;
 -- PREREQ-MASTER-RUNS (owner 2026-12-16): the side's PreReq batch has a run before every master unit start; the run-hours scenarios look at the
@@ -862,10 +866,13 @@ begin
  begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e1, c1, b_c1); t := 'accepted'; exception when check_violation then t := 'refused'; end;
  perform pg_temp.chk('22', 'a student cannot be allocated to a batch of another course', t = 'refused', t);
  s3 := pg_temp.mk_student(v_agency, 'ZZ CE Tenant Student');
- insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code) values (s3, iC, cC, 'tentative', 'Domestic', '01') returning id into e4;
- update public.intake_enrolments set tenant_id = v_tenant where id = e4;
- begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e4, c1, b_c1); t := 'accepted'; exception when check_violation then t := sqlerrm; end;
- perform pg_temp.chk('23', 'a student and a batch of different tenants cannot be allocated', t like '%different tenants%' or t = 'refused', t);
+ insert into public.tenants(id, slug, name) values (v_tenant, 'zz-ce-other', 'ZZ CE Other RTO');
+ -- an enrolment of another RTO in this RTO's course (impossible on the live system, so the owner check is off for this one row)
+ perform pg_temp.rto(v_tenant::text); execute 'set constraints public.intake_enrolments_no_clash, public.intake_enrolments_off_when_empty, public.intake_enrolments_need_live_student, public.zz_prereq_chain immediate'; execute 'alter table public.intake_enrolments disable trigger a0000_tenant'; execute 'set local session_replication_role = replica';
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, tenant_id) values (s3, iC, cC, 'tentative', 'Domestic', '01', v_tenant) returning id into e4;
+ execute 'set local session_replication_role = origin'; execute 'alter table public.intake_enrolments enable always trigger a0000_tenant'; execute 'set constraints public.intake_enrolments_no_clash, public.intake_enrolments_off_when_empty, public.intake_enrolments_need_live_student, public.zz_prereq_chain deferred'; perform pg_temp.rto();
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e4, c1, b_c1); t := 'accepted'; exception when check_violation or insufficient_privilege or foreign_key_violation then t := sqlerrm; end; -- the owner check refuses it before the batch check now
+ perform pg_temp.chk('23', 'a student and a batch of different tenants cannot be allocated', t like '%different tenants%' or t like '%another organisation%' or t = 'refused', t);
 
  -- 2. Joins midway: the first batch has started, so the first unit waits for a batch that has not started.
  s2 := pg_temp.mk_student(v_agency, 'ZZ CE Midway');
@@ -4357,7 +4364,7 @@ begin
  update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
  insert into public.academic_breaks(course_id, label, start_date, end_date) values (cW, 'ZZ WHO break', date '2031-03-24', date '2031-03-30');
  insert into hr.public_holidays(holiday_date, name, state, status) values (date '2031-03-10', 'ZZ WHO holiday', 'VIC', 'confirmed')
-  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+  on conflict (tenant_id, state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
  -- 60 h at 20 h a week from Mon 3 Mar 2031: 20 + 16 (Mon 10 Mar holiday) + 20 + 0 (break week) + 4 on Mon 31 Mar
  v_last := public.master_hours_last_day(cW, date '2031-03-03', 60, 20); v_end := public.master_hours_end(cW, date '2031-03-03', 60, 20);
  perform pg_temp.chk('weekly-hours-only', 'unit length from hours: a holiday takes weekly / 5, a break week gives nothing; the unit ends on the Sunday of the week its hours are reached',
@@ -4556,7 +4563,7 @@ begin
  v_run0 := (p->'prereq'->>'start')::date; v_run0 := v_run0 - (extract(isodow from v_run0)::int - 1);
  v_hol := v_run0 + 1; v_sat := v_run0 + 5;
  insert into hr.public_holidays(holiday_date, name, state, status) values (v_hol, 'ZZ PBH Day', 'VIC', 'confirmed')
-  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+  on conflict (tenant_id, state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
  p := public.placement_plan(g, sa);
  perform pg_temp.chk('prereq-backup-hours', 'the PreReq run keeps its Monday-Sunday weeks over the holiday (3 units, 60 h needed)',
   (p->>'newPrereq')::boolean and jsonb_array_length(p->'prereq'->'run') = 3 and (p->'prereq'->>'start')::date = v_run0, left(p::text, 300));
@@ -4660,7 +4667,7 @@ begin
  v_run0 := (p->'prereq'->>'start')::date; v_run0 := v_run0 - (extract(isodow from v_run0)::int - 1);
  insert into hr.public_holidays(holiday_date, name, state, status)
   select d, 'ZZ PRB Day ' || to_char(d, 'DD Mon'), 'VIC', 'confirmed' from unnest(array[v_run0 + 1, v_run0 + 14, v_run0 + 15, v_run0 + 16, v_run0 + 19]) d
-  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+  on conflict (tenant_id, state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
  v_rule := jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'), jsonb_build_object('weekday', 6, 'start', '13:00', 'end', '17:00'),
    jsonb_build_object('weekday', 7, 'start', '09:00', 'end', '13:00')));
  r := public.placement_hours_check(g, sa, null, null, null, null, v_r2, tr2, v_r1, tr1, 'PRB', null, v_wk, v_pwk, '[]'::jsonb);
@@ -4700,7 +4707,7 @@ begin
  v_rs := v_rs - (extract(isodow from v_rs)::int - 1);
  insert into hr.public_holidays(holiday_date, name, state, status)
   select d, 'ZZ PRB Reg Day ' || to_char(d, 'DD Mon'), 'VIC', 'confirmed' from unnest(array[v_rs + 1, v_rs + 2]) d
-  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+  on conflict (tenant_id, state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
  perform public.batch_lay_classes(bR, null, false);
  select coalesce(sum(extract(epoch from (c.end_time - c.start_time)) / 3600.0), 0) into v_h0 from public.class_sessions c where c.batch_id = bR and c.status <> 'cancelled';
  v_rrule := jsonb_build_object('slots', jsonb_build_array(jsonb_build_object('weekday', 6, 'start', '09:00', 'end', '13:00'), jsonb_build_object('weekday', 6, 'start', '13:00', 'end', '17:00')));
@@ -4823,7 +4830,7 @@ begin
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000dd', 'role', 'authenticated')::text, true);
  v_run0 := public.week_monday(s0) - 21; v_hol := v_run0 + 1; -- the Tuesday of week 1 (Australia Day, Tue 26 Jan 2027, on P1)
  insert into hr.public_holidays(holiday_date, name, state, status) values (v_hol, case when v_hol = date '2027-01-26' then 'Australia Day' else 'ZZ UWH Day' end, 'VIC', 'confirmed')
-  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+  on conflict (tenant_id, state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
  -- the plan: three units, each its own Monday-Sunday week, back to back from the Monday three weeks before the Regular start
  select jsonb_agg(jsonb_build_object('code', x.code, 'start', x.start_date, 'end', x.end_date) order by x.start_date) into r from public.prereq_run_plan(cP, 'coe', s0) x;
  perform pg_temp.chk('unit-week-hours', 'CoE: each unit has its own Monday-Sunday week (P1: 25-31 Jan, 1-7 Feb, 8-14 Feb 2027); the next unit''s Monday never moves',
@@ -5003,7 +5010,7 @@ begin
  v_m := case when date '2027-03-08' - 7 >= v_today then date '2027-03-08' else greatest(date '2036-03-03', public.week_monday(v_today + 14)) end;
  insert into hr.public_holidays(holiday_date, name, state, status) values (v_m, case when v_m = date '2027-03-08' then 'Labour Day' else 'ZZ UWV Day' end, 'VIC', 'confirmed'),
    (v_m + 9, 'ZZ UWV week 2 day', 'VIC', 'confirmed')
-  on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
+  on conflict (tenant_id, state, holiday_date, name) do update set status = 'confirmed', is_optional = false;
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode, voe_weekly_hours) values (cV, cV, 'YNN', 'I', 40);
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
   (v1, cV, 'ZZUWV1', 'UWV PreReq 1', 20, '080301', true), (v2, cV, 'ZZUWV2', 'UWV PreReq 2', 20, '080301', true), (v3, cV, 'ZZUWV3', 'UWV PreReq 3', 20, '080301', true),

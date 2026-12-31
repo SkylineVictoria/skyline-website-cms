@@ -3,6 +3,10 @@ begin;
 alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Use a local lab; see scripts/lab/hosted-guard.mjs.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 -- PAYMENT-CHARTS (owner 2026-12-09, 20261209390000-396000; replaces the STUDENT-PAYMENTS cases): the client's charts 01-05F.
 -- Roles (Admin, RTO Manager, CEO, Accountant) and approvals with the role acted as; the plan library (9,500 = 9 x 1,000 + 500, balance
 -- first or last, RTO Manager then CEO); the student plan as an editable copy (LOO / CoE checks, exclude / restore, Accountant notes,
@@ -2087,7 +2091,7 @@ select is((select count(*)::int from public.cms_certificate_templates where is_d
 select ok(not has_table_privilege('anon', 'public.cms_certificate_templates', 'select'), 'CERT-TEMPLATES: the public cannot read certificate templates (signature images)');
 set local session_replication_role = replica;
 insert into public.course_completions (enrolment_id, student_id, course_id, kind, certificate_no, student_name, course_code, course_name, units, issued_at)
-values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'certificate', 'ZZVERIFY-1', 'Zz Sample Verifyperson', 'ZZ001', 'Zz course', '[{"code":"A","name":"a","outcome":"C","date":null}]', now());
+values (gen_random_uuid(), gen_random_uuid(), (select c.id from public.cms_courses c where c.tenant_id = current_setting('zz.slit')::uuid order by c.id limit 1), 'certificate', 'ZZVERIFY-1', 'Zz Sample Verifyperson', 'ZZ001', 'Zz course', '[{"code":"A","name":"a","outcome":"C","date":null}]', now());
 set local session_replication_role = origin;
 select ok((select verify_code ~ '^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$' from public.course_completions where certificate_no = 'ZZVERIFY-1'), 'CERT-VERIFY: a new document gets a 12-character verification code');
 set local role anon;
@@ -2101,7 +2105,7 @@ select is(public.certificate_verify(p_code := lower((select verify_code from pub
 select pg_temp.as_postgres();
 set local session_replication_role = replica;
 insert into storage.objects (bucket_id, name) select 'certificates', c.id::text || '/' || repeat(x, 64) || '.pdf' from public.course_completions c, unnest(array['a', 'b']) x where c.certificate_no = 'ZZVERIFY-1';
-set local session_replication_role = origin;
+set local session_replication_role = origin; select pg_temp.rto_files();
 select pg_temp.put('zzcert', (select id::text from public.course_completions where certificate_no = 'ZZVERIFY-1'));
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
 select throws_ok($$ select public.certificate_signing_key('document') $$, '42501', null, 'CERT-SIGNED-PDF: an Editor cannot read the signing key');

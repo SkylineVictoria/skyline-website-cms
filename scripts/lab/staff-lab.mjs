@@ -129,7 +129,7 @@ language sql stable security definer set search_path = public as $$
   // 20261102094611 references public.student_profiles(id), a hosted table that no repo migration creates;
   // 20261112035802 (one email = one person) reads and guards its email column.
   "00000000000000_lab_shim_student_profiles.sql":
-    "create table if not exists public.student_profiles (id uuid primary key default gen_random_uuid(), email text);\n",
+    "create table if not exists public.student_profiles (id uuid primary key default gen_random_uuid(), auth_user_id uuid unique, full_name text, email text, phone text, date_of_birth date, country text, created_at timestamptz not null default now(), updated_at timestamptz not null default now());\n",
   // Hosted ran remove_omara (2 Nov 2026, not in the repo) before 20261104090000, so nothing referenced omara_agents any more.
   "20261104085959_lab_shim_remove_omara_references.sql": `do $$
 declare r record;

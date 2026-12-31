@@ -1,6 +1,10 @@
 begin;
 -- BRING-A-FRIEND (owner 2026-12-24): the switch, who counts, when a credit is ready, the money, and privacy, checked in the database.
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Set skyline.allow_hosted to on only for an approved, rolled-back hosted test.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
@@ -16,19 +20,32 @@ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_c
 insert into public.cms_permissions(user_id, permission) values (pg_temp.u('00', 4), 'finance.ceo');
 insert into public.tenants(id, slug, name) values (pg_temp.u('aa', 1), 'zz-friend-other', 'Zz Other RTO');
 insert into public.agencies(id, name, code) values (pg_temp.u('ab', 1), 'Zz Friend Agency', 'ZZ-FRIEND');
-insert into public.portal_profiles(id, auth_user_id, full_name, email) select pg_temp.u('ac', n), pg_temp.u('00', n), 'Zz Person ' || n, 'zz.friend' || n || '@example.test' from unnest(array[11, 12, 13, 14, 15, 21]) n;
+insert into public.portal_profiles(id, auth_user_id, full_name, email) select pg_temp.u('ac', n), pg_temp.u('00', n), 'Zz Person ' || n, 'zz.friend' || n || '@example.test' from unnest(array[11, 12, 13, 14, 21]) n;
+select pg_temp.rto(pg_temp.u('aa', 1)::text);
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values (pg_temp.u('ac', 15), pg_temp.u('00', 15), 'Zz Person 15', 'zz.friend15@example.test');
+select pg_temp.rto();
 create temp table direct as select id from public.agencies where is_direct limit 1;
 insert into public.enrollment_students(id, agency_id, full_name, email, phone, date_of_birth, student_number, tenant_id, residency_status, created_at) values
  (pg_temp.u('ad', 11), pg_temp.u('ab', 1), 'Asha Zzinviter', 'asha.f@example.test', '+61400110011', '2000-01-01', 'ZZF011', null, 'international', now() - interval '1 year'),
  (pg_temp.u('ad', 12), (select id from direct), 'Ben Zzinviter', 'ben.f@example.test', '+61400110012', '2000-01-02', 'ZZF012', null, 'australian_citizen', now() - interval '1 year'),
  (pg_temp.u('ad', 13), (select id from direct), 'Cal Zzleft', 'cal.f@example.test', '+61400110013', '2000-01-03', 'ZZF013', null, 'australian_citizen', now() - interval '1 year'),
- (pg_temp.u('ad', 14), (select id from direct), 'Dee Zzagent', 'dee.f@example.test', '+61400110014', '2000-01-04', 'ZZF014', null, 'australian_citizen', now() - interval '1 year'),
- (pg_temp.u('ad', 15), pg_temp.u('ab', 1), 'Eve Zzother', 'eve.f@example.test', '+61400110015', '2000-01-05', 'ZZF015', pg_temp.u('aa', 1), 'australian_citizen', now() - interval '1 year');
+ (pg_temp.u('ad', 14), (select id from direct), 'Dee Zzagent', 'dee.f@example.test', '+61400110014', '2000-01-04', 'ZZF014', null, 'australian_citizen', now() - interval '1 year');
+select pg_temp.rto(pg_temp.u('aa', 1)::text);
+insert into public.agencies(id, name, code) values (pg_temp.u('ab', 15), 'Zz Friend Agency', 'ZZ-FRIEND'); -- each RTO keeps its own record of an agency
+insert into public.enrollment_students(id, agency_id, full_name, email, phone, date_of_birth, student_number, tenant_id, residency_status, created_at) values
+ (pg_temp.u('ad', 15), pg_temp.u('ab', 15), 'Eve Zzother', 'eve.f@example.test', '+61400110015', '2000-01-05', 'ZZF015', pg_temp.u('aa', 1), 'australian_citizen', now() - interval '1 year');
+select pg_temp.rto('');
 insert into public.agents(id, business_id, full_name, email, status) values (pg_temp.u('af', 14), pg_temp.u('ab', 1), 'Dee Zzagent', 'dee.f@example.test', 'Active');
-insert into public.agency_memberships(user_id, agency_id, role, student_id, status) select pg_temp.u('ac', n), pg_temp.u('ab', 1), 'student', pg_temp.u('ad', n), 'Active' from unnest(array[11, 12, 13, 14, 15]) n;
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status) select pg_temp.u('ac', n), pg_temp.u('ab', case n when 15 then 15 else 1 end), 'student', pg_temp.u('ad', n), 'Active' from unnest(array[11, 12, 13, 14, 15]) n;
 insert into public.agency_memberships(user_id, agency_id, role, status) values (pg_temp.u('ac', 21), pg_temp.u('ab', 1), 'agent', 'Active');
+select pg_temp.rto();
 insert into public.cms_courses(id, slug, code, name, status) values ('zz-friend-course', 'zz-friend-course', 'ZZF', 'Zz Friend Course', 'Draft');
-insert into public.intake_enrolments(id, intake_id, student_id, status, course_id, course_start_date, enrolled_on) select pg_temp.u('ae', n), pg_temp.u('a0', 1), pg_temp.u('ad', n), case when n = 13 then 'withdrawn' else 'active' end, 'zz-friend-course', current_date - 60, current_date - 60 from unnest(array[11, 12, 13, 14, 15]) n;
+insert into public.course_intakes(id, course_id, start_date, label) values (pg_temp.u('a0', 1), 'zz-friend-course', current_date - 60, 'Zz Friend intake'); -- the classes belong to it
+select pg_temp.rto(pg_temp.u('aa', 1)::text);
+insert into public.cms_courses(id, slug, code, name, status) values ('zz-friend-course-15', 'zz-friend-course', 'ZZF', 'Zz Friend Course', 'Draft');
+select pg_temp.rto('');
+insert into public.intake_enrolments(id, intake_id, student_id, status, course_id, course_start_date, enrolled_on) select pg_temp.u('ae', n), pg_temp.u('a0', case n when 15 then 15 else 1 end), pg_temp.u('ad', n), case when n = 13 then 'withdrawn' else 'active' end, case n when 15 then 'zz-friend-course-15' else 'zz-friend-course' end, current_date - 60, current_date - 60 from unnest(array[11, 12, 13, 14, 15]) n;
+select pg_temp.rto();
 insert into public.enrollment_applications(id, agency_id, student_id, status, submitted_at) values (pg_temp.u('be', 912), (select id from direct), pg_temp.u('ad', 12), 'enrolled', now() - interval '1 year');
 update public.intake_enrolments set application_id = pg_temp.u('be', 912) where id = pg_temp.u('ae', 12);
 set local session_replication_role = origin;
@@ -47,6 +64,7 @@ begin
   if p_step in ('enrolled', 'class', 'paid', 'both') then
     insert into public.intake_enrolments(id, intake_id, student_id, status, course_id, enrolled_on) values (pg_temp.u('bf', n), pg_temp.u('a0', 1), pg_temp.u('bd', n), 'active', 'zz-friend-course', current_date) on conflict (id) do nothing; end if;
   if p_step in ('class', 'both') then
+    insert into public.intake_batches(id, intake_id, code, course_id) values (pg_temp.u('a1', n), pg_temp.u('a0', 1), 'ZZFR' || n, (select c.id from public.cms_courses c where c.tenant_id = current_setting('zz.slit')::uuid order by c.id limit 1)) on conflict (id) do nothing;
     insert into public.lms_attendance_register(id, class_date, state, intake_id, batch_id, unit_batch_id) values (pg_temp.u('b1', n), current_date, 'final', pg_temp.u('a0', 1), pg_temp.u('a1', n), pg_temp.u('a2', n)) on conflict (id) do nothing;
     insert into public.lms_attendance_marks(register_id, enrolment_id, status) values (pg_temp.u('b1', n), pg_temp.u('bf', n), 'present') on conflict do nothing; end if;
   if p_step in ('paid', 'both') then
@@ -281,10 +299,11 @@ select public.friend_tick(); select is((select count(*) from public.social_leads
 select is(pg_temp.st('Finn'), 'used', 'PRIVACY: a used credit stays with the finance records');
 select lives_ok($x$do $d$ begin for n in 1..30 loop begin perform pg_temp.join('BF00000000A1', 'Many Zz' , '+6140033' || lpad(n::text, 4, '0')); exception when sqlstate '22023' then null; end; end loop; end $d$$x$, 'LIMIT: many people on one link');
 select ok((select count(*) from public.friend_invites where first_name = 'Many') < 20, 'LIMIT: one link takes at most 20 a day');
-set local session_replication_role = replica; update public.friend_invites set tenant_id = pg_temp.u('aa', 1) where first_name = 'Gia'; set local session_replication_role = origin;
+-- as if this friend had joined at the other RTO (a record never moves on the live system, so the owner check is off for this one line)
+alter table public.friend_invites disable trigger a0000_tenant; set local session_replication_role = replica; update public.friend_invites set tenant_id = pg_temp.u('aa', 1) where first_name = 'Gia'; set local session_replication_role = origin; alter table public.friend_invites enable always trigger a0000_tenant;
 select throws_ok(format($$select public.friend_get(%L)$$, pg_temp.id('Gia')), 'P0002', null, 'TENANT: a friend of another organisation is not here');
 select ok(public.friend_list()::text !~ 'Gia', 'TENANT: nor in the list');
-select is((select last_run->'failed' from public.friend_settings where tenant_id is null), '[]'::jsonb, 'DAILY: no failure');
+select is((select last_run->'failed' from public.friend_settings where tenant_id = current_setting('zz.slit')::uuid), '[]'::jsonb, 'DAILY: no failure');
 select lives_ok('select public.friend_switch(false)', 'SWITCH: off again'); select throws_ok('select public.friend_list()', '42501', 'Bring a friend is switched off.', 'SWITCH: off = refuses again');
 
 select * from finish();

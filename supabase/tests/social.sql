@@ -1,6 +1,10 @@
 begin;
 -- SOCIAL (owner 2026-12-23): the rules of the Social module, part by part.
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
@@ -303,10 +307,10 @@ select is((select email from public.enrollment_students where id = '5c000000-000
 
 -- PART 6. The Inbox
 insert into public.integration_definitions(id, name, auth_type, availability, description) values ('social_meta', 'Facebook and Instagram (Social)', 'oauth2', 'available', 'x') on conflict (id) do nothing;
-insert into public.integration_connections(id, connector_id) select '5c000000-0000-0000-0000-0000000000c6', 'social_meta' where not exists (select 1 from public.integration_connections where connector_id = 'social_meta' and tenant_id is null);
+insert into public.integration_connections(id, connector_id) select '5c000000-0000-0000-0000-0000000000c6', 'social_meta' where not exists (select 1 from public.integration_connections where connector_id = 'social_meta' and tenant_id = current_setting('zz.slit')::uuid);
 delete from public.social_accounts where platform in ('facebook', 'instagram') and not exists (select 1 from public.social_post_targets t where t.account_id = social_accounts.id);
 update public.social_accounts set in_use = false where platform in ('facebook', 'instagram');
-insert into public.social_accounts(platform, connection_id, external_id, name, in_use) select p, (select id from public.integration_connections where connector_id = 'social_meta' and tenant_id is null limit 1), x, n, true from (values ('facebook', 'PG6', 'Zz Page'), ('instagram', 'IG6', '@zz')) v(p, x, n);
+insert into public.social_accounts(platform, connection_id, external_id, name, in_use) select p, (select id from public.integration_connections where connector_id = 'social_meta' and tenant_id = current_setting('zz.slit')::uuid limit 1), x, n, true from (values ('facebook', 'PG6', 'Zz Page'), ('instagram', 'IG6', '@zz')) v(p, x, n);
 create or replace function pg_temp.ev(p jsonb) returns jsonb language sql as $$ select public.social_inbox_receive(jsonb_build_array('{"platform":"facebook","account":"PG6","kind":"comment","what":"add","personId":"P1","personName":"Zz Ana","words":"How much is it?","post":"PG6_1"}'::jsonb || jsonb_build_object('at', now() - interval '1 hour') || p)) $$;
 create or replace function pg_temp.th(p_ext text) returns public.social_inbox_threads language sql as $$ select * from public.social_inbox_threads where external_id = p_ext $$;
 update public.comms_testing_mode set enabled = false;
@@ -428,7 +432,7 @@ select is((select string_agg(n::text, ',' order by d) from (select call_on d, co
 select is((select count(*)::int from public.social_leads where extract(isodow from call_on) > 5), 0, 'BRING BACK: no calls on a weekend');
 select is((select stage || ' ' || owner_id from public.social_leads where name = 'Zz Old 1'), 'new zz-social-2', 'BRING BACK: a closed one opens again with its staff member');
 select is((select call_on from public.social_leads where name = 'Zz Old 14'), null, 'BRING BACK: no consent means no call');
-select is((select lead from skyline_private.social_lead_put(null, 'Zz Old 2', '+61400001002', null, '{"campaignId":"5c000000-0000-0000-0000-000000000701"}', null)), (select id from public.social_leads where name = 'Zz Old 2'), 'CAMPAIGN: the same phone stays one lead');
+select is((select lead from skyline_private.social_lead_put(current_setting('zz.slit')::uuid, 'Zz Old 2', '+61400001002', null, '{"campaignId":"5c000000-0000-0000-0000-000000000701"}', null)), (select id from public.social_leads where name = 'Zz Old 2'), 'CAMPAIGN: the same phone stays one lead');
 update public.social_leads set stage = 'enrolled' where name = 'Zz Old 2';
 select pg_temp.be(1); select is((select (x->>'leads') || ' ' || (x->>'enrolled') from jsonb_array_elements(public.social_campaigns_list()) x where x->>'name' = 'Zz Campaign 1'), '1 1', 'CAMPAIGN: leads and enrolled are counted');
 reset role;
@@ -531,9 +535,9 @@ reset role; update public.social_settings set enabled = false; set local role an
 -- PART 11. Google reviews and Ask for a review
 reset role; update public.comms_testing_mode set enabled = false; update public.social_settings set enabled = true;
 insert into public.integration_definitions(id, name, auth_type, availability, description) values ('social_google', 'Google (Social)', 'oauth2', 'available', 'x') on conflict (id) do nothing;
-insert into public.integration_connections(id, connector_id) select '5c000000-0000-0000-0000-0000000000cb', 'social_google' where not exists (select 1 from public.integration_connections where connector_id = 'social_google' and tenant_id is null);
+insert into public.integration_connections(id, connector_id) select '5c000000-0000-0000-0000-0000000000cb', 'social_google' where not exists (select 1 from public.integration_connections where connector_id = 'social_google' and tenant_id = current_setting('zz.slit')::uuid);
 update public.social_accounts set in_use = false where platform = 'google';
-select public.social_accounts_found((select id from public.integration_connections where connector_id = 'social_google' and tenant_id is null limit 1), '[{"platform":"google","id":"accounts/1/locations/2","name":"Zz SLIT","link":"https://g.example.invalid/review"}]');
+select public.social_accounts_found((select id from public.integration_connections where connector_id = 'social_google' and tenant_id = current_setting('zz.slit')::uuid limit 1), '[{"platform":"google","id":"accounts/1/locations/2","name":"Zz SLIT","link":"https://g.example.invalid/review"}]');
 select is((select link from public.social_accounts where external_id = 'accounts/1/locations/2'), 'https://g.example.invalid/review', 'REVIEWS: the place where people write a review is saved');
 create or replace function pg_temp.ga() returns uuid language sql as $$ select id from public.social_accounts where external_id = 'accounts/1/locations/2' $$;
 create or replace function pg_temp.gr(p jsonb, p_complete boolean default true) returns integer language sql as $$ select public.social_reviews_save(pg_temp.ga(), jsonb_build_object('average', 4.5, 'total', 2, 'complete', p_complete, 'rows', p)) $$;
@@ -569,7 +573,7 @@ reset role; update public.social_settings set ask_reviews_since = now() - interv
 alter table public.course_completions disable trigger user;
 insert into public.enrollment_students(id, agency_id, full_name, email) select ('5c000000-0000-0000-0000-000000000c0' || i)::uuid, (select id from public.agencies order by id limit 1), 'Zz Done ' || i, case when i <> 3 then 'zzdone' || i || '@example.invalid' end from generate_series(1, 4) i;
 set local session_replication_role = replica;
-insert into public.course_completions(student_id, enrolment_id, course_id, kind, certificate_no, student_name, course_name, issued_at) select ('5c000000-0000-0000-0000-000000000c0' || v.i)::uuid, gen_random_uuid(), (select id from public.cms_courses where tenant_id is null limit 1), v.k, 'ZZC' || v.i || v.k, 'x', 'Zz Course', now() - v.d
+insert into public.course_completions(student_id, enrolment_id, course_id, kind, certificate_no, student_name, course_name, issued_at) select ('5c000000-0000-0000-0000-000000000c0' || v.i)::uuid, gen_random_uuid(), (select id from public.cms_courses where tenant_id = current_setting('zz.slit')::uuid limit 1), v.k, 'ZZC' || v.i || v.k, 'x', 'Zz Course', now() - v.d
   from (values (1, 'certificate', interval '2 days'), (1, 'statement', interval '3 days'), (2, 'statement', interval '2 days'), (3, 'certificate', interval '2 days'), (4, 'certificate', interval '1 hour')) v(i, k, d);
 set local session_replication_role = origin; alter table public.course_completions enable trigger user;
 insert into public.social_stops(tenant_id, contact_hash) values (null, skyline_private.social_hash('zzdone2@example.invalid')) on conflict do nothing;

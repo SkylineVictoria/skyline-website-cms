@@ -4,6 +4,10 @@ begin;
 alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 select plan(1101);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
@@ -161,6 +165,7 @@ set local role service_role;
 select is(public.notification_resolve_sender(null),'{"name":"Skyline Institute of Technology","email":"it@slit.edu.au"}'::jsonb,'legacy scope defaults to it@slit.edu.au with the Skyline name');
 reset role;
 set local role service_role;
+select pg_temp.rto('1b000000-0000-0000-0000-000000000001');
 select is(public.notification_resolve_sender('1b000000-0000-0000-0000-000000000001'),null,'an organization without a sender configuration resolves to nothing (fails safely, no platform fallback)');
 reset role;
 insert into public.notification_sender_domains(tenant_id,domain,note) values ('1b000000-0000-0000-0000-000000000001','one.example.test','test');
@@ -176,20 +181,25 @@ select throws_ok($$select public.notification_save_sender('1b000000-0000-0000-00
 select throws_ok($$select public.notification_save_sender('1b000000-0000-0000-0000-000000000001','not-an-address',null,null)$$,'22023',null,'a malformed address is rejected on save');
 select throws_ok($$select public.notification_set_sender_domain('1b000000-0000-0000-0000-000000000001','evil.example.test',true,'self-approve')$$,'42501',null,'an organization admin cannot declare a domain verified');
 select throws_ok($$select public.notification_save_sender('1b000000-0000-0000-0000-000000000002','it@one.example.test',null,null)$$,'42501',null,'an organization admin cannot change another organization sender');
+select pg_temp.rto();
 select throws_ok($$select public.notification_save_sender(null,'it@slit.edu.au',null,null)$$,'42501',null,'an organization admin cannot change the legacy sender');
 reset role;
 set local role service_role;
+select pg_temp.rto('1b000000-0000-0000-0000-000000000002');
 select is(public.notification_sender_allowed('1b000000-0000-0000-0000-000000000002','it@one.example.test'),false,'another organization cannot use this organization sender address');
 reset role;
 set local role service_role;
 select is(public.notification_resolve_sender('1b000000-0000-0000-0000-000000000002'),null,'the other organization still has no sender');
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000011';
+select pg_temp.rto();
 select throws_ok($$select public.notification_save_sender(null,'it@slit.edu.au','Mine',null)$$,'42501',null,'an agency admin cannot change sender settings');
 select throws_ok($$select public.notification_set_sender_domain(null,'evil.example.test',true,'x')$$,'42501',null,'an agency admin cannot verify domains');
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000012';
+select pg_temp.rto('1b000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.notification_save_sender('1b000000-0000-0000-0000-000000000001','it@one.example.test','Mine',null)$$,'42501',null,'an agent cannot change sender settings');
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000021';
+select pg_temp.rto('1b000000-0000-0000-0000-000000000002');
 select lives_ok($$select public.notification_set_sender_domain('1b000000-0000-0000-0000-000000000002','two.example.test',true,'verified in Postmark')$$,'a platform admin verifies a domain for an organization');
 select lives_ok($$select public.notification_save_sender('1b000000-0000-0000-0000-000000000002','it@two.example.test','Two Override','help@two.example.test')$$,'name and reply-to can be overridden');
 reset role;
@@ -198,10 +208,11 @@ select is(public.notification_resolve_sender('1b000000-0000-0000-0000-0000000000
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
+select pg_temp.rto();
 select throws_ok($$select public.notification_save_sender(null,'ceo@evil.example.test',null,null)$$,'22023',null,'SLIT admin cannot save an unverified legacy address either');
 select lives_ok($$select public.notification_save_sender(null,'admissions@slit.edu.au','Skyline Admissions',null)$$,'SLIT admin saves the legacy sender');
 reset role;
-update public.notification_sender_domains set revoked_at=now() where tenant_id is null and domain='slit.edu.au';
+update public.notification_sender_domains set revoked_at=now() where tenant_id=current_setting('zz.slit')::uuid and domain='slit.edu.au';
 set local role service_role;
 select is(public.notification_resolve_sender(null),null,'revoking the verified domain stops the sender (fails safely)');
 reset role;
@@ -213,7 +224,7 @@ select has_function('public','notification_dispatch_worker',array[]::text[],'the
 select is((select count(*)::int from cron.job),1,'exactly one cron job exists (system-tick)');
 select is((select schedule||'|'||active::text from cron.job where jobname='system-tick'),'*/5 * * * *|false','system-tick runs every 5 minutes and is inactive until the owner activates it, like the job it replaced');
 select is((select command from cron.job where jobname='system-tick'),'select public.system_tick();','the job command is only the system tick (no key, no header)');
-select ok((select prosrc !~ 'eyJ' and prosrc ~ 'vault.decrypted_secrets' and prosrc ~ 'notification_service_role_key' from pg_proc where proname='notification_dispatch_worker'),'the dispatcher reads the key from Vault and embeds no key material');
+select ok((select prosrc !~ 'eyJ' and prosrc ~ 'tenancy.vault_secrets' and prosrc ~ 'notification_service_role_key' from pg_proc where proname='notification_dispatch_worker'),'the dispatcher reads the key from Vault and embeds no key material');
 select is(public.notification_dispatch_worker(),null,'without the Vault secret the dispatcher makes no request');
 select is((select count(*)::int from cron.job where jobname in ('notification-delivery-worker','support-ticket-mail','acm-outbox','portal-document-extraction-worker',
   'public-assistant-index-worker','lms-bulk-resource-worker','signing-notifications','usi-reverify','unit-foe-fill','intake-groups')),0,'the ten polling jobs are gone (INSTANT-WORKERS)');
@@ -693,6 +704,7 @@ select throws_ok($$select public.tenant_config_validate('notifications','{"event
 select is((select count(*)::int from jsonb_object_keys(public.tenant_config_defaults('notifications')->'templates')),6,'the default templates cover all six events (with the offer letter and the reminder)');
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000020';
+select pg_temp.rto('1b000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.tenant_config_save_draft('1b000000-0000-0000-0000-000000000001','notifications','{"events":{"coe_voe_issued":{"recipients":["tenant-ops@example.test"],"notifyStudent":false}}}'::jsonb,0)$$,'a tenant administrator saves a draft with event settings');
 select is(public.tenant_config_publish('1b000000-0000-0000-0000-000000000001','notifications',0),1,'and publishes it (versioned and audited)');
 select is((public.notification_event_settings_state('1b000000-0000-0000-0000-000000000001')->'events'->'coe_voe_issued')::jsonb,'{"recipients":["tenant-ops@example.test"],"notifyAgent":true,"notifyAgencyAdmins":false,"notifyStudent":false}'::jsonb,'the tenant settings overlay the defaults for that event only');
@@ -701,7 +713,9 @@ select throws_ok($$select public.notification_event_settings_state('1b000000-000
 select throws_ok($$select public.tenant_config_save_draft('1b000000-0000-0000-0000-000000000001','notifications','{"events":{}}'::jsonb,1)$$,'42501',null,'and cannot change them');
 reset role;
 set local role service_role;
+select pg_temp.rto('1b000000-0000-0000-0000-000000000002');
 select is(public.notification_event_settings('1b000000-0000-0000-0000-000000000002','coe_voe_issued'),'{"recipients":[],"notifyAgent":true,"notifyAgencyAdmins":false,"notifyStudent":true}'::jsonb,'another organization still resolves its own defaults, never a neighbour''s recipients');
+select pg_temp.rto();
 reset role;
 -- Migration 93 (P08-06): submission PDF option and the lease-checked snapshot read.
 reset role;
@@ -747,10 +761,12 @@ set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000030';
 select throws_ok($$select public.notification_save_attachment_mode(null,'attach')$$,'42501',null,'an agent cannot change the option');
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000020';
+select pg_temp.rto('1b000000-0000-0000-0000-000000000001');
 select is(public.notification_attachment_state('1b000000-0000-0000-0000-000000000001')->>'submissionPdf','attach','an organization defaults to attaching the PDF');
 select lives_ok($$select public.notification_save_attachment_mode('1b000000-0000-0000-0000-000000000001','link')$$,'an organization administrator changes their own option');
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000011';
 select throws_ok($$select public.notification_save_attachment_mode('1b000000-0000-0000-0000-000000000001','attach')$$,'42501',null,'an agency admin cannot change another organization option');
+select pg_temp.rto();
 reset role;
 select is((select count(*)::int from public.tenant_access_audit where action='notification_attachment_mode' and details::text not like '%@%'),2,'both changes are audited without personal data');
 -- Migration 94 (P08-07): CoE / VoE issue flow, relaxed verification, invalid_recipient visibility.
@@ -1393,7 +1409,7 @@ select is(public.offer_deposit_mail_json('7a000000-0000-0000-0000-0000000000a2',
 select is(has_function_privilege('authenticated','public.offer_signing_state(uuid)','execute'),false,'offer_signing_state is not callable by signed-in users');
 select is(has_function_privilege('authenticated','public.offer_letter_deposit_paid(uuid,uuid)','execute')::text||has_function_privilege('authenticated','public.payment_apply_stripe(uuid,text,jsonb)','execute')::text||has_function_privilege('anon','public.offer_letter_accept_apply(uuid,text,text,text,jsonb)','execute')::text||has_function_privilege('authenticated','hr.sign_payment_token(uuid)','execute')::text||has_function_privilege('authenticated','public.offer_deposit_mail(uuid,text,uuid)','execute')::text,'falsefalsefalsefalsefalse','nothing a student or agent calls can mark a deposit paid, accept an offer, mint a link or queue the emails');
 select is(has_function_privilege('authenticated','public.offer_deposit_reminder_send(uuid,boolean)','execute')::text||has_function_privilege('anon','public.offer_deposit_reminder_send(uuid,boolean)','execute')::text,'truefalse','reminders are for signed-in staff and agents only');
-select ok(not exists(select 1 from pg_policies where schemaname='public' and tablename='payments' and cmd in ('INSERT','UPDATE','ALL')),'payments has no write policy for signed-in users');
+select ok(not exists(select 1 from pg_policies where schemaname='public' and tablename='payments' and cmd in ('INSERT','UPDATE','ALL') and permissive='PERMISSIVE' and roles && array['public','anon','authenticated']::name[]),'payments has no write policy for signed-in users');
 -- Leave the claim the way the suites after this one expect it (they set request.jwt.claims; a leftover request.jwt.claim.sub would win).
 set local request.jwt.claim.sub = '';
 

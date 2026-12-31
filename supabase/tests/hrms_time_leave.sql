@@ -1,11 +1,15 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 -- HRMS (Victoria): settings and timezone, public holidays, time & attendance (DST, state machine, append-only log, corrections,
 -- period lock), pay schedules and periods (fortnightly / monthly), overtime maths, leave (balances, requests, approvals, accrual
 -- on lock), timesheet approvals, the Xero export, and who may see what. Fixtures only; rolled back. Run: npx supabase test db
 -- RPCs run as role authenticated with a JWT subject (pg_temp.as); table checks run as postgres again (pg_temp.su).
-select plan(422);
+select plan(423);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
@@ -162,12 +166,18 @@ select is((select count(*) from hr.pay_periods where schedule_id in (select id f
 select is((select count(*) from hr.pay_periods where schedule_id in (select id from hr.pay_schedules where name = 'Monthly') and start_date = '2026-12-01'), 1::bigint, 'the seeded Monthly schedule starts 2026-12-01');
 
 -- ---------------------------------------------------------------- public holidays
-select is((select count(distinct holiday_date) from hr.public_holidays where state = 'VIC' and holiday_date in ('2026-01-01','2026-01-26','2026-03-09','2026-04-03','2026-04-04','2026-04-05','2026-04-06','2026-04-25','2026-06-08','2026-11-03','2026-12-25','2026-12-26','2026-12-28')), 13::bigint, 'the 13 Victorian dates of 2026 are seeded');
-select is((select count(distinct holiday_date) from hr.public_holidays where state = 'VIC' and holiday_date in ('2027-01-01','2027-01-26','2027-03-08','2027-03-26','2027-03-27','2027-03-28','2027-03-29','2027-04-25','2027-06-14','2027-11-02','2027-12-25','2027-12-26','2027-12-27','2027-12-28')), 14::bigint, 'the 14 Victorian dates of 2027 are seeded (Christmas and Boxing Day on the weekend)');
-select is((select count(*) from hr.public_holidays where status <> 'review' and holiday_date in ('2026-01-01','2026-01-26','2026-03-09','2026-04-03','2026-04-04','2026-04-05','2026-04-06','2026-04-25','2026-06-08','2026-11-03','2026-12-25','2026-12-26','2026-12-28')), 0::bigint, 'every seeded 2026 holiday waits for HR to confirm it');
-select is((select count(*) from hr.public_holidays where holiday_date in ('2026-04-27', '2027-04-26')), 0::bigint, 'ANZAC Day gets no substitute day in Victoria');
+-- the holidays this RTO sees: its own, and the official ones it has not replaced or removed (the official list is shared by every RTO)
+create temp view shown_holidays as select h.* from hr.public_holidays h where h.tenant_id = current_setting('zz.slit')::uuid or (h.tenant_id is null and not exists (select 1 from hr.holiday_hidden x where x.holiday_id = h.id and x.tenant_id = current_setting('zz.slit')::uuid));
+grant select on shown_holidays to public;
+-- the holiday-sync function hands its lists over with the server key, never the browser
+create function pg_temp.sync_finish(p_run bigint, p_result jsonb) returns jsonb language sql security definer as $f$ select public.hr_holiday_sync_finish(p_run, p_result) $f$;
+select is(has_function_privilege('authenticated', 'public.hr_holiday_sync_finish(bigint, jsonb)', 'execute'), false, 'a signed-in browser cannot hand in a holiday list itself');
+select is((select count(distinct holiday_date) from shown_holidays where state = 'VIC' and holiday_date in ('2026-01-01','2026-01-26','2026-03-09','2026-04-03','2026-04-04','2026-04-05','2026-04-06','2026-04-25','2026-06-08','2026-11-03','2026-12-25','2026-12-26','2026-12-28')), 13::bigint, 'the 13 Victorian dates of 2026 are seeded');
+select is((select count(distinct holiday_date) from shown_holidays where state = 'VIC' and holiday_date in ('2027-01-01','2027-01-26','2027-03-08','2027-03-26','2027-03-27','2027-03-28','2027-03-29','2027-04-25','2027-06-14','2027-11-02','2027-12-25','2027-12-26','2027-12-27','2027-12-28')), 14::bigint, 'the 14 Victorian dates of 2027 are seeded (Christmas and Boxing Day on the weekend)');
+select is((select count(*) from shown_holidays where status <> 'review' and holiday_date in ('2026-01-01','2026-01-26','2026-03-09','2026-04-03','2026-04-04','2026-04-05','2026-04-06','2026-04-25','2026-06-08','2026-11-03','2026-12-25','2026-12-26','2026-12-28')), 0::bigint, 'every seeded 2026 holiday waits for HR to confirm it');
+select is((select count(*) from shown_holidays where holiday_date in ('2026-04-27', '2027-04-26')), 0::bigint, 'ANZAC Day gets no substitute day in Victoria');
 select is(hr.is_public_holiday('2026-12-25'), false, 'a holiday under review does not count yet');
-insert into t select 'xmas', id::text from hr.public_holidays where holiday_date = '2026-12-25' and state = 'VIC';
+insert into t select 'xmas', id::text from shown_holidays where holiday_date = '2026-12-25' and state = 'VIC';
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select is((public.hr_admin_holiday_save(pg_temp.v('xmas'), '{"status":"confirmed"}'))->>'status', 'confirmed', 'HR confirms Christmas Day');
 select throws_ok($$select public.hr_admin_holiday_save(null, '{"date":"2026-12-25","name":"Christmas Day"}')$$, 'That holiday is already listed for this date.', 'duplicate holiday refused');
@@ -211,7 +221,7 @@ insert into t select 'unpaid', id::text from hr.leave_types where code = 'unpaid
 -- The requests are for coming days, so the dates never expire: Monday to Wednesday of the first week at least two weeks away in which
 -- those days and the next Monday are no public holidays (Melbourne's date, as the system uses).
 insert into t select 'leave_mon', min(d)::date::text from generate_series(hr.local_date(now()) + 14, hr.local_date(now()) + 120, interval '1 day') d
- where extract(isodow from d) = 1 and not exists (select 1 from hr.public_holidays h where h.holiday_date in (d::date, d::date + 1, d::date + 2, d::date + 7));
+ where extract(isodow from d) = 1 and not exists (select 1 from shown_holidays h where h.holiday_date in (d::date, d::date + 1, d::date + 2, d::date + 7));
 select is((select count(*) from hr.leave_types where is_active), 8::bigint, 'eight leave types seeded');
 select is((hr.policy_for(pg_temp.v('annual'), hr.local_date(now()))).hours_per_year, 152::numeric, 'annual leave policy: 152 hours a year');
 select pg_temp.as('b0000000-0000-0000-0000-000000000003');
@@ -380,8 +390,8 @@ create function pg_temp.vic2027(p_gf_tentative boolean) returns jsonb language s
   jsonb_build_object('date','2027-11-02','name','Melbourne Cup Day'), jsonb_build_object('date','2027-12-25','name','Christmas Day'), jsonb_build_object('date','2027-12-26','name','Boxing Day'),
   jsonb_build_object('date','2027-12-27','name','Christmas Day (additional day)'), jsonb_build_object('date','2027-12-28','name','Boxing Day (additional day)'),
   jsonb_build_object('date','2027-09-24','name','Friday before the AFL Grand Final','tentative', p_gf_tentative)) $$;
-select is((select count(*) from hr.public_holidays where source = 'seed'), 26::bigint, 'the seeded holidays are marked seed (Christmas 2026, confirmed by hand above, became manual)');
-select is((select source from hr.public_holidays where holiday_date = '2026-12-25' and state = 'VIC'), 'manual', 'a holiday edited by hand is manual');
+select is((select count(*) from shown_holidays where source = 'seed'), 26::bigint, 'the seeded holidays are marked seed (Christmas 2026, confirmed by hand above, became manual)');
+select is((select source from shown_holidays where holiday_date = '2026-12-25' and state = 'VIC'), 'manual', 'a holiday edited by hand is manual');
 select is((select count(*) from public.system_tick_tasks where task = 'hr-holiday-sync' and enabled and kind = 'weekly' and weekday = 1), 1::bigint, 'the weekly holiday sync task (system-tick) exists and is on, Mondays');
 select is(public.hr_holiday_sync_dispatch() is null, not exists (select 1 from vault.secrets where name = 'hr_retention_function_url'), 'the dispatcher calls nothing without the Vault secrets (and queues one pg_net call with them)');
 update hr.public_holidays set name = 'Kings Birthday (old wording)' where holiday_date = '2026-06-08' and state = 'VIC';
@@ -392,15 +402,15 @@ select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 insert into t select 'run1', (public.hr_holiday_sync_begin())->>'id';
 select is((public.hr_admin_holiday_sync_status())->'lastRun'->>'status', 'running', 'a started sync is running');
 select throws_ok($$select public.hr_holiday_sync_begin()$$, 'A holiday sync is already running. Try again in a few minutes.', 'a second sync cannot start meanwhile');
-insert into t select 'r1', (public.hr_holiday_sync_finish(pg_temp.n('run1'), jsonb_build_object('ok', true, 'years', jsonb_build_object('2026', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2026(true))))))::text;
+insert into t select 'r1', (pg_temp.sync_finish(pg_temp.n('run1'), jsonb_build_object('ok', true, 'years', jsonb_build_object('2026', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2026(true))))))::text;
 select is((select v::jsonb->>'status' from t where k = 'r1'), 'ok', 'the first sync succeeds');
-select is((select (v::jsonb->>'inserted') || '/' || (v::jsonb->>'updated') || '/' || (v::jsonb->>'keptManual') || '/' || (v::jsonb->>'demoted') from t where k = 'r1'), '1/12/1/0', 'Grand Final Friday added; 12 seeds adopted and confirmed; hand-confirmed Christmas kept; nothing demoted');
+select is((select (v::jsonb->>'inserted') || '/' || (v::jsonb->>'updated') || '/' || (v::jsonb->>'keptManual') || '/' || (v::jsonb->>'demoted') from t where k = 'r1'), '1/13/0/0', 'Grand Final Friday added; 13 official seeds adopted and confirmed (the RTO''s own confirmed Christmas is its own copy, checked below); nothing demoted');
 select pg_temp.su();
-select is((select count(*) from hr.public_holidays where state = 'VIC' and not is_optional and extract(year from holiday_date) = 2026 and holiday_date <> pg_temp.d('p_oct_start') + 1), 14::bigint, 'no duplicate rows: 14 dates for 2026');
-select is((select name || '/' || source || '/' || status || '/' || sync_source from hr.public_holidays where holiday_date = '2026-06-08'), 'King''s Birthday/api/confirmed/nager', 'a seed adopts the official name, becomes api and confirmed');
-select is((select name || '/' || source || '/' || status from hr.public_holidays where holiday_date = '2026-12-25'), 'Christmas Day/manual/confirmed', 'the hand-confirmed row is untouched');
-select is((select note from hr.public_holidays where holiday_date = '2026-11-03'), 'First Tuesday in November', 'a note from the source replaces the seed note');
-select is((select status || '/' || source from hr.public_holidays where holiday_date = '2026-09-25'), 'confirmed/api', 'Grand Final Friday is confirmed automatically');
+select is((select count(*) from shown_holidays where state = 'VIC' and not is_optional and extract(year from holiday_date) = 2026 and holiday_date <> pg_temp.d('p_oct_start') + 1), 14::bigint, 'no duplicate rows: 14 dates for 2026');
+select is((select name || '/' || source || '/' || status || '/' || sync_source from shown_holidays where holiday_date = '2026-06-08'), 'King''s Birthday/api/confirmed/nager', 'a seed adopts the official name, becomes api and confirmed');
+select is((select name || '/' || source || '/' || status from shown_holidays where holiday_date = '2026-12-25'), 'Christmas Day/manual/confirmed', 'the hand-confirmed row is untouched');
+select is((select note from shown_holidays where holiday_date = '2026-11-03'), 'First Tuesday in November', 'a note from the source replaces the seed note');
+select is((select status || '/' || source from shown_holidays where holiday_date = '2026-09-25'), 'confirmed/api', 'Grand Final Friday is confirmed automatically');
 select is(hr.is_public_holiday('2026-09-25'), true, 'and it counts');
 -- The service role (the cron job) may run a sync too; the same list again changes nothing; 2027 arrives with a tentative Grand Final Friday.
 select pg_temp.svc();
@@ -408,33 +418,33 @@ insert into t select 'run2', (public.hr_holiday_sync_begin())->>'id';
 select pg_temp.su();
 select is((select triggered_by from hr.holiday_sync_runs where id = pg_temp.n('run2')), 'cron', 'the service role starts a cron run');
 select pg_temp.svc();
-insert into t select 'r2', (public.hr_holiday_sync_finish(pg_temp.n('run2'), jsonb_build_object('ok', true, 'years', jsonb_build_object(
+insert into t select 'r2', (pg_temp.sync_finish(pg_temp.n('run2'), jsonb_build_object('ok', true, 'years', jsonb_build_object(
  '2026', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2026(true)), '2027', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2027(true))))))::text;
 select pg_temp.su();
-select is((select (v::jsonb->>'inserted') || '/' || (v::jsonb->>'updated') || '/' || (v::jsonb->>'unchanged') || '/' || (v::jsonb->>'keptManual') from t where k = 'r2'), '1/14/13/1', 'second run: 2026 unchanged (13 api rows, Christmas kept), 2027 seeds adopted, tentative Grand Final Friday added');
-select is((select status || '/' || left(note, 14) from hr.public_holidays where holiday_date = '2027-09-24'), 'review/Tentative date', 'a tentative date waits at review');
+select is((select (v::jsonb->>'inserted') || '/' || (v::jsonb->>'updated') || '/' || (v::jsonb->>'unchanged') || '/' || (v::jsonb->>'keptManual') from t where k = 'r2'), '1/14/14/0', 'second run: 2026 unchanged (14 official rows; the RTO''s own confirmed Christmas is its own copy, kept), 2027 seeds adopted, tentative Grand Final Friday added');
+select is((select status || '/' || left(note, 14) from shown_holidays where holiday_date = '2027-09-24'), 'review/Tentative date', 'a tentative date waits at review');
 select is(hr.is_public_holiday('2027-03-29'), true, 'Easter Monday 2027 is confirmed by the sync');
 -- The source drops 2026 Grand Final Friday and declares 2027: demote (never delete) and promote.
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 insert into t select 'run3', (public.hr_holiday_sync_begin())->>'id';
-insert into t select 'r3', (public.hr_holiday_sync_finish(pg_temp.n('run3'), jsonb_build_object('ok', true, 'years', jsonb_build_object(
+insert into t select 'r3', (pg_temp.sync_finish(pg_temp.n('run3'), jsonb_build_object('ok', true, 'years', jsonb_build_object(
  '2026', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2026(false)), '2027', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2027(false))))))::text;
 select pg_temp.su();
 select is((select (v::jsonb->>'demoted') || '/' || (v::jsonb->>'updated') from t where k = 'r3'), '1/1', 'one row demoted, one promoted');
-select is((select status || '/' || left(note, 24) from hr.public_holidays where holiday_date = '2026-09-25'), 'review/Not in the nager list on', 'a holiday the source no longer lists goes back to review with a note, not deleted');
-select is((select status || '/' || note from hr.public_holidays where holiday_date = '2027-09-24'), 'confirmed/', 'a declared date is confirmed and the tentative note is cleared');
+select is((select status || '/' || left(note, 24) from shown_holidays where holiday_date = '2026-09-25'), 'review/Not in the nager list on', 'a holiday the source no longer lists goes back to review with a note, not deleted');
+select is((select status || '/' || note from shown_holidays where holiday_date = '2027-09-24'), 'confirmed/', 'a declared date is confirmed and the tentative note is cleared');
 -- A failed fetch changes nothing; a year that fails is recorded while the other is applied.
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 insert into t select 'run4', (public.hr_holiday_sync_begin())->>'id';
-insert into t select 'r4', (public.hr_holiday_sync_finish(pg_temp.n('run4'), jsonb_build_object('ok', false, 'error', 'data.gov.au: timeout; Nager.Date: 503')))::text;
+insert into t select 'r4', (pg_temp.sync_finish(pg_temp.n('run4'), jsonb_build_object('ok', false, 'error', 'data.gov.au: timeout; Nager.Date: 503')))::text;
 select is((select v::jsonb->>'status' || '/' || (v::jsonb->>'error') from t where k = 'r4'), 'failed/data.gov.au: timeout; Nager.Date: 503', 'a failed sync is recorded with its reason');
 select is((public.hr_admin_holiday_sync_status())->'lastOk'->>'id', pg_temp.n('run3')::text, 'the last successful run is still run 3');
 insert into t select 'run5', (public.hr_holiday_sync_begin())->>'id';
-insert into t select 'r5', (public.hr_holiday_sync_finish(pg_temp.n('run5'), jsonb_build_object('ok', true, 'years', jsonb_build_object('2026', jsonb_build_object('error', 'both sources down'), '2027', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2027(false))))))::text;
+insert into t select 'r5', (pg_temp.sync_finish(pg_temp.n('run5'), jsonb_build_object('ok', true, 'years', jsonb_build_object('2026', jsonb_build_object('error', 'both sources down'), '2027', jsonb_build_object('source', 'nager', 'holidays', pg_temp.vic2027(false))))))::text;
 select is((select v::jsonb->>'status' || '/' || (v::jsonb->'errors'->>'2026') from t where k = 'r5'), 'ok/both sources down', 'a year that could not be read is recorded while the other is applied');
 select pg_temp.su();
-select is((select count(*) from hr.public_holidays where state = 'VIC' and not is_optional and extract(year from holiday_date) = 2026 and holiday_date <> pg_temp.d('p_oct_start') + 1), 14::bigint, 'five runs later there are still 14 rows for 2026');
-select is((select count(*) from hr.public_holidays where source = 'seed'), 0::bigint, 'every seed was adopted');
+select is((select count(*) from shown_holidays where state = 'VIC' and not is_optional and extract(year from holiday_date) = 2026 and holiday_date <> pg_temp.d('p_oct_start') + 1), 14::bigint, 'five runs later there are still 14 rows for 2026');
+select is((select count(*) from shown_holidays where source = 'seed'), 0::bigint, 'every seed was adopted');
 
 -- ---------------------------------------------------------------- holidays by hand: several at once, ranges, import, protection
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
@@ -446,14 +456,14 @@ insert into t select 'added', (public.hr_admin_holidays_add('[{"name":"Festival 
 select is((select (v::jsonb->>'inserted') || '/' || jsonb_array_length(v::jsonb->'holidays') from t where k = 'added'), '4/4', 'a two-day range and two single days make four rows');
 select lives_ok($$select public.hr_admin_holidays_import('[{"date":"2027-12-24","name":"Christmas Eve","isOptional":true}]'::jsonb, 'confirmed')$$, 'the Excel import still works and keeps its Optional column');
 select pg_temp.su();
-select is((select count(*) from hr.public_holidays where is_optional and extract(year from holiday_date) = 2027), 4::bigint, 'four optional days in 2027 (two-day festival, Lab Day, imported Christmas Eve)');
-select is((select string_agg(source || '/' || status, ',') from hr.public_holidays where name = 'Festival of Lights'), 'manual/confirmed,manual/confirmed', 'hand entries are manual and confirmed');
-select is((select status from hr.public_holidays where name = 'Founders Day'), 'review', 'a public day may be added at review');
-select is((select source || '/' || is_optional::text from hr.public_holidays where name = 'Christmas Eve'), 'import/true', 'imported rows are import, optional when the column says so');
-insert into t select 'fol1', id::text from hr.public_holidays where name = 'Festival of Lights' and holiday_date = '2027-04-05';
-insert into t select 'fol2', id::text from hr.public_holidays where name = 'Festival of Lights' and holiday_date = '2027-04-06';
-insert into t select 'labday', id::text from hr.public_holidays where name = 'Lab Day';
-insert into t select 'founders', id::text from hr.public_holidays where name = 'Founders Day';
+select is((select count(*) from shown_holidays where is_optional and extract(year from holiday_date) = 2027), 4::bigint, 'four optional days in 2027 (two-day festival, Lab Day, imported Christmas Eve)');
+select is((select string_agg(source || '/' || status, ',') from shown_holidays where name = 'Festival of Lights'), 'manual/confirmed,manual/confirmed', 'hand entries are manual and confirmed');
+select is((select status from shown_holidays where name = 'Founders Day'), 'review', 'a public day may be added at review');
+select is((select source || '/' || is_optional::text from shown_holidays where name = 'Christmas Eve'), 'import/true', 'imported rows are import, optional when the column says so');
+insert into t select 'fol1', id::text from shown_holidays where name = 'Festival of Lights' and holiday_date = '2027-04-05';
+insert into t select 'fol2', id::text from shown_holidays where name = 'Festival of Lights' and holiday_date = '2027-04-06';
+insert into t select 'labday', id::text from shown_holidays where name = 'Lab Day';
+insert into t select 'founders', id::text from shown_holidays where name = 'Founders Day';
 insert into t select 'p_dst27', p.id::text from hr.pay_periods p where p.schedule_id = pg_temp.v('fn') and date '2027-04-04' between p.start_date and p.end_date;
 
 -- ---------------------------------------------------------------- optional holidays: allowance, picks, approvals, limit
@@ -541,7 +551,7 @@ select is((select count(*) from jsonb_array_elements(v::jsonb->'lines') l where 
 select is((select (v::jsonb->>'csv') like '%2027-04-03,"Ordinary",7.00,%' and (v::jsonb->>'csv') like '%"Optional Holiday"%' from t where k = 'xdst'), true, 'the CSV dates the night shift on its start day and names the optional pay item');
 select throws_ok($$select public.hr_admin_holiday_save(pg_temp.v('fol1'), '{"isOptional":false}')$$, 'Employees have picked this optional holiday. Cancel those requests before making it a public holiday.', 'a picked optional day cannot be turned public');
 select pg_temp.su();
-select is((select count(*) from hr.public_holidays where is_optional and source = 'manual' and extract(year from holiday_date) = 2027), 3::bigint, 'the syncs never touched the optional days');
+select is((select count(*) from shown_holidays where is_optional and source = 'manual' and extract(year from holiday_date) = 2027), 3::bigint, 'the syncs never touched the optional days');
 
 -- ---------------------------------------------------------------- HR-CASUAL-LEAVE (owner 2026-12-30): casual staff build up no paid annual or personal leave
 -- One fortnight, 9 to 22 November 2026 (anchor 2026-01-05). Cas is casual, Par part time, Ful full time, Mix full time until 15 November and casual from the 16th,
@@ -596,7 +606,7 @@ select pg_temp.su();
 select is(pg_temp.everyone(), (select v from t where k = 'cas_all'), 'locked again: the same leave for everybody, each day with the job type of that day');
 
 -- giving leave
-insert into t select 'cas_day', min(d)::date::text from generate_series(hr.local_date(now()) + 30, hr.local_date(now()) + 60, interval '1 day') d where extract(isodow from d) = 1 and not exists (select 1 from hr.public_holidays h where h.holiday_date between d::date and d::date + 6);
+insert into t select 'cas_day', min(d)::date::text from generate_series(hr.local_date(now()) + 30, hr.local_date(now()) + 60, interval '1 day') d where extract(isodow from d) = 1 and not exists (select 1 from shown_holidays h where h.holiday_date between d::date and d::date + 6);
 create function pg_temp.off(n integer, p_type text, p_plus integer, p_hours numeric) returns text language plpgsql as $$
 begin
   return public.hr_admin_leave_add(pg_temp.c(n), jsonb_build_object('leaveTypeId', pg_temp.v(p_type), 'startDate', pg_temp.d('cas_day') + p_plus, 'unit', 'hours', 'quantity', p_hours))->>'status';
@@ -823,7 +833,7 @@ select is(public.hr_admin_emp_get(pg_temp.j(1))->>'status', 'inactive', '...inac
 select public.hr_admin_staff_activate(pg_temp.j(1));
 -- leave and hours after the last day, and what still waits
 select pg_temp.su();
-insert into t select 'j_mon', min(d)::date::text from generate_series(pg_temp.d('j_today') + 7, pg_temp.d('j_today') + 60, interval '1 day') d where extract(isodow from d) = 1 and not exists (select 1 from hr.public_holidays h where h.holiday_date between d::date and d::date + 13);
+insert into t select 'j_mon', min(d)::date::text from generate_series(pg_temp.d('j_today') + 7, pg_temp.d('j_today') + 60, interval '1 day') d where extract(isodow from d) = 1 and not exists (select 1 from shown_holidays h where h.holiday_date between d::date and d::date + 13);
 insert into t select 'j_ask', hr.leave_request_create(pg_temp.j(1), jsonb_build_object('leaveTypeId', pg_temp.v('cas_unpaid'), 'startDate', pg_temp.d('j_mon') + 3, 'endDate', pg_temp.d('j_mon') + 4), false)::text;
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select is((select (x->'leave'->0->>'status') || ' ' || (x->'leave'->0->>'after') || ' ' || jsonb_array_length(x->'leave') from (select public.hr_admin_staff_leaving_preview(pg_temp.j(1), pg_temp.d('j_mon') + 1) x) q), 'pending true 1', 'leave that still waits is shown before saving');

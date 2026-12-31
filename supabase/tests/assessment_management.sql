@@ -5,6 +5,10 @@ alter table public.cms_courses alter column duration set default '52 weeks';
 update public.unit_delivery_settings set active_from = 'infinity';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
@@ -88,7 +92,9 @@ insert into public.intake_enrolments(intake_id, student_id, study_reason_code) v
 select set_config('rto.carry_over_planning', '', true);
 -- a second institution with its own course (tenant isolation)
 insert into public.tenants(id, slug, name) values ('15000000-0000-0000-0000-000000000002', 'asm-other', 'Other Institute');
+select pg_temp.rto('15000000-0000-0000-0000-000000000002');
 insert into public.cms_courses(id, slug, code, name, status, tenant_id, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('course-asm-other', 'asm-other-course', 'ASM202', 'Other Course', 'Draft', '15000000-0000-0000-0000-000000000002', 'Face to Face', '0403', '331212', 'Certificate III');
+select pg_temp.rto();
 
 create function pg_temp.as_user(p uuid) returns void language plpgsql as $$
 begin perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true); end $$;
@@ -130,7 +136,7 @@ select pg_temp.put('el_e', (select v->>'id' from jsonb_array_elements(pg_temp.s(
 select pg_temp.put('assessment', (public.asm_admin('assessment_create', jsonb_build_object('courseId', 'course-asm-test', 'unitId', 'unit-asm-1', 'code', 'ASMU1-A1', 'title', 'Work safely: knowledge and practical')))::jsonb->>'id');
 select ok(pg_temp.v('assessment') is not null, 'an assessment is created on course > unit');
 select is((select count(*)::int from public.asm_versions where assessment_id = pg_temp.v('assessment') and status = 'draft'), 1, 'it starts with one draft version');
-select is((select tenant_id from public.asm_assessments where id = pg_temp.v('assessment')), null, 'the legacy course binds the legacy (null) tenant');
+select is((select tenant_id from public.asm_assessments where id = pg_temp.v('assessment')), current_setting('zz.slit')::uuid, 'the assessment takes the RTO of its course (it was the legacy null tenant before every record had an owner)');
 
 -- the workbook PDF template: the file under the assessment, then the template on the draft (no PDF, no publishing)
 select is((public.asm_admin('version_publish', jsonb_build_object('assessmentId', pg_temp.v('assessment'))))->'errors'->0->>'message', 'Upload the workbook PDF before publishing.', 'P4 nothing publishes without the workbook PDF');
@@ -427,10 +433,12 @@ select set_config('qualification.undo', '', true);
 select is((select count(*)::int from public.asm_notifications where recipient_auth_user = 'a5000000-0000-0000-0000-000000000013' and event = 'reassigned'), 1, 'a student who joins is told about the open assessment');
 
 -- ---------------------------------------------------------------- tenant isolation (D-03)
+select pg_temp.rto('15000000-0000-0000-0000-000000000002');
 insert into public.asm_assessments(course_id, title) values ('course-asm-other', 'Other institute assessment');
 select is((select tenant_id from public.asm_assessments where course_id = 'course-asm-other'), '15000000-0000-0000-0000-000000000002', 'rows take the tenant of their course');
 select throws_ok($$insert into public.asm_assessments(course_id, title, tenant_id) values ('course-asm-other', 'Wrong tenant', '00000000-0000-0000-0000-000000000009')$$, '23503', null, 'a client-supplied tenant that differs from the course is refused');
 select throws_ok(format($$update public.asm_assessments set tenant_id = null where course_id = 'course-asm-other'$$), '42501', null, 'tenant ownership is immutable');
+select pg_temp.rto();
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select is((select count(*)::int from public.asm_assessments where course_id = 'course-asm-other'), 0, 'the legacy institution admin does not see the other tenant''s assessment');
 select is((select count(*)::int from public.asm_assessments where course_id = 'course-asm-test'), 2, 'but sees their own');
@@ -493,7 +501,9 @@ select is(public.asm_evidence_path_readable(pg_temp.s('attempt2') || '/q_file/x.
 select is(public.asm_evidence_path_writable(pg_temp.s('attempt') || '/assessor/x.pdf'), false, 'T2 the G2 trainer cannot upload assessor files on G1');
 -- tenant 2 (Other Institute, its own domain) with the same CMS admin login
 select pg_temp.as_postgres();
+select pg_temp.rto(''); -- from here the web address of the request chooses the RTO, as on the live site
 insert into public.tenant_domains(hostname, tenant_id, verified_at, verification_evidence) values ('other.asm.example.test', '15000000-0000-0000-0000-000000000002', now(), 'test');
+insert into public.tenant_memberships(tenant_id, auth_user_id, role, active) values ('15000000-0000-0000-0000-000000000002', 'a5000000-0000-0000-0000-000000000001', 'tenant_admin', true); -- the same person is an Admin at both
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select set_config('request.headers', '{"x-tenant-domain":"other.asm.example.test"}', true);
 select is(public.tenant_scope('15000000-0000-0000-0000-000000000002'), true, 'T2 the admin acts inside tenant 2 under its domain');
@@ -522,26 +532,27 @@ select is(jsonb_array_length(public.asm_calendar(date '2026-01-01', date '2026-1
 select pg_temp.put('other_as', (public.asm_admin('assessment_create', '{"courseId":"course-asm-other","title":"Other tenant assessment"}'))->>'id');
 select is((select tenant_id from public.asm_assessments where id = pg_temp.v('other_as')), '15000000-0000-0000-0000-000000000002', 'T2 tenant 2 admin creates inside tenant 2');
 select is(jsonb_array_length(public.asm_admin('assessment_list')), 2, 'T2 and sees only tenant 2 assessments');
-select set_config('request.headers', '', true);
+select set_config('request.headers', '', true); select pg_temp.rto();
 select throws_ok(format($$select public.asm_admin('assessment_get', '{"id":"%s"}')$$, pg_temp.v('other_as')), 'P0002', null, 'T2 the tenant 1 admin cannot read tenant 2''s assessment by id');
 select throws_ok(format($$select public.asm_admin('draft_save', '{"assessmentId":"%s","definition":{"tasks":[]}}')$$, pg_temp.v('other_as')), 'P0002', null, 'T2 nor edit it');
 select throws_ok($$select public.asm_admin('assessment_create', '{"courseId":"course-asm-other","title":"Cross"}')$$, 'P0002', null, 'T2 nor create on tenant 2''s course');
 select is((select count(*)::int from jsonb_array_elements(public.asm_admin('assessment_list')) x where x->>'id' = pg_temp.s('other_as')), 0, 'T2 the tenant 1 list omits tenant 2');
 -- a tenant 1 student and trainer under tenant 2's domain see nothing
+select pg_temp.rto('');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select set_config('request.headers', '{"x-tenant-domain":"other.asm.example.test"}', true);
-select is(jsonb_array_length(public.asm_student('my_assessments')), 0, 'T2 a tenant 1 student under tenant 2''s domain has no assessments');
-select throws_ok(format($$select public.asm_student('draft_save', '{"attemptId":"%s","responses":{}}')$$, pg_temp.v('draftA')), 'P0002', null, 'T2 and cannot reach their own draft from there');
+select throws_ok($$select public.asm_student('my_assessments')$$, '42501', 'Only a signed-in student can do this', 'T2 a tenant 1 student is no student under tenant 2''s domain (refused, not an empty list)');
+select throws_ok(format($$select public.asm_student('draft_save', '{"attemptId":"%s","responses":{}}')$$, pg_temp.v('draftA')), '42501', 'Only a signed-in student can do this', 'T2 and cannot reach their own draft from there');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
-select is(jsonb_array_length(public.asm_trainer('my_assignments')), 0, 'T2 a tenant 1 trainer under tenant 2''s domain has no assignments');
+select throws_ok($$select public.asm_trainer('my_assignments')$$, '42501', 'Only active staff can assess', 'T2 a tenant 1 trainer is no staff member under tenant 2''s domain (refused, not an empty list)');
 select throws_ok(format($$select public.asm_trainer('attempt_get', '{"id":"%s"}')$$, pg_temp.v('attempt2')), '42501', null, 'T2 and cannot open their own batch''s attempt from there');
-select set_config('request.headers', '', true);
+select set_config('request.headers', '', true); select pg_temp.rto();
 select pg_temp.as_postgres();
 
 -- ---------------------------------------------------------------- hardening T3 (20261113460000, D-22): who may mark and sign off
 -- Tom (trainer B) is on batch G2 but holds no trainer role; Tara (trainer A) holds it. require_trainer_role defaults to true.
 select pg_temp.as_postgres();
-select is((select require_trainer_role from public.asm_settings where tenant_id is null), true, 'T3 require_trainer_role defaults to true');
+select is((select require_trainer_role from public.asm_settings where tenant_id = current_setting('zz.slit')::uuid), true, 'T3 require_trainer_role defaults to true');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select is((public.asm_admin('assignment_create', jsonb_build_object('assessmentId', pg_temp.v('assessment'), 'versionId', pg_temp.v('v1'), 'batchIds', jsonb_build_array('f5000000-0000-0000-0000-000000000012'), 'dueAt', now() + interval '14 days', 'lateUntil', now() + interval '21 days')))->>'created', '1', 'T3 version 1 is assigned to batch G2');
 select pg_temp.put('assignment2', (select id::text from public.asm_assignments where version_id = pg_temp.v('v1') and intake_id = 'f5000000-0000-0000-0000-000000000012'));
@@ -1065,7 +1076,7 @@ insert into public.intake_class_times(intake_id, weekday, slot, start_time, end_
  ('f5000000-0000-0000-0000-000000000011', 7, 'morning', '09:00', '13:00', 'assessment');
 insert into hr.public_holidays(holiday_date, name, status)
  select date '2026-01-26', 'Australia Day', 'confirmed' where not exists(select 1 from hr.public_holidays where holiday_date = date '2026-01-26' and status = 'confirmed' and not is_optional)
- on conflict (state, holiday_date, name) do update set status = 'confirmed', is_optional = false; -- a synced row still under review counts as confirmed here
+ on conflict (tenant_id, state, holiday_date, name) do update set status = 'confirmed', is_optional = false; -- a synced row still under review counts as confirmed here
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000002');
 select throws_ok($$select public.rto_class_sessions_generate('f5000000-0000-0000-0000-000000000011')$$, '42501', null, 'CLS an editor who is not an RTO Manager cannot generate classes');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
@@ -1159,7 +1170,8 @@ select is(pg_temp.unit_try('AURTTF101', 'AURETR123'), 'This workbook is for AURT
 select is(pg_temp.unit_try('AURTTK002', 'AURTTK102'), 'This workbook is for AURTTK002. You chose AURTTK102. Upload the right file or switch to AURTTK002.', 'UNIT another release is another unit');
 select is(pg_temp.unit_try(null, 'AURTTK102'), 'No unit code could be read in this workbook. Show the page where it is printed.', 'UNIT no code read: not saved');
 select is(pg_temp.unit_try('aurttk102', 'AURTTK102'), 'saved', 'UNIT the same code is saved');
-select throws_ok($$insert into public.asm_assessments(course_id, unit_id, title) select c.id, u.id, 'Zz' from public.cms_course_units u join public.cms_courses c on c.id <> u.course_id limit 1$$, '22023', 'The unit does not belong to the course', 'UNIT a unit of another course is refused');
+insert into public.cms_courses(id, slug, code, name, status) values ('course-asm-second', 'asm-second-course', 'ASM303', 'Second Course', 'Draft'); -- another course of the same RTO
+select throws_ok($$insert into public.asm_assessments(course_id, unit_id, title) select c.id, u.id, 'Zz' from public.cms_course_units u join public.cms_courses own on own.id = u.course_id join public.cms_courses c on c.id <> own.id and c.tenant_id = own.tenant_id and c.tenant_id = tenancy.ctx() limit 1$$, '22023', 'The unit does not belong to the course', 'UNIT a unit of another course is refused');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select throws_ok(format($$select public.asm_import_unit_check('%s', '{"kind":"switched"}')$$, pg_temp.v('assessment')), '42501', null, 'UNIT a student cannot record a unit decision');
 select pg_temp.as_postgres();

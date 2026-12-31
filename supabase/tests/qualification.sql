@@ -3,6 +3,10 @@ begin;
 alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
+-- One database, many RTOs: this suite's made-up records, staff and files belong to SLIT, also those written with the triggers off; pg_temp.rto('<id>') names another RTO for the lines after it, pg_temp.rto('') none (each row then follows its parent), pg_temp.rto() goes back to SLIT. All of it is rolled back.
+do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
+create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
+create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
 -- QUALIFICATION (20261128003517): the course enrolment record (intake_enrolments) as the Qualification: statuses and allowed moves,
 -- resume date, completion needs every unit result, append-only history, PRISMS / refund / manual placement tasks, creation from an
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
@@ -846,6 +850,7 @@ insert into public.course_intakes(id, course_id, start_date, end_date, label, on
  ('f6000000-0000-0000-0000-000000000ce3', 'course-q-ce3', pg_temp.today() - 30, null, 'QCE3', true, 'coe', true, 'open');
 insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment, included_in_total, refundable) select 'course-q-ce' || n, k, k, 50000, 'gst_free', true, false from generate_series(1, 3) n, unnest(array['material', 'tuition']) k;
 -- the owner's example: the course before ends 1 Dec; a unit runs 25 Nov to 11 Dec; the next units start 7, 8, 14 and 15 days after the end
+insert into public.course_coe_timetables(course_id, start_date) values ('course-q-ce2', '2027-11-25') on conflict do nothing; -- the calendar the dates below belong to
 insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values
  ('course-q-ce2', 1, 'unit-q-ce2a', 2, 1, '2027-11-25', '2027-12-11'), ('course-q-ce2', 1, 'unit-q-ce2b', 1, 2, '2027-12-07', '2027-12-13'), ('course-q-ce2', 1, 'unit-q-ce2c', 1, 3, '2027-12-08', '2027-12-13'),
  ('course-q-ce2', 2, 'unit-q-ce2a', 1, 4, '2027-12-14', '2027-12-14'), ('course-q-ce2', 2, 'unit-q-ce2b', 1, 5, '2027-12-15', '2027-12-21'), ('course-q-ce2', 2, 'unit-q-ce2c', 1, 6, '2029-02-05', '2029-02-11');

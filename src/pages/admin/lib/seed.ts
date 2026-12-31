@@ -3,6 +3,7 @@ import { courseDetails } from "@/data/courseDetails";
 import { courseUnits } from "@/data/courseUnits";
 import { site, navigation as publicNav } from "@/data/site";
 import { socialIconFor } from "@/lib/socialPlatforms";
+import { otherRto, rto } from "@/lib/rto";
 import { contentPages, formsPoliciesPage, type Block } from "@/data/pages";
 import { enrolSections, agentSections, type AppFieldType, type AppSection } from "@/data/applicationForms";
 import { defaultUsers } from "./authContext";
@@ -597,7 +598,24 @@ const seedFooter = {
   showAcknowledgement: true,
 };
 
+/**
+ * MULTI-TENANT: what the CMS holds before the server has answered. The built-in website content is the first organisation's; every other organisation
+ * starts from its own name and numbers and empty lists, so no screen ever shows another organisation's name, not even while it loads.
+ */
+function ownStart(): AdminData {
+  const own = rto();
+  return {
+    settings: {
+      name: own.name, shortName: own.short, logo: own.logo, favicon: own.favicon, phone: own.phone, email: own.email, admissionsEmail: own.admissionsEmail,
+      address: own.address, rto: own.rto, cricos: own.cricos, signInUrl: "", homeHeroImages: [], homeAboutImage: "", social: [],
+    },
+    courses: [], pages: [], navigation: [], footer: { about: "", quickLinksTitle: "", studentLinksTitle: "", acknowledgement: "", copyright: "", showAcknowledgement: false },
+    forms: [], media: [], documents: [], links: [], seo: [], users: [], activity: [], revisions: [],
+  };
+}
+
 export function buildSeed(): AdminData {
+  if (otherRto()) return ownStart();
   return {
     settings: {
       name: site.name,

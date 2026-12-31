@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_PORT } from "./env";
-import { PASSWORD, authLanding, choose, createAdmin, createAuthUser, latestLink, person, selectOf, signInThroughTheForm, sql } from "./support";
+import { PASSWORD, authLanding, choose, createAdmin, createAuthUser, latestLink, person, selectOf, signInAsAdmin, signInThroughTheForm, sql, words } from "./support";
 
 /** MULTI-TENANT: the platform area and what an organisation sees of it. Every organisation here is made up and has its own *.localhost address. */
 const at = (host: string, path = "/") => `http://${host}:${E2E_PORT}${path}`;
@@ -121,4 +121,19 @@ test("PLATFORM: an organisation is set up, its first administrator signs in, a p
   await office.getByTestId("organisation-switcher").getByRole("button", { name: second.name }).click();
   await expect(office).toHaveURL(new RegExp(`${second.host}:${E2E_PORT}/admin`), { timeout: 60_000 });
   await expect(office.getByRole("navigation").first()).toBeVisible({ timeout: 30_000 });
+});
+
+test("SLOW-START: while the CMS is still loading, the screen already says this organisation's name and never another's", async ({ page }) => {
+  const admin = await createAdmin("slow-start"), own = words("SLIT");
+  await signInAsAdmin(page, admin.email);
+  let release = () => {}; const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/rest/v1/rpc/cms_admin_snapshot*", async (route) => { await held; await route.continue(); });
+  await page.goto("/admin/settings/attendance");
+  await expect(page.locator(".admin-nav-name").first()).toBeVisible({ timeout: 60_000 });
+  if (own !== "SLIT") {
+    await expect(page.locator(".admin-nav-name").first()).toContainText(own);
+    expect(await page.locator("body").innerText()).not.toMatch(/skyline|slit/i);
+  } else await expect(page.locator(".admin-nav-name").first()).toContainText("Skyline");
+  release();
+  await expect(page.getByTestId("attendance-settings")).toBeVisible({ timeout: 60_000 });
 });

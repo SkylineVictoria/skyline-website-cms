@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 105 tests: 102 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 107 tests: 104 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -53,6 +53,7 @@ Totals: 105 tests: 102 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
 | all | - | SQL suite xero_exchange | PASS | 461 of 461 |
 | all | - | Order test: main's database with made-up rows in 670 tables, then the 50 migrations of this branch in order | PASS | order-test.mjs in the main lab: 50 of 50 ran, no row lost, 6,322 rows belong to SLIT, 0 without an owner |
 | all | - | Fresh lab with every migration of the branch, then all 34 database suites | PASS | 1,452 migrations; one known case fails (phase2_authorization_red 117, on main too); two tests that failed only around New Year corrected |
+| all 3 RTOs (BRANCH) | - | Processing time of the edge functions, from the BRANCH's own log of the last 24 hours | PASS | 64 functions, none stopped for using too much; highest 0.69 s of the 2 s allowed (document-signing) |
 
 ## Security
 | RTO | Role | Test | Result | Evidence |
@@ -71,6 +72,7 @@ Totals: 105 tests: 102 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
 | All | Admin, agent, student, trainer, visitor | Search, lists and exports asked for the people of the other two organisations, on the own and the other address | PASS | BRANCH, 25 search functions and 4 exports, 7,156 requests, 0 answers with another organisation's people; own people found |
 | All | Admin, agent, student, trainer, visitor | Private files of another organisation: signed link, download, public address, picture service, details, copy, list | PASS | BRANCH, 8 doors, every one refused or empty |
 | SLIT, Harbour, Outback | admin, agent, student | Addresses of another organisation's records typed by hand (application, student, course, batch, Qualification, employee, invoice, form) | PASS | 51 addresses in 5 walks on the BRANCH: not found or an empty list each time, nothing of the other organisation on the screen |
+| Harbour, Outback (lab) | All | SLIT's name, address or email in any record made during the browser runs (every table with an owner) | PASS | only words the tests typed themselves ("Welcome to SLIT", a question "Checked by SLIT"); no email, letter, notice or invoice names SLIT |
 
 ## Automatic
 | RTO | Role | Test | Result | Evidence |
@@ -238,3 +240,64 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | test-public-assistant-local-acceptance | one 190-letter line in the made-up PDF; fixed lab name; no organisation | lines of 70 letters; lab and organisation can be named | the PDF reader leaves out text beyond the page edge; the platform refuses a call without an organisation |
 | acm 580 (next January in the calendar) | looked 366 days ahead | looks 400 days ahead | in January the next 31 January is more than 366 days away; the calendar itself is right |
 | avetmiss_audit 24, 25 and acm workforce years | year of the server (UTC) | year in Melbourne | on New Years Day the two differ for 11 hours; the rule itself uses Melbourne |
+| Harbour and Outback browser tests: names in letters, forms and screens | SLIT's own words | the organisation's own words (its name, prefix, RTO and CRICOS numbers) | each organisation must see its own; for SLIT nothing changes |
+| Student application tests: privacy notice | waits under the application window | is read first, then the application | the notice could not be pressed under the window |
+| MULTI-TENANT payments return address | a test address on this computer was refused for a second organisation | accepted when that address is the organisation's own registered one | only the lab uses it; other addresses stay refused |
+| MC-7 enrolment form: email | empty, asked for | filled in from the student's account | known answers are not typed again |
+| PDF-WORKBOOK unit mapping | the unit kept the code of the workbook used just before | the unit has this workbook's own code | a new draft is refused when the workbook names another unit (rule of 25 Dec); the test was older |
+
+## Faults found
+
+| Fault | Fixed on this branch | On main too |
+|---|---|---|
+| Somebody switched off could still change their password | yes | no |
+| One email could hold two roles at two organisations | yes | no |
+| Agency offices could not be added or removed (three database functions were missing) | yes | yes, still open there |
+| The app said "could not connect" when Google's fonts were blocked | yes | no |
+| A branch's name and number of applications: permission denied | yes | yes |
+| Unhelpful messages for a mistyped job or certificate address | yes | yes |
+| A table could not be added to the change log twice | yes | no |
+| Screens three to ten times slower than main | yes | no |
+| An application, CoE or agency drawer opened again wrote the old start date back | yes | yes |
+| Staff links were refused on test addresses | yes | no |
+| A platform administrator's login could open every organisation's application files | yes | no |
+| Placing a student is slow (360 classes are written one by one) | yes | yes |
+| A class group overfilled when many joined at the same moment | yes | yes |
+| Three texts said SLIT to every organisation | yes | no |
+| Status settings were not refreshed on open screens | yes | no |
+| "This batch is full" although another class had seats | yes | yes |
+| "[Total Pages]" in a footer was taken for a payment amount | yes | yes |
+| A student's application page made a refused request | yes | yes |
+| SLIT's name at a suspended address, and SLIT's prefix in the sample student number | yes | no |
+| The privacy notice lay under the application window | yes | yes |
+| Creating an organisation from the platform screen always failed | yes | no |
+| A new organisation's first administrator got neither an email nor a link | yes | no |
+| A student could sign an assessment after its due date and was only then refused | yes | yes |
+| An old qualification link opened the wrong folder | yes | yes |
+| A known student email had to be typed again | yes | yes |
+| Long lists were slow (Applications, Qualifications, Invoices) | yes | yes, Applications |
+| The week and month of attendance were slow | yes | yes |
+| Staff onboarding: Continue stayed off on the tax step | yes | yes |
+| The chatbot could not read a PDF | yes | yes |
+| Trainer workspace refused trainers without a CMS account | yes | yes |
+| Bookings asked for administrator data for everyone | yes | yes |
+| The agency workspace listed students as consultants | yes | yes |
+| Long emails and hidden headings made pages wider than a phone | yes | yes |
+| The set-password page showed SLIT's RTO and CRICOS numbers to everyone | yes | no |
+| The platform page was too wide for a phone | yes | no |
+| "Loading courses" went on for ever beside an error | yes | yes |
+| 26 of an Editor's 50 menu items led back to the start page | yes | yes |
+| "20 h h" on Master calendars | yes | yes |
+| The chatbot answered a question that named another website than its own | yes | no |
+| Student-only addresses ended in an error page for consultants | yes | yes |
+| A new organisation had none of the five standard staff emails | yes | no |
+| Every screen of an Editor made three refused requests | yes | yes |
+| Somebody switched off at one organisation still showed as Active there and could not be given access again | yes | no |
+| "Today" was the server's day: in Melbourne still yesterday until 11 in the morning | yes | yes |
+| Adding the first division opened with an empty date and hours | yes | yes |
+| A second letterhead design was refused for every organisation but SLIT | yes | no |
+| The agency forms and agreement of every organisation carried SLIT's logo, name, ABN and staff | yes | no |
+| Somebody who left one organisation was told they were added at another but could not get in | yes | no |
+| The thank-you after "Request a new link" on a signing page vanished at once | yes | yes |
+| The offer form gave no hint when an organisation has no work location yet | yes | yes |
+| While the CMS was loading, the menu of every organisation said "Skyline" for a moment | yes | no |

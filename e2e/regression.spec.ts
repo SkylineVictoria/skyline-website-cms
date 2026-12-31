@@ -73,7 +73,8 @@ test("the admin staff invitation still works: invite, mail, sign in", async ({ p
   expect(data.ok).toBe(true);
   expect(sql(`select role || '/' || status from public.cms_users where lower(email) = '${invitee.email}'`)).toBe("Editor/Active");
   const mail = await (await fetch(`${E2E_MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:${invitee.email}`)}`)).json() as { total: number };
-  expect(mail.total).toBeGreaterThan(0);
+  // another organisation than the first sends it itself, from its own address
+  expect(mail.total + (process.env.E2E_RTO ? (await hrMails(invitee.email)).length : 0)).toBeGreaterThan(0);
   // The invitee opens the emailed link, sets a password on the existing reset page, then signs in to the CMS.
   await page.goto(await latestLink(invitee.email));
   await expect(page.getByRole("heading", { name: "Set your password" })).toBeVisible();
@@ -2488,7 +2489,7 @@ function seedSlitLetter(): string {
   // organisation and also touch the others' settings and registry, which the ownership guard refuses: here they run as when they were new, and both are put back.
   const another = words("SLIT") !== "SLIT";
   sql(`begin; select set_config('app.tenant_id', id::text, false), set_config('e2e.tenant_id', id::text, false) from public.tenants where is_founding;
-    ${another ? "set local session_replication_role = replica;" : ""}
+    ${another ? "set local session_replication_role = replica; update hr.sign_templates s set name = '~' || s.name from public.tenants t where t.id = s.tenant_id and not t.is_founding;" : ""}
     create temp table seed_cs on commit drop as select * from public.cms_settings;
     create temp table seed_fn on commit drop as select p.oid::regprocedure::text as sig, case when p.prokind = 'f' then pg_get_functiondef(p.oid) end as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in (${SEED_SCHEMAS}) and p.prokind = 'f';
@@ -2507,7 +2508,7 @@ function seedSlitLetter(): string {
     end $seed$;
     delete from public.letter_variables where true;
     insert into public.letter_variables select * from seed_lv;
-    ${another ? "delete from public.cms_settings where true; insert into public.cms_settings select * from seed_cs;" : ""}
+    ${another ? "delete from public.cms_settings where true; insert into public.cms_settings select * from seed_cs; update hr.sign_templates set name = substr(name, 2) where name like '~%';" : ""}
     notify pgrst, 'reload schema';
     commit;`);
   if (another) sql(`insert into hr.sign_templates select c.* from (select s from hr.sign_templates s join public.tenants t on t.id = s.tenant_id and t.is_founding where s.name = 'SLIT Letter of Offer and Written Agreement' and s.deleted_at is null) x,
@@ -2606,7 +2607,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   expect(pages.length, "the full SLIT letter").toBeGreaterThanOrEqual(8);
   pages.forEach((text, i) => {
     expect(text, `page ${i + 1} footer`).toContain(`Page ${i + 1} of ${pages.length}`);
-    expect(text, `page ${i + 1} letterhead`).toContain("Head Office:");
+    expect(text, `page ${i + 1} letterhead`).toContain(words("SLIT") === "SLIT" ? "Head Office:" : sql(`select address from public.cms_settings where tenant_id = '${rtoOf()}'`));
   });
   const all = pages.join(" ");
   expect(all).toContain("Hima G Patel");
@@ -2757,7 +2758,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   await expect(page.getByRole("alert")).toContainText("Map every variable");
   const saved = sql(`select status || '|' || version || '|' || header_html || '|' || body_html from hr.sign_templates where name = 'E2E LOO tpl ${tag}'`);
   expect(saved.startsWith("archived|1|")).toBe(true);
-  for (const kept of ["template-assets/default/", "{{student.full_name}}", "{{fees.tuition}}", "{{course.name}}", "border-top:1pt solid #000000", "border-left:none", "padding:0pt 5.4pt", "text-align:right"])
+  for (const kept of [`template-assets/${words("SLIT") === "SLIT" ? "default" : rtoOf()}/`, "{{student.full_name}}", "{{fees.tuition}}", "{{course.name}}", "border-top:1pt solid #000000", "border-left:none", "padding:0pt 5.4pt", "text-align:right"])
     expect(saved, kept).toContain(kept);
   for (const gone of ["data:image", "evil.example", "MsoTableGrid", "var-chip"]) expect(saved, gone).not.toContain(gone);
   const client = await signedInClient(admin.email);
@@ -2797,7 +2798,7 @@ test("offer letter: values from the application, course, intake and fees, read-o
   sql(`begin; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values ('${id}', '${course}', 'BSB${tag}', 'Diploma of Business ${tag}', '${intake}'); commit;`);
   const clauses = Array.from({ length: 45 }, (_, i) => `<p>Clause ${i + 1}: the student agrees to the terms of enrolment, refunds, attendance and course progress.</p>`).join("");
   sql(`insert into hr.sign_templates(name, title, header_html, body_html, footer_html, created_by, kind, audience, category) values ('E2E LOO issue ${tag}', 'Letter of offer',
-    '<table style="border:none;width:100%"><tr><td style="width:50%"><strong>Skyline Institute of Technology</strong></td><td style="text-align:right;width:50%">Level 8, 310 King Street, Melbourne VIC 3000</td></tr></table>',
+    '<table style="border:none;width:100%"><tr><td style="width:50%"><strong>${words("Skyline Institute of Technology")}</strong></td><td style="text-align:right;width:50%">Level 8, 310 King Street, Melbourne VIC 3000</td></tr></table>',
     '<p>Dear {{student.full_name}}, born {{student.dob}}, passport {{student.passport_number}}.</p><p>{{course.name}} (CRICOS {{course.cricos}}) starts {{course.start_date}} ({{course.intake}}). Tuition {{fees.tuition}}, total {{fees.total}}, material {{fees.material}}.</p>${clauses}',
     '<p>Page {{page.number}} of {{page.total}} · {{student.initial_line}}</p>', '${adminAuth}', 'text', 'student', 'student_offer_letter')`);
   // OFFER-ISSUE-LOCKED: the drawer always uses the default Student Offer Letter template.
@@ -2947,7 +2948,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   const mail = (await offerMails(student)).at(-1)!;
   expect(mail.html ?? "", "an HTML email with the button").toContain("Review and sign your offer");
   expect(mail.text).toMatch(/\/sign#t=[a-f0-9]{64}/);
-  expect(mail.text).toContain("Message from admissions:\nWelcome to SLIT");
+  expect(mail.text).toContain(words("Message from admissions:\nWelcome to SLIT"));
   expect(mail.attachments.map((a) => a.ContentType)).toEqual(["application/pdf"]);
   const token = linkToken(mail.text);
   expect(sql(`select count(*) from hr.sign_tokens where token_hash = encode(sha256(convert_to('${token}', 'UTF8')), 'hex')`), "only the hash is stored").toBe("1");
@@ -3067,7 +3068,7 @@ test("OFFER-FEES-FIXED: the offer letter shows the course fees as set on the cou
   const rows = (cell: string) => `<p>{{#each courses}}</p><table><tbody><tr><td colspan="2" ${cell}>{{#if discount}}</td></tr><tr><td ${cell}><p>Standard Tuition Fee:</p></td><td ${cell}><p>{{fees.standard_tuition}}</p></td></tr><tr><td ${cell}><p>{{fees.scholarship_label}}:</p></td><td ${cell}><p>– {{fees.scholarship_amount}}</p></td></tr><tr><td colspan="2" ${cell}>{{/if}}</td></tr><tr><td ${cell}><p>Tuition Fee:</p></td><td ${cell}><p>{{fees.tuition}}</p></td></tr></tbody></table><p>{{/each}}</p>`;
   sql(`insert into hr.sign_templates(name, title, body, created_by, kind, audience, category, status, version, roles, fields, signing_mode, expiry_days, reminder_days, body_html, subject, is_default, header_html, footer_html, bracket_variables, payment_enabled, payment_amount_cents, payment_currency, payment_description, payment_timing, header_later_html, use_letterhead)
     select 'E2E LOO tuition ${tag}', t.title, t.body, t.created_by, t.kind, t.audience, t.category, 'active', 1, t.roles, t.fields, t.signing_mode, t.expiry_days, t.reminder_days, t.body_html || '${rows('style="border:1px solid #808080"')}', t.subject, false, t.header_html, t.footer_html, t.bracket_variables, t.payment_enabled, t.payment_amount_cents, t.payment_currency, t.payment_description, t.payment_timing, t.header_later_html, t.use_letterhead
-    from hr.sign_templates t where t.category = 'student_offer_letter' and t.name = 'SLIT Letter of Offer and Written Agreement' and t.deleted_at is null limit 1`);
+    from hr.sign_templates t where t.category = 'student_offer_letter' and t.name = '${words("SLIT Letter of Offer and Written Agreement")}' and t.deleted_at is null limit 1`);
   sql(`update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default`);
   sql(`update hr.sign_templates set is_default = true where category = 'student_offer_letter' and name = 'E2E LOO tuition ${tag}' and deleted_at is null`);
   const values = { title: "Miss", first_name: "Tia", middle_name: "", last_name: "Tuition", dob: "1996-05-14", nationality: "India", passport_number: "P0000001",
@@ -4335,6 +4336,7 @@ test("MC-7: the enrolment form: one course as before; Add another course to this
   const resume = page.getByRole("button", { name: /Continue my application|Resume|Open the wizard|Continue/ }).first();
   if (!(await page.locator("#wizard-title").isVisible()) && await resume.isVisible()) await resume.click();
   await expect(page.locator("#wizard-title")).toBeVisible();
+  await readNotice(page);
   const wizard = page.getByRole("dialog");
   const residency = wizard.getByRole("group", { name: /Australian permanent resident/ });
   await expect(wizard.getByRole("button", { name: "Next" })).toBeEnabled({ timeout: 30_000 });
@@ -4346,9 +4348,10 @@ test("MC-7: the enrolment form: one course as before; Add another course to this
   const contact = wizard.getByTestId("bulk-contact");
   const answers = wizard.getByRole("heading", { name: "Personal details", level: 3 });
   await wizard.getByRole("button", { name: "Next" }).click();
-  for (const missing of ["Enter the student's email.", "Enter the student's mobile (or phone) number.", "Choose the country of birth."]) await expect(contact.getByText(missing)).toBeVisible();
+  // the student's own email is known from their account, so it is filled in and not asked again
+  await expect(contact.locator("#bulk-email")).toHaveValue(student.email);
+  for (const missing of ["Enter the student's mobile (or phone) number.", "Choose the country of birth."]) await expect(contact.getByText(missing)).toBeVisible();
   await expect(answers).toHaveCount(0);
-  await contact.locator("#bulk-email").fill(student.email);
   await contact.locator("#bulk-mobile").fill("+61400000000");
   await contact.getByRole("combobox", { name: /Country of birth/ }).fill("India");
   await contact.getByRole("option", { name: "India", exact: true }).click();
@@ -4876,7 +4879,8 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await page.goto("/admin/signing/templates");
   await page.getByTestId("letterhead-designer-open").click();
   await expect(page.getByTestId("letterhead-design").first()).toBeVisible({ timeout: 60_000 });
-  // the ready-made designs arrive one after another: wait until their number stops changing before counting
+  // the five ready-made designs arrive one after another
+  await expect.poll(() => page.getByTestId("letterhead-design").count(), { timeout: 90_000 }).toBeGreaterThanOrEqual(5);
   let before = -1;
   await expect.poll(async () => { const n = await page.getByTestId("letterhead-design").count(); const same = n === before; before = n; return same; }, { intervals: [1500], timeout: 60_000 }).toBe(true);
   await page.getByTestId("letterhead-logi-sign-input").fill("Navy and more formal");
@@ -5674,7 +5678,7 @@ test("FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and 
   const form = page.getByTestId("my-form");
   await expect(form.getByTestId("my-form-policies")).toContainText(`${policyName} version ${policyNumber}`, { timeout: 30_000 });
   await form.getByTestId("my-form-policies").locator("summary").click();
-  await expect(form.getByTestId("my-form-policies")).toContainText("SLIT keeps your answer for seven years.");
+  await expect(form.getByTestId("my-form-policies")).toContainText(words("SLIT keeps your answer for seven years."));
   await form.getByRole("radio", { name: "Yes" }).check();
   await form.getByTestId("my-form-send").click();
   await expect(form.getByTestId("my-form-error")).toContainText("Tick that you have read the policies of this form.");
@@ -5712,7 +5716,7 @@ test("FORM-WORDING-SHOWN: a person sees the form's wording, signs under its decl
   await expect(form.getByTestId("my-form-intro")).toContainText("This form takes two minutes.");
   // the signature comes last, under the statements of its declaration, although it is the form's first question
   const declaration = form.getByTestId("my-form-declaration");
-  await expect(declaration.locator("li")).toHaveText(["I declare the answers are true", "I understand SLIT keeps them"]);
+  await expect(declaration.locator("li")).toHaveText(["I declare the answers are true", words("I understand SLIT keeps them")]);
   expect(await form.evaluate((el) => { const q = el.querySelector("[data-field=x_zz_ok]"), d = el.querySelector("[data-testid=my-form-declaration]"); return Boolean(q && d && (q.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING)); }), "the question is above the declaration").toBe(true);
   await form.getByRole("radio", { name: "Yes" }).check();
   await form.getByTestId("my-form-send").click();
@@ -6056,7 +6060,7 @@ test("CHANGE-LOG: one entry per change with what was updated with it and what st
   await page.getByTestId("studio-tab-used").click();
   const tree = page.getByTestId("studio-tree");
   await expect(tree.getByTestId("studio-tree-down")).toContainText(`ZZ Log footer ${tag}`);
-  await expect(tree.getByTestId("studio-tree-down")).toContainText("2.0.0.0");
+  await expect(tree.getByTestId("studio-tree-down")).toContainText(no(f));
   await page.goto(`/admin/studio?s=footers&open=${f}`);
   await page.getByTestId("studio-tab-used").click();
   await expect(page.getByTestId("studio-tree").getByTestId("studio-tree-up")).toHaveCount(2);

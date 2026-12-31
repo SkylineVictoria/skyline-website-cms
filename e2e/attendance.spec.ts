@@ -250,7 +250,7 @@ test("a correction: asked by the person, decided by their manager; another manag
   await mine.getByTestId("correction-add-time").fill("17:00");
   await mine.getByTestId("correction-reason").fill("I forgot to punch out");
   await mine.getByTestId("correction-send").click();
-  await expect(mine.getByTestId("att-request")).toHaveAttribute("data-status", "pending");
+  await expect(mine.getByTestId("my-requests").getByTestId("att-request").first()).toHaveAttribute("data-status", "pending");
   await c1.close();
   const c2 = await browser.newContext({ baseURL }), boss = await c2.newPage();
   await enter(boss, manager.email, "/staff/team/attendance");
@@ -385,6 +385,7 @@ test("an installer: uploaded by an Admin, downloaded by staff, never seen by a s
   test.setTimeout(180_000);
   const c = await browser.newContext({ baseURL }), page = await c.newPage();
   await signInAsAdmin(page, admin.email);
+  sql(`update hr.att_settings set download_on = true where tenant_id = '${rtoOf()}'`); // as it starts, also after a run that stopped half way
   await page.goto("/admin/settings/attendance");
   await page.getByRole("button", { name: "Desktop app", exact: true }).click();
   await page.getByTestId("upload-version").click();

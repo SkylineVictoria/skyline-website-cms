@@ -683,7 +683,10 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
 
 // A text of the first RTO in the words of the RTO the tests run for (its own name, prefix and address).
 const said = new Map<string, string>();
-export const words = (text: string): string => { if (!said.has(text)) said.set(text, sql(`select tenancy.words('${text.replace(/'/g, "''")}')`).trim()); return said.get(text)!; };
+export const words = (text: string): string => { if (!said.has(text)) {
+  const own = sql(`select tenancy.words('${text.replace(/'/g, "''")}')`).trim(), short = sql("select tenancy.words('SLIT')").trim();
+  said.set(text, short === "SLIT" ? own : own.replace(/\bSkyline\b/g, short)); // on a screen "Skyline" alone is the organisation too
+ } return said.get(text)!; };
 // A student's first page opens under the privacy notice: it is read first.
 export async function readNotice(page: Page): Promise<void> {
   const notice = page.getByRole("button", { name: "I have read this notice" });

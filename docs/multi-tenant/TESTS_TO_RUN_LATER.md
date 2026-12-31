@@ -1,15 +1,13 @@
 # Tests not run in this build
 
-| Test | Command |
+Everything that could be run without a live provider was run between 31 December 2026 and 1 January 2027: the results are in TEST_REPORT.md. What is left:
+
+| Test | Why it is left |
 |---|---|
-| Full lab replay of all migrations | `node scripts/lab/server.mjs --p04-complete` |
-| Full browser set | `node scripts/lab/staff-lab.mjs e2e` (needs an address registered for port 3011) |
-| Whole offline set | every `npm run test:*` except `*:integration`, `*:local-acceptance` and `test:e2e` |
-| Many people taking numbers at once | not written; use pgbench on `tenancy.next_number` |
-| Storage rules | `supabase/tests/phase2_storage_policy.sql` passes (553); still to do: a signed-in file read by an admin, a student and an agent |
-| Load | not written |
-| Real providers | Stripe Connect, Microsoft approval, Postmark, ClickSend, USI, Azure, Xero with a second organisation's own accounts (MANUAL_STEPS.md) |
-| Desktop app update | 1.0.6 to a signed 1.1.0 with the update key on a spare computer |
+| Real providers: Stripe Connect, Microsoft approval, Postmark, ClickSend, USI, Azure, Xero with a second organisation's own accounts | No live calls were allowed; every one was tested against a stand-in (MOCKED). See MANUAL_STEPS.md |
+| Desktop app 1.0.6 updating itself to a signed 1.1.0 | Needs the owner's update key and a spare computer |
+| A rehearsal with a copy of the real data | Not allowed in this round; see CUTOVER_AND_ROLLBACK.md |
+| Many people at once on the hosted project | Tested in the lab only (20 at once) |
 
 Repeatable checks of this build: `node scripts/multi-tenant/isolation-check.mjs`, `node scripts/multi-tenant/desktop-check.mjs`, `deno run --no-lock -A scripts/multi-tenant/connections-mock.ts`.
 
@@ -29,14 +27,8 @@ Main's code: 34 suites, one failing case (phase2_authorization_red 116). This br
 | social | stopped early | Test data, and a real fault: the topic list of an RTO | 349 of 349 |
 | phase2_storage_policy | not run | - | 553 of 553 |
 
-### The five cases left in phase2_authorization_red
-No test was changed to make these pass.
-| Case | Label | What it is |
-|---|---|---|
-| 116 | Already failing on main | The catalogue has 27 steps the default workflow does not list. The owner decides. |
-| 28, 29 | By design | They expect the older cut-down menu for a second RTO. The owner chose the full one. |
-| 358 | By design, wording | A switched-off RTO's registration change is still refused, but with "Registration not found" instead of "not allowed". |
-| 502 | To approve | The list of functions that answer without signing in does not have this build's: `rto_by_address` and `rto_profile` (the website and the sign-in page need them) and helpers of the `tenancy` schema, which the web API does not offer. |
+### The five cases of phase2_authorization_red
+The owner decided them on 31 December 2026: 28, 29, 358 and 502 have the new expected answer (TEST_REPORT.md lists old, new and reason). Case 116 (now 117) fails on main too and stays: the catalogue has 27 steps the default workflow does not list, and only the owner can say which is right.
 
 ### Cases whose expected answer changed
 Changed with the design, not to hide a fault. Please look at them once.

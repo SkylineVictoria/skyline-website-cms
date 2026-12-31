@@ -416,9 +416,9 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   test.setTimeout(240_000);
   // the qualification and unit the workbook names, in the lab once (course code and unit code per course are unique)
   let cpcCourse = sql(`select id from public.cms_courses where code = 'CPC30620'`);
-  if (!cpcCourse) { cpcCourse = `course-e2e-cpc30620`; sql(`insert into public.cms_courses(id, slug, code, name, status) values ('${cpcCourse}', 'e2e-cpc30620', 'CPC30620', 'Certificate III in Painting and Decorating', 'Draft')`); }
+  if (!cpcCourse) { cpcCourse = `course-e2e-cpc30620${process.env.E2E_RTO ? `-${process.env.E2E_RTO}` : ""}`; sql(`insert into public.cms_courses(id, slug, code, name, status) values ('${cpcCourse}', 'e2e-cpc30620', 'CPC30620', 'Certificate III in Painting and Decorating', 'Draft')`); }
   let cpcUnit = sql(`select id from public.cms_course_units where course_id = '${cpcCourse}' and code = 'CPCCPD2012'`);
-  if (!cpcUnit) { cpcUnit = `unit-e2e-cpccpd2012`; sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${cpcUnit}', '${cpcCourse}', 'CPCCPD2012', 'Use painting and decorating tools and equipment')`); }
+  if (!cpcUnit) { cpcUnit = `unit-e2e-cpccpd2012${process.env.E2E_RTO ? `-${process.env.E2E_RTO}` : ""}`; sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${cpcUnit}', '${cpcCourse}', 'CPCCPD2012', 'Use painting and decorating tools and equipment')`); }
   sql(`update public.cms_course_units set is_active = true where id = '${cpcUnit}'`);
   await signInAsAdmin(page, admin.email);
   await page.goto("/admin/assessments");
@@ -1276,6 +1276,9 @@ test("PDF-WORKBOOK unit mapping: AI suggestions (lab stand-in) are ticks to conf
   test.setTimeout(240_000);
   const assessment = sql(`select assessment_id from public.asm_assignments where id = '${cpcAssignment}'`);
   const q11 = sql(`select q->>'label' from public.asm_assessments a join public.asm_versions v on v.id = a.current_version_id cross join lateral jsonb_array_elements(v.template->'questions') q where a.id = '${assessment}' and q->>'key' = '1.1'`);
+  // the workbook tests before this one give the unit the code of their own workbook; a new draft needs this workbook's unit
+  sql(`update public.cms_course_units set code = 'E2EG' || upper(substr(md5(id), 1, 5)) where code = 'CPCCPD2012' and id <> '${unitId}' and course_id = (select course_id from public.cms_course_units where id = '${unitId}')`);
+  sql(`update public.cms_course_units set code = 'CPCCPD2012' where id = '${unitId}'`);
   // the unit's requirements (as training.gov.au would give them): one says what Q1 of task 1 asks, one is unrelated
   sql(`insert into public.asm_unit_elements(unit_id, kind, code, text) values ('${unitId}', 'performance_criterion', 'P4.1', $q$${q11}$q$), ('${unitId}', 'knowledge_evidence', 'P4.KE', 'Orbital mechanics of distant moons')`);
   await signInAsAdmin(page, admin.email);

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { E2E_PORT } from "./env";
-import { choose, createAdmin, createStudentLogin, createAuthUser, inDays, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, sql } from "./support";
+import { choose, createAdmin, createStudentLogin, createAuthUser, inDays, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, sql, words } from "./support";
 
 // QUALIFICATION (20261128003517): an application marked Enrolled gets its Qualification (Tentative, CoE copied); staff see it in
 // LMS › Qualification / Enrolment, on the student's Qualification tab and on the application; they defer it (reason + resume date) and
@@ -611,7 +611,7 @@ test.describe("Fields of a document", () => {
       const out = await r.json() as Record<string, never>; expect(r.status, JSON.stringify(out).slice(0, 400)).toBeLessThan(300); return out as Record<string, string> & Record<string, never>;
     };
     if (sql("select count(*) from hr.sign_templates where system_key like 'agent_%form' or system_key = 'agent_agreement'") !== "3")
-      for (const [which, name] of [["form", "agent_application_form"], ["agreement", "agent_agreement"], ["referee", "agent_referee_check_form"]] as const) await call({ action: "agent_onboarding_install", which }, readFileSync(`public/templates/${name}_template_blank.pdf`));
+      for (const [which, name] of [["form", "agent_application_form"], ["agreement", "agent_agreement"], ["referee", "agent_referee_check_form"]] as const) await call({ action: "agent_onboarding_install", which }, readFileSync(`public/templates/${name}_${words("SLIT") === "SLIT" ? "template_blank" : "neutral"}.pdf`));
     const KEYS = "('agent_application_form', 'agent_agreement', 'agent_referee_check_form')";
     const reset = () => sql(`update hr.sign_templates set form = null, version = version + 1 where system_key in ${KEYS} and form is not null; select count(hr.sign_template_version(t.id, t.created_by)::text) from hr.sign_templates t where t.system_key in ${KEYS} and not exists (select 1 from hr.sign_template_versions v where v.template_id = t.id and v.version = t.version)`); reset();
     const agency = sql(`insert into public.agencies(name, code, business_email, country, status) values ('ZZ Dyn Agents ${n}', 'ZDA-${n}', '${mail}', 'Australia', 'Inactive') returning id`).split("\n")[0];
@@ -744,8 +744,8 @@ test.describe("Letterhead designer", () => {
     await page.getByTestId("template-audience-agency").click();
     const dialog = page.getByTestId("template-dialog");
     await expect(dialog.getByTestId("template-use-letterhead")).toBeChecked();
-    await expect(dialog.getByTestId("section-letterhead-header")).toContainText("Skyline Institute of Technology", { timeout: 30_000 });
-    await expect(dialog.getByTestId("section-letterhead-footer")).toContainText("CRICOS 04114B");
+    await expect(dialog.getByTestId("section-letterhead-header")).toContainText(sql(`select name from public.cms_settings where ${mine}`).trim(), { timeout: 30_000 });
+    await expect(dialog.getByTestId("section-letterhead-footer")).toContainText(`CRICOS ${sql(`select cricos from public.cms_settings where ${mine}`).trim()}`);
     await expect(dialog.getByTestId("section-editor-header")).toHaveCount(0);
     await page.screenshot({ path: "test-results/letterhead-template.png" });
     await dialog.getByTestId("template-use-letterhead").uncheck();

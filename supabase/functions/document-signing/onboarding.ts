@@ -13,6 +13,7 @@ import { ABR_PREFILL_KEYS, abnWithAcn, abrFacts, acnDigits, lookupAbr, lookupAbr
 import { checkRecipients, signingNameValid } from "../_shared/signing.ts";
 import { toBase64 } from "../_shared/notification/attachment.ts";
 import { outcomeState } from "../_shared/hr-mail.ts";
+import { NEUTRAL_SHA256 } from "../_shared/agent-blank-lines.ts";
 import { abrCache, placesCache, placesKey, drainSigningMail, f04Prefill, isoToday, ONBOARDING_TEMPLATES_MISSING, sha256Hex, SigningError, type RpcError, type SigningPorts } from "./core.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -121,9 +122,14 @@ export async function installBlank(ctx: OnboardingContext): Promise<Json> {
     if (kept?.id) return { id: kept.id, systemKey: spec.key, fields: Number(kept.fields ?? installed.fields?.length ?? 0), pages: Number(kept.pages ?? installed.sourcePages), reused: true };
   }
   if (!ctx.upload) throw new SigningError(`Choose the ${spec.name} PDF.`);
-  if (await sha256Hex(ctx.upload.bytes) !== spec.sha256) throw new SigningError(`This file is not the ${spec.name} blank (checksum mismatch). Use the copy shipped with the site.`);
+  // Any organisation but the first gets the neutral file with its own details printed on it, never the first one's document.
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): the organisation's name, numbers and address come first; what is missing is named; no configurable value.
+  const own = await ctx.ports.ownDetails?.() ?? null, blank = own ? await import("../_shared/agent-blank-own.ts") : null;
+  const missing = own ? blank!.missingOwnDetails(which, own) : [];
+  if (missing.length) throw new SigningError(`The ${spec.name} carries your organisation's details. Fill these in first in Website Settings: ${missing.join(", ")}.`);
+  if (await sha256Hex(ctx.upload.bytes) !== (own ? NEUTRAL_SHA256[which] : spec.sha256)) throw new SigningError(`This file is not the ${spec.name} blank (checksum mismatch). Use the copy shipped with the site.`);
   let read: Awaited<ReturnType<Awaited<ReturnType<typeof onboardingPdfModule>>["readBlankTemplate"]>>;
-  try { read = await (await onboardingPdfModule()).readBlankTemplate(which, ctx.upload.bytes); }
+  try { read = await (await onboardingPdfModule()).readBlankTemplate(which, ctx.upload.bytes, own ? (pdf) => blank!.printOwnDetails(pdf, which, own) : undefined); }
   catch (error) { throw new SigningError((error as Error).message); }
   // A refreshed template keeps its id: its source files live under templates/<id>/ (hr.sign_templates kind_source check).
   const id = refresh && installed ? installed.id : ctx.ports.uuid();

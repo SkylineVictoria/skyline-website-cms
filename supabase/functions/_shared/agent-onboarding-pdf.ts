@@ -12,7 +12,7 @@ export interface BlankTemplate { fields: PlacedField[]; flattened: Uint8Array; p
  * A blank: every form field's widget (its page and rectangle) becomes a placed signing field through the registry, then the form is
  * flattened so the stored template has no interactive fields left (the page content keeps the printed boxes and lines).
  */
-export async function readBlankTemplate(doc: OnboardingDoc, bytes: Uint8Array): Promise<BlankTemplate> {
+export async function readBlankTemplate(doc: OnboardingDoc, bytes: Uint8Array, print?: (pdf: PDFDocument) => Promise<void>): Promise<BlankTemplate> {
   const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
   const pages = pdf.getPages();
   if (pages.length !== AGENT_ONBOARDING_DOCS[doc].pages) throw new Error(`The ${AGENT_ONBOARDING_DOCS[doc].name} blank has ${AGENT_ONBOARDING_DOCS[doc].pages} pages; this file has ${pages.length}.`);
@@ -41,6 +41,7 @@ export async function readBlankTemplate(doc: OnboardingDoc, bytes: Uint8Array): 
   }
   const fields = placeTemplateFields(doc, widgets);
   form.flatten();
+  await print?.(pdf); // an organisation's own details on the neutral file
   return { fields, flattened: await pdf.save(), pages: pages.length };
 }
 

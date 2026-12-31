@@ -1475,5 +1475,7 @@ export const FIXED_RULES: FixedRule[] = [
   // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "Somebody switched off at one organisation is inactive there, whatever their account says at another", why: "They cannot sign in there, are not offered as an Admin or team member and get none of its staff emails. Give them access again from the people list.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
   // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
+  { topic: "agents", name: "An agency's forms and agreement carry the organisation's own details", why: "The Agent Application Form, the Referee Check Form and the Agent Agreement are printed with the organisation's own logo, name, ABN, RTO number, CRICOS code and address from Website Settings; fill those in first, and read the agreement's wording before it is used.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
+  // rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): display entry for the fixed rule below.
   { topic: "system", name: "Today is the day in the organisation's own time zone", why: "A new day starts at midnight where the organisation is, in every list, form and check, not at midnight in London.", source: "system", ref: "MULTI-TENANT", since: "2026-12-31" },
 ];

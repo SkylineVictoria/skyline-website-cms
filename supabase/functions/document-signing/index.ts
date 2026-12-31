@@ -1,6 +1,7 @@
 // Documents & Signatures (SIGN-01, SIGN-02). verify_jwt stays on: an administrator calls with their session, a link holder with the public
 // anon key plus the token of their emailed link, and the scheduled job with the service-role key. All logic is in core.ts.
-import { forTenant } from "../_shared/tenant.ts";
+import { currentRto, forTenant } from "../_shared/tenant.ts";
+import { logoBytes } from "../_shared/rto-logo.ts";
 import { findAuthUserByEmail } from "../_shared/invite-delivery.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { loadLetterhead } from "../_shared/letterhead.ts";
@@ -79,6 +80,13 @@ Deno.serve(forTenant(async (req) => {
       upload: async (name, path, bytes, type) => name === "studio-issued" && !(await service.storage.from(name).upload(path, bytes, { contentType: type, upsert: false })).error,
     },
     letterhead: () => loadLetterhead(service),
+    ownDetails: async () => {
+      const rto = currentRto();
+      if (!rto || rto.founding) return null;
+      const s = unwrap(await service.from("cms_settings").select("name, short_name, legal_name, abn, rto, cricos, address, email, phone, website, primary_color, logo").eq("tenant_id", rto.id).maybeSingle()) ?? {};
+      const of = (v: unknown, or = "") => String(v ?? "").replace(/\s+/g, " ").trim() || or;
+      return { name: of(s.name, rto.name), short: of(s.short_name, rto.short), legal: of(s.legal_name), abn: of(s.abn), rto: of(s.rto), cricos: of(s.cricos), address: of(s.address), email: of(s.email), phone: of(s.phone), website: of(s.website, rto.website ?? ""), color: of(s.primary_color), logo: await logoBytes(service, s.logo) };
+    },
     portalAccount: {
       create: async (email, name, password) => {
         const found = await findAuthUserByEmail(service, email);

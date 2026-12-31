@@ -84,6 +84,8 @@ export interface SigningPorts {
     signedUrl(path: string, seconds: number, downloadName?: string): Promise<string | null>;
   };
   letterhead(): Promise<Letterhead | null>;
+  /** MULTI-TENANT: the details printed on the agency documents of an organisation other than the first; null for the first one. */
+  ownDetails?(): Promise<import("../_shared/agent-blank-own.ts").OwnDetails | null>;
   mail: { provider: EmailProvider | null; config: HrMailConfig };
   /** ABN Lookup (ABR JSON service): the registered party's GUID (secret EF_ABR_GUID; empty = not set up). Tests inject fetch. */
   abr?: { guid: string; fetch?: typeof fetch };

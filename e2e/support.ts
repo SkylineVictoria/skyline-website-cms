@@ -95,11 +95,11 @@ export function rtoOf(): string {
 const runSql = (query: string, more: string[] = []) => execFileSync("docker", ["exec", "-i", "-e", `PGOPTIONS=-c app.tenant_id=${rtoOf()} -c e2e.tenant_id=${rtoOf()}`, E2E_DB_CONTAINER, "psql", "-U", "postgres", "-At", "-v", "ON_ERROR_STOP=1", ...more], { input: query, encoding: "utf8", stdio: "pipe" }).trim();
 /**
  * Runs as the lab's owner, who sees every RTO. For another RTO than the first (E2E_RTO) "the attendance letter" would then also find SLIT's, so a
- * statement about the app's own rows runs as the role that row security holds to this RTO; what that role may not do is done as the owner.
+ * statement about the app's own rows runs as the lab's role that row security holds to this RTO (scripts/multi-tenant/lab-rto.sql); what that role may not do is done as the owner.
  */
 export function sql(query: string): string {
-  if (process.env.E2E_RTO && !/\bcms_users\b|\b(auth|storage|vault|cron|net)\.|session_replication_role|\bbegin\b|\balter\b|\btenancy\./i.test(query)) {
-    try { return runSql(`set role tenant_definer;\n${query}`, ["-1", "-q"]); }
+  if (process.env.E2E_RTO && !/\bcms_users\b|\b(auth|storage|vault|cron|net)\.|\bbegin\b|\balter\b|\btenancy\./i.test(query)) {
+    try { return runSql(`set role lab_rto;\n${query.replace(/set session_replication_role = (replica|origin);?/g, "reset role; set session_replication_role = $1; set role lab_rto;")}`, ["-1", "-q"]); }
     catch (error) { if (!/permission denied|must be owner|row-level security/.test(String((error as { stderr?: string }).stderr ?? error))) throw error; }
   }
   return runSql(query);
@@ -679,4 +679,13 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await expect(visitor.getByTestId("my-hr-document")).toHaveCount(3);
   await expect(visitor.getByRole("button", { name: "Open the signed offer" })).toBeVisible();
   await shot(visitor, "person-my-hr");
+}
+
+// A text of the first RTO in the words of the RTO the tests run for (its own name, prefix and address).
+const said = new Map<string, string>();
+export const words = (text: string): string => { if (!said.has(text)) said.set(text, sql(`select tenancy.words('${text.replace(/'/g, "''")}')`).trim()); return said.get(text)!; };
+// A student's first page opens under the privacy notice: it is read first.
+export async function readNotice(page: Page): Promise<void> {
+  const notice = page.getByRole("button", { name: "I have read this notice" });
+  await notice.waitFor({ timeout: 8_000 }).then(async () => { await notice.click(); await expect(page.getByTestId("privacy-notice")).toHaveCount(0, { timeout: 15_000 }); }, () => undefined);
 }

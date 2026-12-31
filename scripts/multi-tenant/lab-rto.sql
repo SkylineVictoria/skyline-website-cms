@@ -14,6 +14,23 @@ end $$;
 -- A new RTO starts with the rule values of the live site; the browser tests expect the lab's own (the ones the migrations set for the first RTO).
 -- A new RTO starts in testing mode (nothing leaves); the lab's mail goes to a mock, as for the first RTO.
 update public.comms_testing_mode set enabled = false where tenant_id = (select id from public.tenants where slug = :'slug');
+-- The browser tests prepare their records as this role: row security holds it to the RTO, and in the lab it may write every table.
+do $r$ begin if not exists (select 1 from pg_roles where rolname = 'lab_rto') then create role lab_rto nologin inherit in role tenant_definer; grant lab_rto to postgres; end if; end $r$;
+grant all on all tables in schema public, hr, skyline_private, integration_private, lms_allocation_private to lab_rto; grant usage, select on all sequences in schema public, hr, skyline_private, integration_private, lms_allocation_private to lab_rto;
+grant usage on schema public, hr, skyline_private, integration_private, lms_allocation_private, tenancy, auth, extensions to lab_rto; grant select on auth.users to lab_rto;
+grant execute on all functions in schema public, hr, skyline_private, integration_private, lms_allocation_private, tenancy to lab_rto;
+-- Its documents print its own details (made up).
+select set_config('app.tenant_id', id::text, false) from public.tenants where slug = :'slug' \g /dev/null
+update public.cms_settings c set legal_name = t.name || ' Pty Ltd', abn = '11 111 111 111', rto = '99909', cricos = '09999Z', phone = '02 5550 1200', email = 'info@' || t.email_domain,
+  website = 'https://' || t.email_domain, address = '12 Wharf Road, Newcastle NSW 2300' from public.tenants t where t.id = c.tenant_id and t.slug = :'slug' and not t.is_founding;
+select set_config('app.tenant_id', '', false) \g /dev/null
+-- Its emails go out from its own address, as an RTO sets it in Communications.
+insert into public.notification_sender_domains(tenant_id, domain, note) select t.id, t.email_domain, 'Lab' from public.tenants t
+  where t.slug = :'slug' and not t.is_founding and not exists (select 1 from public.notification_sender_domains d where d.tenant_id = t.id);
+insert into public.notification_sender_settings(tenant_id, from_email, from_name) select t.id, 'noreply@' || t.email_domain, t.name from public.tenants t
+  where t.slug = :'slug' and not t.is_founding and not exists (select 1 from public.notification_sender_settings s where s.tenant_id = t.id);
+-- The lab holds Victoria's public holidays only, and the HR tests look for them.
+update hr.settings set state = 'VIC' where tenant_id = (select id from public.tenants where slug = :'slug');
 -- The attendance tests know one office, "Melbourne", with the first RTO's hours, breaks and place.
 begin; set local session_replication_role = replica;
 insert into hr.att_divisions(id, tenant_id, name, state, address, is_active) select gen_random_uuid(), t.id, 'Melbourne', 'VIC', '', true from public.tenants t

@@ -7,6 +7,7 @@
 //                                            and stored as a new file (compliance_pack_approved_store); the ready copy is kept.
 // `checks` are the checks as Compliance › Overview shows them (worked out in the browser from Skyline's records); they are checked for
 // shape and length and kept in the pack's snapshot. Private keys and file contents are never logged or returned.
+import { logoBytes } from "../_shared/rto-logo.ts";
 import { forTenant } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -21,7 +22,6 @@ const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Head
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const refusal = (e: { code?: string; message: string }) => ["23514", "42501", "P0002", "22023"].includes(e.code ?? "") ? reply({ error: e.message }, e.code === "42501" ? 403 : 400) : null;
-const ASSET = /\/storage\/v1\/object\/public\/(template-assets|cms-media)\/([^?#]+)/;
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 // rule-policy: technical compliance-pack 2026-12-23 owner (COMPLIANCE-MODULE): at most 150 checks of known areas and states, each text cut to its length; no configurable value.
@@ -35,20 +35,6 @@ export function cleanChecks(input: unknown): PackCheck[] | null {
     out.push({ id, qa, state: state as PackCheck["state"], rule: cut(c.rule, 300), source: cut(c.source, 300), detail: cut(c.detail, 600), owner: cut(c.owner, 60) });
   }
   return out;
-}
-
-/** The provider's logo from Website Settings (SLIT's own storage, or an https picture of at most 2 MB); left out when it cannot be read. */
-// deno-lint-ignore no-explicit-any
-async function logoBytes(admin: any, logo: string | null | undefined): Promise<Uint8Array | null> {
-  if (!logo) return null;
-  try {
-    const m = ASSET.exec(logo);
-    if (m) { const { data } = await admin.storage.from(m[1]).download(decodeURIComponent(m[2])); return data ? new Uint8Array(await data.arrayBuffer()) : null; }
-    if (!/^https:\/\//.test(logo)) return null;
-    const r = await fetch(logo, { signal: AbortSignal.timeout(8000) });
-    const b = r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
-    return b && b.length <= 2 * 1024 * 1024 ? b : null;
-  } catch { return null; }
 }
 
 // deno-lint-ignore no-explicit-any

@@ -62,7 +62,7 @@ function returnUrlAllowed(raw: unknown): URL | null {
   let u: URL; try { u = new URL(raw); } catch { return null; }
   if (u.username || u.password) return null;
   const extra = (rtoEnv("EF_PAYMENT_RETURN_ORIGINS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (ownAddress(raw) && (u.protocol === "https:" || u.hostname.endsWith(".localhost"))) return u;
+  if (ownAddress(raw) && (u.protocol === "https:" || u.hostname.endsWith(".localhost") || u.hostname === "127.0.0.1")) return u;
   if (!currentRto()?.founding) return null;
   const allowed = new Set(["https://skyline-website-cms.vercel.app", ...extra]);
   if (allowed.has(u.origin)) return u;

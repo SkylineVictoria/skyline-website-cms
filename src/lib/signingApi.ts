@@ -1,3 +1,4 @@
+import { brandText } from "@/lib/brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleNumber } from "@/lib/businessRules";
 import type { AbrConfirmed, AbrDetails } from "../../supabase/functions/_shared/validation/abr";
@@ -252,9 +253,11 @@ export const ONBOARDING_TEMPLATES_MISSING = /Install the agent onboarding templa
 export async function installAgentOnboardingTemplates(only?: "form" | "referee" | "agreement" | null): Promise<Array<{ id: string; systemKey: string; fields: number; pages: number }>> {
   const out = [];
   for (const blank of AGENT_ONBOARDING_BLANKS.filter((b) => !only || b.which === only)) {
-    const response = await fetch(blank.path);
-    if (!response.ok) throw new Error(`The ${blank.name} blank is missing from the site (${blank.path}).`);
-    const file = new File([await response.blob()], blank.path.split("/").pop() ?? "blank.pdf", { type: "application/pdf" });
+    // The first organisation's own files, or the neutral ones the server prints this organisation's details on.
+    const path = brandText("SLIT") === "SLIT" ? blank.path : blank.path.replace("_template_blank.pdf", "_neutral.pdf");
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`The ${blank.name} blank is missing from the site (${path}).`);
+    const file = new File([await response.blob()], path.split("/").pop() ?? "blank.pdf", { type: "application/pdf" });
     out.push(await signingAction<{ id: string; systemKey: string; fields: number; pages: number }>({ action: "agent_onboarding_install", which: blank.which }, file));
   }
   return out;

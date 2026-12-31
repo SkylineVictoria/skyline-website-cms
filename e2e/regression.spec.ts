@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
-import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, rtoOf, sql, choose, selectOf } from "./support";
+import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, rtoOf, sql, choose, selectOf, readNotice, words } from "./support";
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
@@ -568,11 +568,16 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
 
 // The Documents step asks what no document gives: the student's email, mobile and country of birth (the residency comes from the visa).
 async function answerDocumentsStep(wizard: Locator, email: string, mobile: string) {
+  await readNotice(wizard.page());
   const box = wizard.getByRole("textbox", { name: /Student's email/ });
   await expect(box).toBeVisible({ timeout: 30_000 });
   if (!(await box.inputValue())) await box.fill(email);
   await wizard.getByRole("textbox", { name: /Mobile \(or phone\)/ }).fill(mobile);
   const born = wizard.getByRole("combobox", { name: /Country of birth/ });
+  // BIRTH-COUNTRY-FILL: read from the passport's place of birth, it is shown with Change instead of the box
+  const known = wizard.getByTestId("wizard-birth-country-known");
+  await expect(born.or(known).first()).toBeVisible({ timeout: 30_000 });
+  if (await known.isVisible()) return;
   if (!/India/.test((await born.inputValue().catch(() => "")) ?? "")) { await born.fill("India"); await wizard.getByRole("option", { name: "India", exact: true }).click(); }
 }
 
@@ -730,8 +735,7 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await page.goto("/agency");
   await page.reload();
   const notice = page.getByRole("button", { name: "I have read this notice" });
-  // a new student reads the privacy notice once, on the portal (it waited under the wizard)
-  await notice.click({ timeout: 30_000 });
+  // a new student reads the privacy notice once: before the form, never again
   await expect(notice).toHaveCount(0);
   if (!(await wizard.isVisible())) await page.getByText("Review and sign enrolment form", { exact: true }).first().click();
   const shown = page.getByRole("dialog").last();
@@ -1683,6 +1687,7 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await studentPage.goto("/login", { timeout: 180_000 });
   await signInThroughTheForm(studentPage, learner.email);
   await expect(studentPage).toHaveURL(new RegExp(`induction=${id}`), { timeout: 30_000 });
+  await readNotice(studentPage);
   await expect(studentPage.getByTestId("induction-code")).toHaveCount(0);
   await shot(studentPage, "induction-student-no-code");
   // ADDRESS-UNIT-EVERYWHERE: a new address picked on the induction form keeps the unit apart, and the reported address parts follow
@@ -2219,7 +2224,7 @@ test("SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft
   await shot(p, "sign-button-awaiting-guardian");
   // Signed and submitted (no hand-off): locked, saying so, as before.
   await open(signed);
-  await expect(p.getByText("Submitted and read-only. Contact SLIT admissions if a correction is required.")).toBeVisible();
+  await expect(p.getByText(words("Submitted and read-only. Contact SLIT admissions if a correction is required."))).toBeVisible();
   await expect(p.getByTestId("one-page-next")).toHaveCount(0);
   await expect(p.getByTestId("card-edit")).toHaveCount(0);
   await context.close();
@@ -2455,7 +2460,7 @@ test("letter questions: a new offer letter's unknown value is asked before Send,
 
 /* ------------------------------------------------------------------ offer letter (LOO) templates and the issue drawer */
 const PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-const ASSET_SRC = /\/storage\/v1\/object\/public\/template-assets\/default\/[0-9a-f-]{36}\.png$/;
+const ASSET_SRC = /\/storage\/v1\/object\/public\/template-assets\/(default|[0-9a-f-]{36})\/[0-9a-f-]{36}\.png$/;
 /** The text of each page of a PDF (pdf.js in Node; the browser in the lab cannot draw pdf.js pages). */
 async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -2479,7 +2484,12 @@ function seedSlitLetter(): string {
   // functions (signing_service, the letter values, the CC copy...) and registry labels, which later migrations replaced: the lab would then
   // run code hosted no longer has. So in one session: note every function and registry row, re-run them for the rows, then put back each
   // function they changed, drop each one they added and restore the registry (one transaction: all or nothing).
-  sql(`begin;
+  // The rows belong to the first RTO; the tests of another one take a copy in its own words below. These migrations were written for one
+  // organisation and also touch the others' settings and registry, which the ownership guard refuses: here they run as when they were new, and both are put back.
+  const another = words("SLIT") !== "SLIT";
+  sql(`begin; select set_config('app.tenant_id', id::text, false), set_config('e2e.tenant_id', id::text, false) from public.tenants where is_founding;
+    ${another ? "set local session_replication_role = replica;" : ""}
+    create temp table seed_cs on commit drop as select * from public.cms_settings;
     create temp table seed_fn on commit drop as select p.oid::regprocedure::text as sig, case when p.prokind = 'f' then pg_get_functiondef(p.oid) end as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in (${SEED_SCHEMAS}) and p.prokind = 'f';
     create temp table seed_lv on commit drop as select * from public.letter_variables;
@@ -2497,11 +2507,15 @@ function seedSlitLetter(): string {
     end $seed$;
     delete from public.letter_variables where true;
     insert into public.letter_variables select * from seed_lv;
+    ${another ? "delete from public.cms_settings where true; insert into public.cms_settings select * from seed_cs;" : ""}
     notify pgrst, 'reload schema';
     commit;`);
+  if (another) sql(`insert into hr.sign_templates select c.* from (select s from hr.sign_templates s join public.tenants t on t.id = s.tenant_id and t.is_founding where s.name = 'SLIT Letter of Offer and Written Agreement' and s.deleted_at is null) x,
+    lateral jsonb_populate_record(null::hr.sign_templates, tenancy.words(to_jsonb(x.s)::text)::jsonb || jsonb_build_object('id', gen_random_uuid(), 'tenant_id', '${rtoOf()}', 'is_default', false, 'studio_version', null)) c
+    where not exists (select 1 from hr.sign_templates o where o.tenant_id = '${rtoOf()}' and o.name = c.name and o.deleted_at is null) /* begin */`);
   noOldIssueRpc();
   sql(`update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default`);
-  const id = sql(`select id from hr.sign_templates where category = 'student_offer_letter' and name = 'SLIT Letter of Offer and Written Agreement' and deleted_at is null`);
+  const id = sql(`select id from hr.sign_templates where category = 'student_offer_letter' and name = '${words("SLIT Letter of Offer and Written Agreement")}' and deleted_at is null`);
   sql(`update hr.sign_templates set is_default = true where id = '${id}'`); // OFFER-ISSUE-LOCKED: the letter the drawer uses
   expect(sql(`select status || '|' || cardinality(public.letter_template_unmapped(concat_ws(' ', title, header_html, body_html, footer_html))) from hr.sign_templates where id = '${id}'`)).toBe("active|0");
   return id;
@@ -2545,7 +2559,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
   // OFFER-ISSUE-LOCKED: the default Student Offer Letter, preselected and not changeable.
-  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement");
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(words("SLIT Letter of Offer and Written Agreement"));
   await expect(drawer.getByLabel("Template")).toHaveCount(0);
   void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
@@ -2587,7 +2601,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   await drawer.getByTestId("send-offer-letter").click();
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
   expect(sql(`select template_name || '|' || (select string_agg(m->>'key', ',') from jsonb_array_elements(manual_values) m) || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`))
-    .toBe("SLIT Letter of Offer and Written Agreement|course.orientation|75000");
+    .toBe(words("SLIT Letter of Offer and Written Agreement") + "|course.orientation|75000");
   const pages = await pdfPages(Uint8Array.from(Buffer.from(sql(`select encode(content, 'base64') from public.enrollment_offer_letters where application_id = '${id}'`).replace(/\s+/g, ""), "base64")));
   expect(pages.length, "the full SLIT letter").toBeGreaterThanOrEqual(8);
   pages.forEach((text, i) => {
@@ -2629,7 +2643,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(words("SLIT Letter of Offer and Written Agreement")); void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[0-9]+$/, { timeout: 30_000 });
   await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
   // Both courses have their setup: nothing is missing, of either course; only the orientation date is entered.
@@ -2854,7 +2868,7 @@ test("offer letter: values from the application, course, intake and fees, read-o
   const pages = await pdfPages(Uint8Array.from(Buffer.from(sql(`select encode(content, 'base64') from public.enrollment_offer_letters where application_id = '${id}'`).replace(/\s+/g, ""), "base64")));
   expect(pages.length).toBeGreaterThanOrEqual(2);
   pages.forEach((text, i) => {
-    expect(text, `page ${i + 1} header`).toContain("Skyline Institute");
+    expect(text, `page ${i + 1} header`).toContain(words("Skyline Institute"));
     expect(text, `page ${i + 1} footer`).toContain(`Page ${i + 1} of ${pages.length}`);
     expect(text, `page ${i + 1} initials`).toContain("Student initials:");
   });
@@ -2907,7 +2921,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(words("SLIT Letter of Offer and Written Agreement")); void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
   await expect(drawer.getByTestId("offer-missing")).toHaveCount(0);
   await drawer.getByTestId("offer-orientation").fill(orientationDay());
@@ -3821,7 +3835,7 @@ test("INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pe
     await expect(page.getByRole("button", { name: "Add student" })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Add student" }).click();
     await page.getByPlaceholder("Search business name, ABN or consultant").fill(direct.slice(0, 12));
-    await page.getByRole("option", { name: new RegExp(direct.slice(0, 12)) }).first().click();
+    await page.getByRole("option", { name: new RegExp(direct.slice(0, 12).replace(/[()]/g, "\\$&")) }).first().click();
     await expect(page.getByTestId("add-student-direct")).toBeVisible();
     await expect(page.getByTestId("add-student-first-name")).toHaveCount(0);
     await page.getByTestId("add-student-continue").click();
@@ -4421,7 +4435,7 @@ test("MC-7: the package offer letter (3 courses): one letter and one signature, 
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(words("SLIT Letter of Offer and Written Agreement")); void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
   await expect(drawer.getByTestId("offer-missing")).toHaveCount(0);
   await expect(drawer.getByTestId("offer-later-fee")).toHaveCount(2);
@@ -4621,7 +4635,7 @@ test("MC-7: a one-course offer letter is unchanged (before / after copies)", asy
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(words("SLIT Letter of Offer and Written Agreement")); void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
   await drawer.getByTestId("offer-orientation").fill("2027-01-25");
   await drawer.getByLabel(/Note to issue anyway/).fill("One course checked");
@@ -4691,7 +4705,7 @@ test("MC-7: a one-course letter is signed from the link as today (desktop and ph
   await expect(page).toHaveURL(/\/admin/);
   await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
-  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText(words("SLIT Letter of Offer and Written Agreement")); void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
   await drawer.getByTestId("offer-orientation").fill(orientationDay());
   await drawer.getByLabel(/Note to issue anyway/).fill("One course checked");
@@ -4855,7 +4869,7 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await page.keyboard.press("Escape");
   // Letterhead designer: Logi adds one more design at the end, checked like the others
   // its designs need the organisation name and the RTO and CRICOS codes, which a fresh lab does not have (values already there stay)
-  sql(`insert into public.cms_settings (id, name, legal_name, address, phone, email, website, rto, cricos, abn, primary_color)
+  if (words("SLIT") === "SLIT") sql(`insert into public.cms_settings (id, name, legal_name, address, phone, email, website, rto, cricos, abn, primary_color)
     values (1, 'Skyline Institute of Technology', 'ZZ Legal Name Pty Ltd', 'Level 8, 310 King Street, Melbourne VIC 3000', '03 9125 1661', 'info@example.test', 'https://example.test/', '45989', '04114B', '20 643 760 721', '#ea6619')
     on conflict (id) do update set name = coalesce(nullif(cms_settings.name, ''), excluded.name), rto = coalesce(nullif(cms_settings.rto, ''), excluded.rto), cricos = coalesce(nullif(cms_settings.cricos, ''), excluded.cricos),
       address = coalesce(nullif(cms_settings.address, ''), excluded.address), legal_name = coalesce(cms_settings.legal_name, excluded.legal_name), website = coalesce(cms_settings.website, excluded.website), abn = coalesce(cms_settings.abn, excluded.abn)`);
@@ -5144,7 +5158,7 @@ test.fixme("STUDIO-FORMS-REST: the agent forms and the staff registration form a
   await expect(page).toHaveURL(/\/admin/);
   if (sql("select count(*) from hr.sign_templates where system_key = 'agent_application_form' and deleted_at is null") === "0") {
     const jwt = await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.endsWith("-auth-token")); return k ? (JSON.parse(localStorage.getItem(k)!) as { access_token: string }).access_token : ""; });
-    const body = new FormData(); body.set("data", JSON.stringify({ action: "agent_onboarding_install", which: "form" })); body.set("file", new Blob([new Uint8Array(readFileSync("public/templates/agent_application_form_template_blank.pdf"))], { type: "application/pdf" }), "form.pdf");
+    const body = new FormData(); body.set("data", JSON.stringify({ action: "agent_onboarding_install", which: "form" })); body.set("file", new Blob([new Uint8Array(readFileSync(`public/templates/agent_application_form_${words("SLIT") === "SLIT" ? "template_blank" : "neutral"}.pdf`))], { type: "application/pdf" }), "form.pdf");
     const r = await fetch(`${E2E_API_URL}/functions/v1/document-signing`, { method: "POST", headers: { authorization: `Bearer ${jwt}`, apikey: E2E_ANON_KEY }, body }); expect(r.status, await r.text()).toBeLessThan(300);
   }
   end();
@@ -6005,6 +6019,8 @@ test("CHANGE-LOG: one entry per change with what was updated with it and what st
   const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
   const make = async (kind: string, name: string, content: Record<string, unknown>) => { const item = (await rpc("studio", "create", { kind, name, content })).item; await rpc("studio", "submit", { item }); await rpc("studio", "approve", { item }); return item; };
   const current = (item: string) => sql(`select public.studio_latest_published('${item}')`);
+  // An organisation's own footer in use takes over every letterhead that follows one: none is in use here, so these letterheads keep theirs.
+  sql(`delete from public.studio_defaults where tenant_id = '${rtoOf()}' and slot = 'footer'`);
   const page0 = { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } };
   const f = await make("footer", `ZZ Log footer ${tag}`, { html: "<p>Footer one</p>" });
   const follows = await make("letterhead", `ZZ Log follows ${tag}`, { page: page0, footer: { item: f, version: current(f), mode: "follow" } });

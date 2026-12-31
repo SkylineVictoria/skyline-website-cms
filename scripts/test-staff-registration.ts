@@ -395,6 +395,27 @@ test("signing function: a sectioned template's preview and request carry the hea
 
 const BLANKS = { form: "public/templates/agent_application_form_template_blank.pdf", agreement: "public/templates/agent_agreement_template_blank.pdf", referee: "public/templates/agent_referee_check_form_template_blank.pdf" } as const;
 const blankBytes = (which: keyof typeof BLANKS) => new Uint8Array(readFileSync(path.resolve(BLANKS[which])));
+test("agent onboarding (MULTI-TENANT): another organisation's documents carry its own details, nothing of the first one's, and the same boxes", async () => {
+  const blankOwn = await load.import<typeof import("../supabase/functions/_shared/agent-blank-own.ts")>("../supabase/functions/_shared/agent-blank-own.ts");
+  const { NEUTRAL_SHA256, BLANK_LINES } = await load.import<typeof import("../supabase/functions/_shared/agent-blank-lines.ts")>("../supabase/functions/_shared/agent-blank-lines.ts");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const wordsOf = async (bytes: Uint8Array) => { const d = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise; let out = ""; for (let p = 1; p <= d.numPages; p++) out += (await (await d.getPage(p)).getTextContent()).items.map((i) => (i as { str?: string }).str ?? "").join(" ") + "\n"; return out; };
+  const own = { name: "Outback College", short: "Outback", legal: "Outback Holdings Pty Ltd", abn: "11111111111", rto: "99902", cricos: "09992W", address: "88 Hannan Street, Kalgoorlie WA 6430", email: "info@outback.example", phone: "08 5550 8800", website: "https://outback.example", color: "", logo: null };
+  const first = /skyline|\bslit\b|slit\.edu|indo ?pacific|45989|04114|king st|melbourne|9125 1661|643 760|victoria/i;
+  for (const which of ["form", "agreement", "referee"] as const) {
+    const bytes = new Uint8Array(readFileSync(path.resolve(BLANKS[which].replace("_template_blank", "_neutral"))));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), NEUTRAL_SHA256[which], `${which}: the shipped neutral file is the registered one`);
+    assert.ok(!first.test(await wordsOf(bytes)) && !BLANK_LINES[which].some((l) => first.test(l[7])), `${which}: the neutral file names nobody`);
+    const made = await onboardingPdf.readBlankTemplate(which, bytes, (pdf) => blankOwn.printOwnDetails(pdf, which, own)), text = await wordsOf(made.flattened);
+    assert.ok(!first.test(text), `${which}: nothing of the first organisation`);
+    for (const v of ["Outback", "99902", "09992W", "info@outback.example", "08 5550 8800"]) assert.ok(text.includes(v), `${which}: ${v} is printed`);
+    const shipped = await onboardingPdf.readBlankTemplate(which, blankBytes(which));
+    assert.deepEqual(made.fields, shipped.fields, `${which}: every box stands where it stands in the first organisation's document`);
+    if (which === "agreement") { assert.match(text, /Outback Holdings Pty Ltd T\/A Outback College \(Outback\)\s+ABN: 11 111 111 111/); assert.match(text, /the law in force in the State of Western Australia, Australia/); }
+  }
+  assert.deepEqual(blankOwn.missingOwnDetails("agreement", { ...own, abn: "", address: "88 Hannan Street", legal: "" }), ["the address with its state and postcode", "the legal name", "the ABN"]);
+  assert.deepEqual(blankOwn.missingOwnDetails("form", { ...own, abn: "", legal: "" }), []);
+});
 test("agent onboarding: the registry and the two blanks agree; every widget becomes a placed field with its page, type and key; a different PDF is refused", async () => {
   for (const which of ["form", "agreement"] as const) {
     const bytes = blankBytes(which);
@@ -5610,7 +5631,7 @@ test("new applications track their draft version on creation, so the first save 
 test("E2E-FIXES (owner 2026-12-10): wizard dropdowns in a drawer stay usable; the OSHC statement is ticked by the student only; the plan total is typed directly", () => {
   // WIZARD-POPUPS: the wizard's isolation leaves the record drawer's popup layer usable (the dropdowns opened in the wizard are placed there).
   const shell = read("src/components/shared/wizard/WizardShell.tsx");
-  assert.ok(shell.includes(`sibling.matches('[data-testid="record-drawer-overlays"]')`), "the record drawer's popup layer is not made inert");
+  assert.ok(shell.includes(`sibling.matches('[data-testid="record-drawer-overlays"], [data-testid="privacy-notice"]')`), "the record drawer's popup layer and the privacy notice are not made inert");
   // OSHC-STUDENT-TICKS: never pre-ticked; required of the student only; staff and agents see it, not tickable.
   const wizard = read("src/pages/agency/components/ApplicationWizard.tsx");
   assert.ok(!wizard.includes('fill("oshc_self_confirm", "Yes")') && !wizard.includes('{ oshc_self_confirm: "Yes" }'), "the wizard never ticks the OSHC statement");

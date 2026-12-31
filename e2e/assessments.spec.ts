@@ -813,6 +813,7 @@ function cpcCourseOfItsOwn(tag: string): { course: string; unit: string; intake:
   sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${course}', 'zzcpc-${tag}-${RUN}', 'ZZP${tag.slice(0, 2).toUpperCase()}${RUN.slice(-4).toUpperCase()}', 'ZZ Painting and Decorating ${tag} ${RUN}', 'Draft', 'Face to Face', '0403', '332211', 'Certificate III')`);
   const unit = sql(`insert into public.cms_course_units(id, course_id, code, name, field_of_education_code, vet_flag, nominal_hours, slit_hours, theory_hours, practical_hours, assessment_hours)
     values ('unit-zzcpc-${tag}-${RUN}', '${course}', 'CPCCPD2012', 'Use painting and decorating tools and equipment', '040325', true, 80, 80, 32, 32, 16) returning id`).split("\n")[0];
+  sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${course}', 'tuition', 'Tuition', 100000, true, false)`); // a course needs its tuition fee before it is published
   const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '2026-12-18', 'ZZ CPC ${tag} ${RUN}') returning id`).split("\n")[0];
   sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${unit}', date '2026-01-05', date '2026-12-18')`);
   sql(`update public.cms_courses set status = 'Published' where id = '${course}'`);
@@ -1540,6 +1541,7 @@ test.describe("ASM-WORKBOOK", () => {
   function freshAssignment(tag: string): string {
     const course = sql(`select course_id from public.asm_assessments where id = '${wbAssessment}'`);
     const unit = sql(`select unit_id from public.asm_assessments where id = '${wbAssessment}'`);
+  sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${course}', 'tuition', 'Tuition', 100000, true, false)`); // a course needs its tuition fee before it is published
     const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', date '2026-01-05', date '2026-12-18', 'Race ${tag} ${RUN}') returning id`).split("\n")[0];
     sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${unit}', date '2026-01-05', date '2026-12-18')`);
     enrol(intake, wbStudent.student);

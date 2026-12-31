@@ -122,10 +122,7 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await wizard.getByTestId("bulk-files").setInputFiles(files.map((f) => ({ name: f.name, mimeType: "application/pdf", buffer: pdfFor(f.cat) })));
   await expect(wizard.getByTestId("bulk-staged")).toContainText(/Scanning|not attached/);
   await page.screenshot({ path: "test-results/bulk-staged.png" });
-  await expect.poll(() => sql(`select string_agg(d.category, ',' order by d.category) from public.enrollment_application_documents d where d.filename like 'scan-%-${student.local}.pdf' and d.is_current`), { timeout: 60_000 }).toBe("Academic,Passport,Visa");
-  // The health insurance file is not one the application asks for: it is shown, not attached.
-  await expect(wizard.getByTestId("bulk-staged")).toContainText("Not one of the documents this application needs");
-  await expect(wizard.getByTestId("bulk-rescan-0")).toHaveCount(0);
+  await expect.poll(() => sql(`select string_agg(d.category, ',' order by d.category) from public.enrollment_application_documents d where d.filename like 'scan-%-${student.local}.pdf' and d.is_current`), { timeout: 60_000 }).toBe("Academic,Health Insurance,Passport,Visa"); // health insurance is one of the optional documents since WIZARD-OPTIONAL-DOCS (owner 2026-12-19)
   const passportFile = files[2];
   const applicationId = sql(`select application_id from public.enrollment_application_documents where filename = '${passportFile.name}' order by created_at desc limit 1`);
   markStudentDocumentRead(applicationId, "Passport", { first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });
@@ -162,97 +159,8 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await expect(wizard.locator("#wizard-mobile-error")).toHaveCount(0);
 });
 
-// DOCUMENT-FINDER (owner 2026-11-28): the student gives first and last name at sign-up; on the bulk screen "Find my documents" asks
-// for consent, then a folder (the browser's own folder picker: here a stand-in folder), searches it with its sub-folders on the device
-// and attaches only the student's own documents (a sibling's passport in the same folder is left out).
-test("find my documents: consent, one folder searched with its sub-folders, only the student's own documents attached", async ({ page }) => {
-  test.setTimeout(240_000);
-  const student = person("finder-student");
-  await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
-  const doc = (category: string, holder: string) => `%PDF-1.4\n%lab-category:${category}\n%lab-holder:${holder}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`;
-  const folder = {
-    files: [
-      { name: `IMG_2041-${student.local}.pdf`, body: doc("Passport", "Asha Finder") },
-      { name: `scan_${student.local}.pdf`, body: doc("Passport", "Ravi Finder") },
-      { name: `holiday-${student.local}.pdf`, body: doc("Other", "Asha Finder") },
-    ],
-    sub: { name: "Uni stuff", files: [
-      { name: `doc1-${student.local}.pdf`, body: doc("Academic", "Asha Finder") },
-      { name: `grant-${student.local}.pdf`, body: doc("Australian Visa", "Asha Finder") },
-    ] },
-  };
-  // The browser's folder picker cannot be clicked by a test: a stand-in returns this folder (the same calls the real one answers).
-  await page.addInitScript((tree) => {
-    const fileOf = (f: { name: string; body: string }) => ({ kind: "file", name: f.name, getFile: async () => new File([f.body], f.name, { type: "application/pdf", lastModified: Date.now() }) });
-    const dirOf = (name: string, files: Array<{ name: string; body: string }>, sub?: { name: string; files: Array<{ name: string; body: string }> }) => ({
-      kind: "directory", name,
-      async *values() { for (const f of files) yield fileOf(f); if (sub) yield dirOf(sub.name, sub.files); },
-    });
-    (window as unknown as { showDirectoryPicker: () => Promise<unknown> }).showDirectoryPicker = async () => dirOf("Downloads", tree.files, tree.sub);
-  }, folder);
-  await page.goto("/login?mode=enroll&as=student");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByTestId("enrol-first-name").fill("Asha");
-  await page.getByTestId("enrol-last-name").fill("Finder");
-  await page.getByPlaceholder("you@example.com").fill(student.email);
-  await page.locator('input[type="password"]').fill(PASSWORD);
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Create student account" }).click();
-  const alone = page.getByRole("button", { name: /I am applying by myself/ });
-  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
-  if (await alone.isVisible()) await alone.click();
-  expect(sql(`select coalesce(details->>'first_name', '') || ' ' || coalesce(details->>'last_name', '') from public.enrollment_students where lower(email) = '${student.email}'`)).toBe("Asha Finder");
-  const wizard = page.getByRole("dialog");
-  // DOCS-ONE-PAGE: the documents open on the all-at-once page (no choice screen).
-  await wizard.getByTestId("bulk-find").click();
-  await expect(wizard.getByTestId("bulk-find-consent")).toContainText("Asha Finder");
-  await page.screenshot({ path: "test-results/finder-consent.png" });
-  await wizard.getByTestId("bulk-find-allow").click();
-  await expect.poll(() => sql(`select string_agg(category, ',' order by category) from public.enrollment_application_documents where filename like '%-${student.local}.pdf' and is_current`), { timeout: 90_000 }).toBe("Academic,Passport,Visa");
-  expect(sql(`select filename from public.enrollment_application_documents where category = 'Passport' and filename like '%${student.local}.pdf' and is_current`)).toBe(`IMG_2041-${student.local}.pdf`);
-  await expect(wizard.getByTestId("bulk-find-result")).toContainText("Found and attached");
-  await expect(wizard.getByTestId("bulk-find-result")).toContainText("1 document of someone else was left out");
-  await page.screenshot({ path: "test-results/finder-result.png" });
-});
-
-// DOCUMENT-FINDER cloud sources: a source the student allows (here Dropbox, whose own window is a stand-in) hands over the chosen
-// files; they are scanned and attached like any others, and someone else's document is not attached.
-test("find my documents from a cloud source: the chosen files are scanned and attached, someone else's is not", async ({ page }) => {
-  test.setTimeout(240_000);
-  const student = person("cloud-student");
-  await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
-  const doc = (category: string, holder: string) => `%PDF-1.4\n%lab-category:${category}\n%lab-holder:${holder}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`;
-  const chosen = [
-    { name: `p-${student.local}.pdf`, link: `data:application/pdf;base64,${Buffer.from(doc("Passport", "Cleo Cloud")).toString("base64")}` },
-    { name: `e-${student.local}.pdf`, link: `data:application/pdf;base64,${Buffer.from(doc("English Evidence", "Cleo Cloud")).toString("base64")}` },
-    { name: `x-${student.local}.pdf`, link: `data:application/pdf;base64,${Buffer.from(doc("Academic", "Max Other")).toString("base64")}` },
-  ];
-  await page.addInitScript((files) => {
-    (window as unknown as { Dropbox: unknown }).Dropbox = { choose: (o: { success: (f: unknown) => void }) => setTimeout(() => o.success(files), 50) };
-  }, chosen);
-  await page.goto("/login?mode=enroll&as=student");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByTestId("enrol-first-name").fill("Cleo");
-  await page.getByTestId("enrol-last-name").fill("Cloud");
-  await page.getByPlaceholder("you@example.com").fill(student.email);
-  await page.locator('input[type="password"]').fill(PASSWORD);
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Create student account" }).click();
-  const alone = page.getByRole("button", { name: /I am applying by myself/ });
-  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
-  if (await alone.isVisible()) await alone.click();
-  const wizard = page.getByRole("dialog");
-  // DOCS-ONE-PAGE: the documents open on the all-at-once page (no choice screen).
-  await wizard.getByTestId("bulk-find").click();
-  await expect(wizard.getByTestId("bulk-find-sources")).toContainText("Dropbox");
-  await page.screenshot({ path: "test-results/finder-sources.png" });
-  await wizard.getByTestId("bulk-find-dropbox").click();
-  await expect.poll(() => sql(`select string_agg(category, ',' order by category) from public.enrollment_application_documents where filename like '%-${student.local}.pdf' and is_current`), { timeout: 90_000 }).toBe("English Test,Passport");
-  await expect(wizard.getByTestId("bulk-staged")).toContainText("someone else's document");
-});
-
 // STUDENT-INVITE-DOCUMENTS (owner 2026-11-28): an application the agent sent to the student with documents still missing opens on the
-// documents step (all at once / one at a time / Find my documents), not straight on the one page of cards.
+// documents step (all at once: BULK-UPLOAD-SIMPLE, 2026-12-06), not straight on the one page of cards.
 test("a student opening an application sent to them with documents missing gets the documents choice first", async ({ page }) => {
   test.setTimeout(240_000);
   const student = person("invite-docs");
@@ -267,6 +175,9 @@ test("a student opening an application sent to them with documents missing gets 
   const alone = page.getByRole("button", { name: /I am applying by myself/ });
   await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
   if (await alone.isVisible()) await alone.click();
+  const notice = page.getByRole("button", { name: "I have read this notice" });
+  await expect(notice.or(page.getByRole("dialog").getByTestId("bulk-documents")).first()).toBeVisible({ timeout: 30_000 });
+  if (await notice.isVisible()) await notice.click(); // the privacy notice is read first (BULK-ONLY, 2026-12-18)
   await expect(page.getByRole("dialog").getByTestId("bulk-documents")).toBeVisible();
   const applicationId = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = '${student.email}' order by a.created_at desc limit 1`);
   // As if the agent had prepared it (the student's details on it) and sent it to the student, without documents.
@@ -277,7 +188,7 @@ test("a student opening an application sent to them with documents missing gets 
   await page.goto(`/agency/applications/${applicationId}`);
   await expect(page.getByRole("dialog").getByTestId("bulk-documents")).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: "test-results/invite-docs-choice.png" });
-  await expect(page.getByRole("dialog").getByTestId("bulk-find")).toBeVisible();
+  await expect(page.getByRole("dialog").getByTestId("bulk-choose")).toBeVisible();
 });
 
 // DOCS-ONE-PAGE (owner 2026-12-25): there is no "one document at a time" start any more (each card on the all-at-once page uploads its
@@ -880,7 +791,7 @@ test("SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); t
   await expect(panel.getByTestId("scan-progress-replace")).toBeVisible();
   await shot(page, "scan-progress-live");
   // The reader finishes the other two: the panel follows by itself and folds to one line; the failed file stays listed and the form goes on.
-  sql(`update public.enrollment_application_documents set metadata = jsonb_set(metadata, '{extraction}', '{"status":"unreviewed","extracted":{},"confirmed":{}}'::jsonb)
+  sql(`update public.enrollment_application_documents set metadata = jsonb_set(metadata, '{extraction}', '{"status":"unreviewed","extracted":{"english_type":"IELTS Academic","english_score":"7.0"},"confirmed":{}}'::jsonb)
     where application_id = '${applicationId}' and category in ('English Test', 'Academic') and is_current`);
   await expect(panel.getByTestId("scan-progress-heading")).toHaveText(/^All \d documents scanned · 1 couldn't be read$/, { timeout: 30_000 });
   await expect(panel.getByTestId("scan-progress-failed-row")).toBeVisible();
@@ -1363,6 +1274,7 @@ test("identity email: portal Add user flags another agency's agent live, and a s
   const admin = person("idx-portal-admin");
   const adminId = await createAuthUser(admin.email);
   const agency = sql(`insert into public.agencies(name, code, status) values ('E2E identity portal', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`).split("\n")[0];
+  sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${agency}', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/${agency}/agreement.pdf')`); // an agent is active only with an agreement on file
   const profile = sql(`insert into public.portal_profiles(auth_user_id, full_name, email, phone, status) values ('${adminId}', 'E2E Agency Admin', '${admin.email}', '${admin.local}', 'Active') returning id`).split("\n")[0];
   sql(`insert into public.agency_memberships(user_id, agency_id, role) values ('${profile}', '${agency}', 'agency_admin')`);
   const elsewhere = sql(`insert into public.agencies(name, code, status) values ('E2E identity other', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`).split("\n")[0];
@@ -1633,6 +1545,9 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   await expect(coe.getByTestId("coe-recipient")).toContainText(agent.email);
   await expect(coe.getByTestId("coe-enrols")).toContainText("makes the application Awaiting induction");
   await expect(coe.getByTestId("coe-missing")).toHaveCount(0);
+  // COMPLIANCE-RULES (owner 2026-12-23): the Move to CoE rule lists what is missing; on Warn staff tick that they go on
+  await expect(coe.getByTestId("coe-confirm")).toBeDisabled();
+  await coe.getByRole("checkbox", { name: /Go on anyway/ }).check();
   await coe.getByTestId("coe-confirm").click();
   // the student email account drawer follows the enrolment: Skip for now (no Microsoft 365 call)
   await page.getByTestId("enrol-mailbox-close").click();

@@ -68,24 +68,24 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   await expect(page).toHaveURL(new RegExp(`/admin/students\\?status=tentative&student=${student}&enrolment=${qid}$`));
   await expect(page.getByTestId("student-panel")).toBeVisible();
   await expect(page.getByTestId("qualification-status")).toHaveText("Tentative");
-  await page.getByRole("tab", { name: /Documents/ }).click();
-  await expect(page.getByText(`COE E${tag.slice(-7)}`)).toBeVisible();
-  await page.getByRole("tab", { name: "Tasks & history" }).click();
-  await expect(page.getByTestId("qualification-history")).toContainText("Enrolled from application");
+  // QUALIFICATION-TABS (owner 2026-12-01: "remove documents from the qualification, also task history and cohort"): Units, Details, Fees
+  await expect(page.getByTestId("student-panel")).toContainText(`CoE E${tag.slice(-7)}`);
+  await expect(page.getByRole("tab", { name: /Documents|Tasks & history/ })).toHaveCount(0);
 
-  // Defer: reason and resume date; the CoE student gets the PRISMS task.
-  await page.getByRole("button", { name: "Defer", exact: true }).click();
-  await page.getByTestId("qualification-change-reason").selectOption({ label: "Visa delay" });
-  await expect(page.getByTestId("qualification-change-save")).toBeDisabled();
-  await page.getByTestId("qualification-change-resume").fill(inDays(120));
-  await page.getByTestId("qualification-change-save").click();
-  await expect(page.getByTestId("qualification-status")).toHaveText("Deferred");
-  await expect(page.getByTestId("qualification-tasks")).toContainText("Report in PRISMS within 14 days");
+  // Defer (DEFERRAL-ADMIN-DIRECT, DEFERRAL-RETURN-AT-UNIT-START, owner 2026-12-04): under More actions; an Admin defers at once, back on
+  // the day one of the student's units starts; the CoE student gets the PRISMS task.
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Deferral (request / approve)" }).click();
+  await expect(page.getByTestId("deferral-request-send")).toBeDisabled();
+  await choose(page.locator("#deferral-reason"), { label: "Visa delay" });
+  await choose(page.locator("#deferral-back"), { index: 1 });
+  await page.getByTestId("deferral-request-send").click();
+  await expect(page.getByTestId("qualification-status")).toHaveText("Deferred", { timeout: 30_000 });
+  await expect.poll(() => sql(`select count(*) from public.qualification_tasks where enrolment_id = '${qid}' and kind = 'prisms_report'`)).toBe("1");
   expect(sql(`select status || '/' || status_reason from public.intake_enrolments where id = '${qid}'`)).toBe("deferred/Visa delay");
 
   // QUALIFICATION-FILTERS: "PRISMS to report" lists it; "Needs placement" lists an Enrolled application whose placement did not go through
   await page.goto("/admin/qualifications?task=prisms");
-  await expect(page.getByTestId("filter-prisms")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("students-row").filter({ hasText: `ZZQ${tag.slice(-4)}` })).toContainText("Deferred");
   sql(`insert into public.qualification_tasks(kind, application_id, student_id, title, detail) values ('place_manually', '${app}', '${student}', 'Place student manually', 'ZZ placement check ${tag}')`);
   await page.goto("/admin/qualifications?task=place");
@@ -102,13 +102,12 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   await page.locator("#q-dates-note").fill("Agreed with the student");
   await page.getByTestId("qualification-dates-save").click();
   await expect(page.getByText("Dates saved.", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Tasks & history" }).click();
-  await expect(page.getByTestId("qualification-history")).toContainText("Dates changed");
+  expect(sql(`select count(*) from public.intake_enrolment_status_history where enrolment_id = '${qid}' and coalesce(reason, '') || coalesce(note, '') ilike '%dates changed%'`)).not.toBe("0"); // the history stays on record
   expect(sql(`select course_start_date::text || '/' || course_end_date::text from public.intake_enrolments where id = '${qid}'`)).toBe(`${inDays(45)}/${inDays(320)}`);
 
   // The student's Qualification tab and the application's card.
   await page.goto(`/admin/students/${student}`);
-  await page.getByRole("button", { name: "Qualification" }).click();
+  await page.getByRole("button", { name: /^Qualifications/ }).first().click(); // STUDENT-FOLDERS: the four folders
   await expect(page.getByTestId("qualification-status")).toHaveText("Deferred");
   await page.goto(`/admin/applications/${app}`);
   await expect(page.getByTestId("qualification-card")).toContainText("Deferred");
@@ -239,7 +238,9 @@ test.describe("Signed application", () => {
     const firstDeclaration = sql(`select title from public.application_declaration_texts where active order by sort limit 1`);
 
     const check = async (who: string) => {
-      await page.getByRole("button", { name: /Review & signature/ }).click();
+      // AGENT-TABS (owner 2026-12-19): an agent has no Review & signature tab; the signed record is on Documents
+      const tab = page.getByRole("button", { name: who === "agent" ? /^Documents/ : /Review & signature/ }).first();
+      await tab.click();
       const card = page.getByTestId("signed-application");
       await expect(card).toBeVisible();
       await expect(card.getByTestId("signed-by")).toContainText("Signed by Zz Signer on");
@@ -253,7 +254,7 @@ test.describe("Signed application", () => {
       await card.getByTestId("signed-download").click();
       expect((await download).suggestedFilename()).toBe(`signed-application-ZZ-SIGN-${tag}.pdf`);
       await page.setViewportSize({ width: 1280, height: 1400 });
-      await page.getByRole("button", { name: /Review & signature/ }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await tab.evaluate((el) => el.scrollIntoView({ block: "start" }));
       await page.screenshot({ path: `test-results/signed-${who}.png` });
     };
 

@@ -310,7 +310,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [recordingPrior, setRecordingPrior] = useState(false);
   const copyStarted = useRef(false);
   const detailRequest = useRef(0);
-  const load = useCallback(async () => {
+  const loadOnce = useCallback(async () => {
     const request = ++detailRequest.current;
     try {
       if (student) {
@@ -333,6 +333,12 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       if (request === detailRequest.current) setError(errorText(failure));
     }
   }, [id, student]);
+  // done only when the newest read is in: one started meanwhile (another part of the screen saved something) replaces this one
+  const newest = useRef<Promise<void> | null>(null);
+  const load = useCallback(async () => {
+    let mine = newest.current = loadOnce();
+    for (await mine; newest.current && newest.current !== mine; await mine) mine = newest.current;
+  }, [loadOnce]);
   useEffect(() => {
     void load();
     return () => { detailRequest.current += 1; };
@@ -491,7 +497,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
           {!student ? <QualificationCourseEnd enrolmentId={id} onChanged={() => void onChanged()} /> : null}
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
         : student ? <StudentFeesPanel mine /> : <>{q.laterFee ? <LaterFeeNotice fee={q.laterFee} courseName={courseName} /> : null}<StudentFeesPanel studentId={q.studentId} /></>}
-      {agencyOpen && q ? <AgencyDialog q={q} onClose={() => setAgencyOpen(false)} onDone={(msg) => { setAgencyOpen(false); void refresh(msg); }} /> : null}
+      {/* agency, CoE and dates close only when the record is read again: opened again at once they would start from the old values and save them back */}
+      {agencyOpen && q ? <AgencyDialog q={q} onClose={() => setAgencyOpen(false)} onDone={(msg) => { void refresh(msg).then(() => setAgencyOpen(false)); }} /> : null}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and Change start / batch; the rules are server-side (student_place). */}
       {timeline ? <StudentTimelineDrawer staff enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
@@ -499,8 +506,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         onClose={(n) => { setRecordingPrior(false); if (n) void refresh(`${n} unit${n === 1 ? "" : "s"} recorded as finished`); }} /> : null}
       {placing ? <ChangePlacementDrawer enrolmentId={id} title={`Change start / batch · ${studentName}`} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
-      {recordingCoe && q ? <CoeDialog q={q} onClose={() => setRecordingCoe(false)} onDone={(msg) => { setRecordingCoe(false); void refresh(msg); }} /> : null}
-      {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
+      {recordingCoe && q ? <CoeDialog q={q} onClose={() => setRecordingCoe(false)} onDone={(msg) => { void refresh(msg).then(() => setRecordingCoe(false)); }} /> : null}
+      {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { void refresh("Dates saved.").then(() => setEditingDates(false)); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}
       {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database. */}
       {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} studentId={q.studentId} coe={q.type === "CoE"} pauseStart={extra?.pauses?.find((x) => !x.actualReturn)?.start ?? null} expectedReturn={returnOn ?? extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}

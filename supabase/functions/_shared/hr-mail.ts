@@ -42,7 +42,7 @@ export function readHrMailConfig(env: Record<string, string | undefined>): HrMai
   let siteUrl: string | null = null;
   try {
     const url = new URL((env.EF_HR_PUBLIC_SITE_URL ?? "").trim());
-    const local = url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
+    const local = url.protocol === "http:" && (["127.0.0.1", "localhost"].includes(url.hostname) || url.hostname.endsWith(".localhost")); // an RTO's own name on this computer
     if ((url.protocol === "https:" || local) && !url.username && !url.password && !url.search && !url.hash) siteUrl = url.toString().replace(/\/+$/, "");
   } catch { /* not set or invalid */ }
   if (!siteUrl) problems.push("EF_HR_PUBLIC_SITE_URL");

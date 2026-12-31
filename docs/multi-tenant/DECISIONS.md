@@ -7,8 +7,33 @@
 | 3 | The web address in `x-tenant-domain` chooses the RTO; it gives no access. Access needs a live membership in that RTO. | A browser value is only a request. |
 | 4 | SLIT's web addresses in the migration: slit.edu.au, www.slit.edu.au, skyline-website-cms.vercel.app. Localhost addresses come only from the demo seed on the BRANCH. | These are the addresses the code already treated as SLIT's. |
 | 5 | Staff logins (`cms_users`) stay one row per person; membership per RTO decides what is visible. For somebody working at several RTOs, an RTO admin can switch off access at their own RTO only; role and email changes go through the platform team. | One email keeps one role type across the platform. |
-| 6 | Agencies, agents, branches and agency logins stay shared and are seen by the RTOs linked in `agency_tenants`. | Owner decision. |
+| 6 | An agency is one shared business; each RTO has its own agency record linked to it, with its own agreement, commission, consultants and applications. | Owner decision: shared agencies, separate terms. |
 | 7 | An HR staff profile belongs to one RTO; a person employed by two RTOs has two profiles. | Pay, leave and monitoring are separate per RTO. |
 | 8 | Child tables get no owner column; their policy asks the parent. | Owner rule: no owner column where the parent proves it. |
 | 9 | A Xero organisation id already uses the name `tenant_id` in three HR tables, so their owner column is `rto_id`. | Avoids confusing the two. |
 | 10 | README_MULTI_TENANT.md stays untracked. | It is the owner's file and the repository is public. |
+| 11 | The page address decides the RTO before the app loads anything. An unknown or suspended address shows a plain page. | No fallback to SLIT. |
+| 12 | The organisation switcher opens the other RTO's own address with a one-time sign-in. | One tab is always one RTO, so nothing can mix. |
+| 13 | Password, MFA and sign-in changes for a person who works at several RTOs are refused to an RTO admin and done by the platform team. | One RTO must not lock a person out of another. |
+| 14 | One email has the same CMS role at every RTO. The RTO Manager permission is separate per RTO, and a new RTO's first administrator gets it. | Owner's one-role rule; the permission itself is a trust each RTO gives. |
+| 15 | Platform administrators get no CMS access from that; the platform area is at `/platform` and every action is logged. | Owner decision. |
+| 16 | Each file is written down with its RTO (`tenancy.files`). Old SLIT paths stay as they are. | Existing links keep working. |
+| 17 | Shared official lists are edited only by the first RTO or the platform. Holidays chosen, letter variables, Document Studio sources and regulatory rules are per RTO. | Official data shared, choices separate. |
+| 18 | A new RTO starts with neutral settings, letters and one letterhead with its own name and details, no logo. Its attendance rule outside the office starts as "block". | Never SLIT's wording; the safer start. |
+| 19 | Numbers carry the RTO's own letters (HBR0000001). SLIT keeps SK and all its formats. | Owner decision. |
+| 20 | Each RTO has its own time zone; SLIT stays Melbourne. | Dates and pay follow the RTO's state. |
+| 21 | Parts that can be switched off: agencies, finance, HR, attendance, compliance, communication, support, social, student board, career, digital ID, bookings, assistant, website. Courses, students, admissions, assessments and Document Studio are always on. | The core cannot work without them. |
+| 22 | The first organisation cannot be suspended. A suspended RTO answers 403 to browsers and 503 to its computers, which then keep their punches and try again. | No records lost. |
+| 23 | A web address is confirmed by a platform administrator with a written note of the evidence. | No DNS access in this build. |
+| 24 | Service keys of an RTO are typed into Integrations and kept in the vault, never shown again. SLIT's stay where they are. | SLIT is unchanged; the others never use its keys. |
+| 25 | Stripe Connect with direct charges and no Skyline fee; SLIT's Stripe sign-in stays read-only. Microsoft asks for a Microsoft administrator's sign-in before the approval. | Owner decision; proof of who approves. |
+| 26 | Website enquiries of the other RTOs use the built-in Social enquiry page. | It already works per RTO. |
+| 27 | In built-in texts the word Skyline becomes the RTO's short name; "Skyline Desktop" and "Skyline app" stay. | They are product names. |
+| 28 | Timed tasks run once per active RTO; the two checks of the system itself run once. All are off on the BRANCH. | Owner rule 7. |
+| 29 | training.gov.au credentials belong to the platform; unit contents are filled per RTO when it imports them. | Official source, separate choice. |
+| 30 | Three dormant foreign keys were dropped: the guard on the same tables checks the same links. | They refused valid rows of a second RTO. |
+| 31 | The older `tenant_onboard` and `tenant_platform_overview` commands stay in the database; no screen uses them. | Nothing is dropped. |
+| 32 | The database part of setting up an RTO and the demo data were built before phase 3. | The modules needed a second RTO to be tested. |
+| 33 | Modules were checked by running existing SQL suites as a demo RTO and rolling back. | Quick, and no edited tests. |
+| 34 | Desktop app: the API address stays fixed at build; the choice of RTO is kept in Windows Credential Manager; the app restarts on a change and clears sign-ins; the server got one new action, `leave`. | Data never moves between RTOs. |
+| 35 | Desktop app: an installation that already has a link or data opens SLIT without asking. So does an old version removed without deleting its data. | Owner decision 6; the second case cannot be told apart. |

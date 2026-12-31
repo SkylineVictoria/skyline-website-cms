@@ -73,7 +73,7 @@ if (dry) for (const l of LOGINS) out.push(`insert into auth.users(id, email, aud
 const as = (id) => out.push(`perform set_config('app.tenant_id', ${id}, true);`);
 as("v_slit::text");
 out.push(`insert into public.tenant_domains(hostname, tenant_id, verified_at, verification_evidence) values ('slit.localhost', v_slit, now(), 'This computer (demo seed)'), ('localhost', v_slit, now(), 'This computer (demo seed)') on conflict (hostname) do nothing;`);
-out.push(`insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password) values ('zz-demo-slit-admin', 'ZZ Demo SLIT Admin', ${q(mail("slit.admin"))}, 'Admin', 'Active', ${q(login("slit.admin").id)}, false) on conflict (id) do nothing;`);
+out.push(`insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password) values ('zz-demo-slit-admin', 'ZZ Demo SLIT Admin', ${q(mail("slit.admin"))}, 'Admin', 'Active', ${q(login("slit.admin").id)}, false) on conflict (id) do nothing;`, `update public.cms_users set rto_manager = true where id = 'zz-demo-slit-admin' and not rto_manager;`);
 out.push(`insert into public.platform_admins(auth_user_id, active) values (${q(login("platform").id)}, true) on conflict do nothing;`);
 for (const r of RTOS) {
   const id = uid(`rto:${r.key}`), k = (n) => uid(`${r.key}:${n}`), P = login("platform").id, who = (role) => ({ id: login(`${r.key}.${role}`).id, email: mail(`${r.key}.${role}`), first: r.people[role][0], last: r.people[role][1], name: r.people[role].join(" ") });

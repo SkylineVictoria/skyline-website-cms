@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-31 MULTI-TENANT: several RTOs from one codebase and one database (branch feature/multi-tenant-saas and the Supabase BRANCH only; main and MAIN are unchanged)
+Owner task "MODE B". Migrations 20261231010000 to 20261231250000 (25), all 64 Edge Functions, the frontend, and Skyline Desktop 1.1.0 on its own branch. Not released: docs/multi-tenant/CUTOVER_AND_ROLLBACK.md is the plan for that.
+- The database decides: every table is listed in tenancy.tables as owned, child, shared, platform or system; one restrictive policy and one guard trigger per table come from that list; security-definer functions run under a role that row security applies to. The page address chooses the RTO and gives no access; an unknown address is refused.
+- SLIT is the first organisation and owns every existing row (countable, repeatable backfill). It keeps its numbers, letters, files, keys and screens.
+- New: platform area (/platform) with a set-up wizard, modules that can be switched off, addresses, suspend / reactivate and an audit log; a switcher for people at several RTOs; each RTO's own service connections (Stripe Connect and Microsoft approval prepared, mocks only).
+- Desktop 1.1.0 asks for the RTO's address, may open only that address, and can change organisation when punched out. 1.0.6 requests stay valid.
+- Two demo RTOs (Harbour, Outback) from scripts/multi-tenant/seed-demo.mjs.
+- Checks: isolation 16 / 0, desktop server 18 / 0, connections with mocks 17 / 0, type-check, lint, build, AVETMISS and rules checks pass. NOT RUN: full lab replay, all SQL suites, full browser set, real providers (docs/multi-tenant/TESTS_TO_RUN_LATER.md).
+- Rules: the fixed rules tagged MULTI-TENANT were added in fixedRules.ts.
+- rules-register: none documents and a lint tidy-up; each rule was added with its migration
+
 ## 2026-12-30 TASKS-REMOVED: twenty timed jobs are off the scheduler until their flows are defined again (migration 20261230230000, no Edge Function)
 Owner: "We will define this flow later, delete it", picked task by task; then "Remove from scheduler, keep code".
 - Removed from the scheduler's list and from public.system_tick(): initial-fees-pending, queue-retry, course-enrolment-reopen, tga-lookups, document-backup, social, compliance-calendar, finance-reports-daily, attendance-purge, hr-pay-periods-topup, hr-retention-purge, qualification-daily, axcelerate-calendars-extend, payments-settlement, student-board, payment-plans-daily, later-material-fees, bring-a-friend, acm-daily, asm-due-sweep.

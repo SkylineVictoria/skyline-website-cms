@@ -70,6 +70,5 @@ export function rto(): Rto {
   if (!current) throw new Error("The organisation of this address is not known yet.");
   return current;
 }
-export const rtoOrNull = (): Rto | null => current;
 /** True for every organisation except the first: no built-in website texts, pictures or addresses of the first one are used for it. */
 export const otherRto = (): boolean => current !== null && !current.founding;

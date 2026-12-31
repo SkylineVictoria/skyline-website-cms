@@ -20,6 +20,7 @@ DB queues + cron -> Edge workers (portal-document-extract, public-assistant-inde
 - Applications carry `tenant_id` + `agency_id` with a composite FK to an authorized relationship; child tables reference tenant+parent.
 - Authorization comes from `auth.uid()` plus live memberships in RLS and scoped RPCs. Client-supplied tenant IDs, headers, route IDs and `user_metadata` never grant access. A CMS admin is not automatically a platform admin.
 - Legacy rows without evidence stay unassigned; backfill is evidence-led only.
+- **MULTI-TENANT (2026-12-31, on the BRANCH, not yet on MAIN):** every table is registered in `tenancy.tables`; policies and guard triggers are written from it, and security-definer functions run as `tenant_definer`, which row security applies to. SLIT is the founding tenant and owns every earlier row. A request with an unknown address has no tenant and sees nothing. Plan, decisions and cutover: `docs/multi-tenant/`.
 - Public RAG, cache keys, indexing jobs and usage budgets are bound to the verified public tenant (P09 completes this; second tenant not activated).
 
 ## Security rules

@@ -22701,7 +22701,8 @@
       "343fcc9fff27bf8d570c0236f437b131577626d6573c09ed4baa95a65da2edd7",
       "34515b7e03ec40d34c1613bdeaf08771df32b78d01f2fb72b1a750ca621118b1",
       "1c2ee53b904f13bdde8022d66344fe1b865bffee781bcb38e5af553be9845a12",
-      "f157fc7f4548b77a430cec5df80d92e27ebb02a60f8a81b0717cdfff274d833c"
+      "f157fc7f4548b77a430cec5df80d92e27ebb02a60f8a81b0717cdfff274d833c",
+      "08dd4bc4e3334c0e518b3f2426e87be279dc12186df679a738fa08debc8d6754"
     ]
   },
   {
@@ -22832,6 +22833,16 @@
       "11268c773b4446bc40697750ae28e61f8d0023b318d8088f3f0812a25f2dc729",
       "79e074aa04c8b937c6134b2d9f728b391932636b027017e48613cea44fe6dc30",
       "11b251fe9e01a7f5ae8ac248965bb6fb6cc3de69ee67072e79b37cf646dc9f6c"
+    ]
+  },
+  {
+    "id": "multi-tenant-own-connections",
+    "type": "technical",
+    "reason": "Going to Microsoft or Stripe and back: names of the sign-in steps, no rule SLIT could change",
+    "fingerprints": [
+      "05903894b237a3bb1dd58cc883daa2a4d3f03e80b43bfb6cfabbca3bedc63d54",
+      "b1280d4881fdd2fcfe9be5518be04f59844688137e8e9bc07b588268474012c4",
+      "f2de1c94dfa37404b31dfc72b54bff20c4d935a01d02438b0bd2f9fb2d9a1f73"
     ]
   }
 ]

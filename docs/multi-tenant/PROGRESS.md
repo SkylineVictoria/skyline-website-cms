@@ -18,7 +18,7 @@ State on 1 January 2027. "Done" means built, applied to the BRANCH and given the
 - **Full test (31 December 2026 and 1 January 2027): done.** TEST_REPORT.md holds every result and every fault.
 - **Next step:** the table "What is still between us and real organisations" in CUTOVER_AND_ROLLBACK.md: the owner's steps in MANUAL_STEPS.md, the rehearsal on a copy of MAIN (CUTOVER_AND_ROLLBACK.md, "Before the day").
 - **Blocked:** nothing.
-- **Last migration on the BRANCH:** 20270302360000 (63 in this build, 20270301010000 onwards; 20270302050000 to 20270302360000 are the fixes of the full test). The first 26 were 20261231010000 to 20261231260000 before the renumbering; main's own 20261231010000 to 20261231040000 are applied under main's numbers.
+- **Last migration on the BRANCH:** 20270302370000 (64 in this build, 20270301010000 onwards; 20270302050000 to 20270302370000 are the fixes of the full test). The first 26 were 20261231010000 to 20261231260000 before the renumbering; main's own 20261231010000 to 20261231040000 are applied under main's numbers.
 - **Functions deployed:** all 64 from 1a4b75ed, and again, each from its own pushed commit, where the full test changed one.
 - **Website repository:** started at 9ccc647c; last commit: `git log` of feature/multi-tenant-saas. **Desktop repository:** 7926265 on feature/multi-tenant-saas; its main is untouched (aad1880).
 - **Restore point of the BRANCH:** taken before the first migration, kept outside the repository.

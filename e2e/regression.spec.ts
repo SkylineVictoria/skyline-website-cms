@@ -2734,7 +2734,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   expect(pages.length, "the full SLIT letter").toBeGreaterThanOrEqual(8);
   pages.forEach((text, i) => {
     expect(text, `page ${i + 1} footer`).toContain(`Page ${i + 1} of ${pages.length}`);
-    expect(text, `page ${i + 1} letterhead`).toContain(words("SLIT") === "SLIT" ? "Head Office:" : sql(`select address from public.cms_settings where tenant_id = '${rtoOf()}'`));
+    expect(text, `page ${i + 1} letterhead`).toContain(words("SLIT") === "SLIT" && sql(`select count(*) from hr.sign_templates where tenant_id = '${rtoOf()}' and name = 'SLIT Letter of Offer and Written Agreement' and status = 'active' and use_letterhead`) === "0" ? "Head Office:" : sql(`select address from public.cms_settings where tenant_id = '${rtoOf()}'`));
   });
   const all = pages.join(" ");
   expect(all).toContain("Hima G Patel");

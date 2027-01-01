@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 867 tests: 838 passed, 3 failed, 0 blocked, 26 not run; 387 of them mocked.
+Totals: 857 tests: 840 passed, 3 failed, 0 blocked, 14 not run; 388 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -61,12 +61,14 @@ Totals: 867 tests: 838 passed, 3 failed, 0 blocked, 26 not run; 387 of them mock
 | all | - | After migration 20270302310000: all 34 database suites on fresh copies | PASS | 10456/10457 cases; only the known case 117 of phase2_authorization_red differs, as on main |
 | all | - | Final code: all 34 database suites | PASS | every case but the known case 117 of phase2_authorization_red, which main fails too |
 | all | - | Final code: type-check, lint (no warnings), build, 19 offline scripts, deno check of 64 functions, AVETMISS gate, business rules, merge order, secret scan | PASS | every command exit 0 on the pushed code |
-| all | - | Order test: an empty copy of main filled with made-up rows, then the 63 migrations of this branch in order | PASS | 63 of 63 ran, no row lost, 4,843 rows belong to SLIT, 0 without an owner |
+| all | - | Order test: an empty copy of main filled with made-up rows, then the 64 migrations of this branch in order | PASS | 64 of 64 ran, no row lost, 4,843 rows belong to SLIT, 0 without an owner |
 | all 3 RTOs | - | Final code: isolation check and desktop-check on the BRANCH | PASS | 23 of 23; every line of desktop-check |
 | all | - | Final code: connections-mock (Stripe Connect, Microsoft, staff and signing mail, parent's link) | PASS (MOCKED) | every line passed; nothing left the computer |
-| all | - | Last run: every migration on an empty lab, then the order test, then all 34 database suites | PASS | 1,400 migrations of main and 63 of this branch, no error; order test passed; 33 suites pass entirely (continuous_enrolment 839 of 839), phase2_authorization_red 585 of 586 (case 117, main too) |
+| all | - | Last run: every migration on an empty lab, then the order test, then all 34 database suites | PASS | 1,400 migrations of main and 64 of this branch, no error; order test passed; 33 suites pass entirely (continuous_enrolment 839 of 839), phase2_authorization_red 585 of 586 (case 117, main too) |
 | all | - | Last run: type-check, lint, build, offline scripts, deno check, merge order, AVETMISS and business-rule gates, secret scan | PASS | every command exit 0; deno check 64 of 64; 19 offline scripts; main not moved (6d8fc202) |
 | all | - | Last run: isolation check, desktop-check, connections-mock | PASS (MOCKED) | isolation 23 of 23 on the BRANCH; the other two all passed in the lab |
+| all | - | After the last fix (attendance, day of a place): full replay with all 64 migrations, order test, all 34 database suites | PASS | 33 suites pass entirely (staff_attendance 459 of 459, with a new case that fails without the fix), phase2_authorization_red 585 of 586 (case 117, main too) |
+| all | - | After the last fix: type-check, lint, build, offline scripts, deno check 64 of 64, business rules, AVETMISS, merge order, secret scan; isolation check on the BRANCH, desktop-check, connections-mock | PASS (MOCKED) | all passed; connections are mocked |
 
 ## Security
 | RTO | Role | Test | Result | Evidence |
@@ -224,292 +226,6 @@ Totals: 867 tests: 838 passed, 3 failed, 0 blocked, 26 not run; 387 of them mock
 |---|---|---|---|---|
 | other RTO (made up) | Student, parent | Invitation, parent's link and code emails for an organisation without a logo or web address in its rule | PASS (MOCKED) | connections-mock.ts: sent, own name only, link to its own address |
 
-## Browser: Applications, students, website, studio
-| RTO | Role | Test | Result | Evidence |
-|---|---|---|---|---|
-| Harbour | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | student registration still works and opens the application wizard | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | Enroll now is for students only: it opens on the student's details and says how agencies and staff join | PASS | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | an agency cannot register itself: it is told to ask for an invitation, and nothing is stored | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | the admin staff invitation still works: invite, mail, sign in | PASS (MOCKED) | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | bulk documents: all files at once, each scanned and attached to its document (no type to choose), only the mis | PASS (MOCKED) | browser run H20, regression.spec.ts |
-| Harbour | as the test signs in | a student opening an application sent to them with documents missing gets the one page of cards | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | the enrolment wizard's intake follows the course: only open intakes from the database, cleared on a course cha | PASS | browser run H20, regression.spec.ts |
-| Harbour | as the test signs in | WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step | PASS | browser run H20, regression.spec.ts |
-| Harbour | as the test signs in | DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everythin | PASS (MOCKED) | browser run H20, regression.spec.ts |
-| Harbour | as the test signs in | SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is lis | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | identity email: Admin > Users flags another CMS user's email live, a free one is available | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | student picker: an admin searches, selects an existing student (mobile prefilled) and starts the application f | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | dropdowns in the application wizard opened in a record drawer: picked by mouse (click, scroll, search) and by  | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | student picker: an agent adds a new student from the popup (search text prefilled) and the new student is sele | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | student picker: a duplicate email in the popup says it is in use and offers the existing student | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | student picker: an agent cannot find another agency's student (only their own agency's) | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | agency assistant: an agent finds their student, sees what needs action and raises a ticket from the chat (own  | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | logi new application: the agent uploads every document first, Logi reads them, asks only what is missing and s | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | switch view bar: dragged up by its handle, kept on screen and where it was left (VIEW-AS-MOVABLE) | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | identity email: portal Add user flags another agency's agent and a student login live (one portal role per log | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | identity email: public student sign-up with an email that already has an account says so, with Sign in and For | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | status workflow: the list opens an application from its name; Take action lists only the backend's moves; the  | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrolled (one step); Withdraw needs | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times,  | PASS | browser run H20, regression.spec.ts |
-| Harbour | as the test signs in | Message from the student drawer: Messages stacks on top, fits, closes back to the same student and tab | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | status per person: agent and student see the current status and only their own actions; no staff menu | PASS | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action required to the student; every statu | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign ev | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft – Awaiting Student Signature); sign | PASS | browser run H20, regression.spec.ts |
-| Harbour | as the test signs in | Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | status workflow: an offer letter is uploaded and sent to the agent who started the application; the agent acce | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | status workflow: a template letter goes to the student when staff created the application or the student appli | PASS | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | letter questions: a new offer letter's unknown value is asked before Send, a student letter's before it is mad | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | offer letter: the real SLIT letter on an application like SLIT-2026-0080 (course by slug, no fees or intake, a | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | offer letter: a packaged application (2 courses): a course row and a fee block per course, the combined total, | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | offer letter: no active student template: the drawer offers Create template and Upload letter instead | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | offer letter templates: a logo inserted and pictures pasted go to template-assets, a pasted Word table keeps i | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fix | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without loggi | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | OFFER-FEES-FIXED: the offer letter shows the course fees as set on the course, even when the agency has a scho | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | application dates: the Dates section corrects the offer dates; the letter and the signed copy are made again w | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1 | PASS (MOCKED) | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admis | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refused, checked Results evidence, no di | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | upload review: suggested folders, units per course, Show to students, live at once, visibility labels, one-cli | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind se | PASS (MOCKED) | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge m | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pending, confirm plan + allocate trainin | PASS | browser run H20, regression.spec.ts |
-| Harbour | as the test signs in | student record: four folders, old links, Back, keyboard and phone width | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | MC-3: later course material fee on the Fees tab (waiting for the signed offer, not set) | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | MC-4: Start next course (checklist, material fee reason) | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | MC-5: Record CoE number on a later Tentative course | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | MC-6: Add another course, agency files on its own course, cancel a course added by mistake | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | MC-7: the enrolment form: one course as before; Add another course to this application (study order, own intak | PASS | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | MC-7: the package offer letter (3 courses): one letter and one signature, 29,500 in total, 1,000 now; later ma | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | MC-7: a one-course offer letter is unchanged (before / after copies) | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | COURSE-END-DATE: a two-course offer letter shows each course's start, end and weeks | PASS (MOCKED) | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualifi | PASS | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (three designs per message, one chang | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the sign and Logi's designer then stay aw | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked letterhead; nothing is kept until the a | PASS (MOCKED) | browser run H27, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-RELATIONS: defaults (one per kind, published only), and the letterhead moves to the header in use and t | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Harbour | as the test signs in | UNIVERSAL-FORMS: a new form is made in Studio step by step, with a question that depends on another, it is pub | PASS | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answer is changed, people are reminded,  | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | FORM-REQUESTS: a Studio form sends a leave request into the existing workflow, with a draft, a reference, its  | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | POLICY-LINK: a Compliance policy is linked to its Document Studio policy, shows that version, and Studio shows | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and the answer keeps the version read | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | FORM-WORDING-SHOWN: a person sees the form's wording, signs under its declaration last, and the Admin opens th | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what includes it;  | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs revi | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an  | PASS | browser run H23, regression.spec.ts |
-| Harbour | as the test signs in | TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | NEW-VERSION-FIRST: New makes a separate footer; a change to an existing one is its next version, and approving | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a tr | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a review | PASS | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented par | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fil | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks | PASS (MOCKED) | browser run H16, regression.spec.ts |
-| Harbour | as the test signs in | KEEP-TYPED: a fee and the testing list typed but not saved stay when something changes elsewhere; a field nobo | PASS (MOCKED) | browser run H32, regression.spec.ts |
-| Harbour | as the test signs in | GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms the code, reads and signs; only then t | PASS (MOCKED) | browser run H32, regression.spec.ts |
-| Outback | as the test signs in | student registration still works and opens the application wizard | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | Enroll now is for students only: it opens on the student's details and says how agencies and staff join | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | an agency cannot register itself: it is told to ask for an invitation, and nothing is stored | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | the admin staff invitation still works: invite, mail, sign in | PASS (MOCKED) | browser run O7, regression.spec.ts |
-| Outback | as the test signs in | bulk documents: all files at once, each scanned and attached to its document (no type to choose), only the mis | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | a student opening an application sent to them with documents missing gets the one page of cards | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | the enrolment wizard's intake follows the course: only open intakes from the database, cleared on a course cha | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everythin | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is lis | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | identity email: Admin > Users flags another CMS user's email live, a free one is available | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | student picker: an admin searches, selects an existing student (mobile prefilled) and starts the application f | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | dropdowns in the application wizard opened in a record drawer: picked by mouse (click, scroll, search) and by  | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | student picker: an agent adds a new student from the popup (search text prefilled) and the new student is sele | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | student picker: a duplicate email in the popup says it is in use and offers the existing student | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | student picker: an agent cannot find another agency's student (only their own agency's) | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | agency assistant: an agent finds their student, sees what needs action and raises a ticket from the chat (own  | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | logi new application: the agent uploads every document first, Logi reads them, asks only what is missing and s | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | switch view bar: dragged up by its handle, kept on screen and where it was left (VIEW-AS-MOVABLE) | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | identity email: portal Add user flags another agency's agent and a student login live (one portal role per log | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | identity email: public student sign-up with an email that already has an account says so, with Sign in and For | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | status workflow: the list opens an application from its name; Take action lists only the backend's moves; the  | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrolled (one step); Withdraw needs | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times,  | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | Message from the student drawer: Messages stacks on top, fits, closes back to the same student and tab | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | status per person: agent and student see the current status and only their own actions; no staff menu | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action required to the student; every statu | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign ev | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft – Awaiting Student Signature); sign | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | status workflow: an offer letter is uploaded and sent to the agent who started the application; the agent acce | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | status workflow: a template letter goes to the student when staff created the application or the student appli | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | letter questions: a new offer letter's unknown value is asked before Send, a student letter's before it is mad | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | offer letter: the real SLIT letter on an application like SLIT-2026-0080 (course by slug, no fees or intake, a | PASS (MOCKED) | browser run O7, regression.spec.ts |
-| Outback | as the test signs in | offer letter: a packaged application (2 courses): a course row and a fee block per course, the combined total, | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | offer letter: no active student template: the drawer offers Create template and Upload letter instead | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | offer letter templates: a logo inserted and pictures pasted go to template-assets, a pasted Word table keeps i | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fix | PASS (MOCKED) | browser run O7, regression.spec.ts |
-| Outback | as the test signs in | offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without loggi | PASS (MOCKED) | browser run O18, regression.spec.ts |
-| Outback | as the test signs in | OFFER-FEES-FIXED: the offer letter shows the course fees as set on the course, even when the agency has a scho | PASS (MOCKED) | browser run O7, regression.spec.ts |
-| Outback | as the test signs in | application dates: the Dates section corrects the offer dates; the letter and the signed copy are made again w | PASS (MOCKED) | browser run O18, regression.spec.ts |
-| Outback | as the test signs in | initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1 | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admis | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refused, checked Results evidence, no di | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | upload review: suggested folders, units per course, Show to students, live at once, visibility labels, one-cli | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind se | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge m | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pending, confirm plan + allocate trainin | PASS | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | student record: four folders, old links, Back, keyboard and phone width | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | MC-3: later course material fee on the Fees tab (waiting for the signed offer, not set) | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | MC-4: Start next course (checklist, material fee reason) | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | MC-5: Record CoE number on a later Tentative course | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | MC-6: Add another course, agency files on its own course, cancel a course added by mistake | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | MC-7: the enrolment form: one course as before; Add another course to this application (study order, own intak | PASS | browser run O7, regression.spec.ts |
-| Outback | as the test signs in | MC-7: the package offer letter (3 courses): one letter and one signature, 29,500 in total, 1,000 now; later ma | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | MC-7: a one-course offer letter is unchanged (before / after copies) | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | COURSE-END-DATE: a two-course offer letter shows each course's start, end and weeks | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualifi | PASS | browser run O7, regression.spec.ts |
-| Outback | as the test signs in | LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (three designs per message, one chang | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the sign and Logi's designer then stay aw | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked letterhead; nothing is kept until the a | PASS (MOCKED) | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-RELATIONS: defaults (one per kind, published only), and the letterhead moves to the header in use and t | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| Outback | as the test signs in | UNIVERSAL-FORMS: a new form is made in Studio step by step, with a question that depends on another, it is pub | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answer is changed, people are reminded,  | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | FORM-REQUESTS: a Studio form sends a leave request into the existing workflow, with a draft, a reference, its  | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | POLICY-LINK: a Compliance policy is linked to its Document Studio policy, shows that version, and Studio shows | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and the answer keeps the version read | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | FORM-WORDING-SHOWN: a person sees the form's wording, signs under its declaration last, and the Admin opens th | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what includes it;  | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs revi | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an  | PASS | browser run O3, regression.spec.ts |
-| Outback | as the test signs in | TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | NEW-VERSION-FIRST: New makes a separate footer; a change to an existing one is its next version, and approving | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a tr | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a review | PASS | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented par | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fil | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks | PASS (MOCKED) | browser run O2, regression.spec.ts |
-| Outback | as the test signs in | KEEP-TYPED: a fee and the testing list typed but not saved stay when something changes elsewhere; a field nobo | PASS (MOCKED) | browser run O11, regression.spec.ts |
-| Outback | as the test signs in | GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms the code, reads and signs; only then t | PASS (MOCKED) | browser run O11, regression.spec.ts |
-| SLIT | as the test signs in | student registration still works and opens the application wizard | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | Enroll now is for students only: it opens on the student's details and says how agencies and staff join | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | an agency cannot register itself: it is told to ask for an invitation, and nothing is stored | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | the admin staff invitation still works: invite, mail, sign in | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | bulk documents: all files at once, each scanned and attached to its document (no type to choose), only the mis | PASS (MOCKED) | browser run FR5, regression.spec.ts |
-| SLIT | as the test signs in | a student opening an application sent to them with documents missing gets the one page of cards | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | the enrolment wizard's intake follows the course: only open intakes from the database, cleared on a course cha | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step | PASS | browser run FR7, regression.spec.ts |
-| SLIT | as the test signs in | DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everythin | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is lis | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | identity email: Admin > Users flags another CMS user's email live, a free one is available | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | student picker: an admin searches, selects an existing student (mobile prefilled) and starts the application f | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | dropdowns in the application wizard opened in a record drawer: picked by mouse (click, scroll, search) and by  | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | student picker: an agent adds a new student from the popup (search text prefilled) and the new student is sele | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | student picker: a duplicate email in the popup says it is in use and offers the existing student | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | student picker: an agent cannot find another agency's student (only their own agency's) | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | agency assistant: an agent finds their student, sees what needs action and raises a ticket from the chat (own  | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | logi new application: the agent uploads every document first, Logi reads them, asks only what is missing and s | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | switch view bar: dragged up by its handle, kept on screen and where it was left (VIEW-AS-MOVABLE) | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | identity email: portal Add user flags another agency's agent and a student login live (one portal role per log | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | identity email: public student sign-up with an email that already has an account says so, with Sign in and For | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | status workflow: the list opens an application from its name; Take action lists only the backend's moves; the  | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrolled (one step); Withdraw needs | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times,  | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | Message from the student drawer: Messages stacks on top, fits, closes back to the same student and tab | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | status per person: agent and student see the current status and only their own actions; no staff menu | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action required to the student; every statu | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign ev | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft – Awaiting Student Signature); sign | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | status workflow: an offer letter is uploaded and sent to the agent who started the application; the agent acce | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | status workflow: a template letter goes to the student when staff created the application or the student appli | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | letter questions: a new offer letter's unknown value is asked before Send, a student letter's before it is mad | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | offer letter: the real SLIT letter on an application like SLIT-2026-0080 (course by slug, no fees or intake, a | PASS (MOCKED) | browser run FR2, regression.spec.ts |
-| SLIT | as the test signs in | offer letter: a packaged application (2 courses): a course row and a fee block per course, the combined total, | PASS (MOCKED) | browser run FR2, regression.spec.ts |
-| SLIT | as the test signs in | offer letter: no active student template: the drawer offers Create template and Upload letter instead | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | offer letter templates: a logo inserted and pictures pasted go to template-assets, a pasted Word table keeps i | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fix | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without loggi | PASS (MOCKED) | browser run FR7, regression.spec.ts |
-| SLIT | as the test signs in | OFFER-FEES-FIXED: the offer letter shows the course fees as set on the course, even when the agency has a scho | PASS (MOCKED) | browser run FR2, regression.spec.ts |
-| SLIT | as the test signs in | application dates: the Dates section corrects the offer dates; the letter and the signed copy are made again w | PASS (MOCKED) | browser run FR7, regression.spec.ts |
-| SLIT | as the test signs in | initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1 | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admis | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refused, checked Results evidence, no di | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | upload review: suggested folders, units per course, Show to students, live at once, visibility labels, one-cli | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind se | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge m | PASS | browser run FR1, regression.spec.ts |
-| SLIT | as the test signs in | INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pending, confirm plan + allocate trainin | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | student record: four folders, old links, Back, keyboard and phone width | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | MC-3: later course material fee on the Fees tab (waiting for the signed offer, not set) | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | MC-4: Start next course (checklist, material fee reason) | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | MC-5: Record CoE number on a later Tentative course | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | MC-6: Add another course, agency files on its own course, cancel a course added by mistake | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | MC-7: the enrolment form: one course as before; Add another course to this application (study order, own intak | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | MC-7: the package offer letter (3 courses): one letter and one signature, 29,500 in total, 1,000 now; later ma | PASS (MOCKED) | browser run FR2, regression.spec.ts |
-| SLIT | as the test signs in | MC-7: a one-course offer letter is unchanged (before / after copies) | PASS (MOCKED) | browser run FR2, regression.spec.ts |
-| SLIT | as the test signs in | COURSE-END-DATE: a two-course offer letter shows each course's start, end and weeks | PASS (MOCKED) | browser run FR2, regression.spec.ts |
-| SLIT | as the test signs in | MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualifi | PASS | browser run FR2, regression.spec.ts |
-| SLIT | as the test signs in | LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (three designs per message, one chang | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the sign and Logi's designer then stay aw | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked letterhead; nothing is kept until the a | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-RELATIONS: defaults (one per kind, published only), and the letterhead moves to the header in use and t | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
-| SLIT | as the test signs in | UNIVERSAL-FORMS: a new form is made in Studio step by step, with a question that depends on another, it is pub | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answer is changed, people are reminded,  | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | FORM-REQUESTS: a Studio form sends a leave request into the existing workflow, with a draft, a reference, its  | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | POLICY-LINK: a Compliance policy is linked to its Document Studio policy, shows that version, and Studio shows | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and the answer keeps the version read | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | FORM-WORDING-SHOWN: a person sees the form's wording, signs under its declaration last, and the Admin opens th | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what includes it;  | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs revi | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an  | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | NEW-VERSION-FIRST: New makes a separate footer; a change to an existing one is its next version, and approving | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a tr | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a review | PASS | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented par | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fil | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | KEEP-TYPED: a fee and the testing list typed but not saved stay when something changes elsewhere; a field nobo | PASS (MOCKED) | browser run F_regression, regression.spec.ts |
-| SLIT | as the test signs in | GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms the code, reads and signs; only then t | PASS (MOCKED) | browser run FR1, regression.spec.ts |
-
 ## Document Studio
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
@@ -565,460 +281,734 @@ Totals: 867 tests: 838 passed, 3 failed, 0 blocked, 26 not run; 387 of them mock
 | Harbour | Student under 18, parent | A parent opens the link, gives the code, reads and signs; only then the application is submitted | PASS (MOCKED) | regression.spec GUARDIAN-SIGNS; the code email is a stand-in |
 | Outback | Student under 18, parent | A parent opens the link, gives the code, reads and signs; only then the application is submitted | PASS (MOCKED) | regression.spec GUARDIAN-SIGNS; the code email is a stand-in |
 
-## Browser: Qualifications and forms
+## Browser: Platform
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
-| Harbour | as the test signs in | an Enrolled application's Qualification: list, detail, defer with a PRISMS task, student tab and application c | PASS (MOCKED) | browser run H1, qualification.spec.ts |
-| Harbour | as the test signs in | COURSE-END-DATE: a longer timetable shows the last class and never moves the end; start and correction from Ed | PASS | browser run H23, qualification.spec.ts |
-| Harbour | as the test signs in | Take action: bottom sheet at 390px, dropdown inside the viewport at 1280px | PASS | browser run H1, qualification.spec.ts |
-| Harbour | as the test signs in | student, agent and admin see the Signed card; nobody can change the answers | PASS | browser run H1, qualification.spec.ts |
-| Harbour | as the test signs in | the standard form is the default; preview with a sample application; make another default | PASS | browser run H2, qualification.spec.ts |
-| Harbour | as the test signs in | an Admin confirms a new document: scan, Word, same file, added / removed / renamed, protected, two editors, AI | PASS (MOCKED) | browser run H2, qualification.spec.ts |
-| Harbour | as the test signs in | the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question | PASS | browser run H35, qualification.spec.ts |
-| Harbour | as the test signs in | rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line | PASS (MOCKED) | browser run H35, qualification.spec.ts |
-| Harbour | as the test signs in | a version number typed in a footer is offered as the document's real version, and the preview prints it | PASS (MOCKED) | browser run H35, qualification.spec.ts |
-| Harbour | as the test signs in | the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin | PASS | browser run H2, qualification.spec.ts |
-| Harbour | as the test signs in | agents: added questions before sending, for the agency (390 px) and a referee; removed ones go; an unsigned on | PASS (MOCKED) | browser run H40, qualification.spec.ts |
-| Harbour | as the test signs in | five designs (Classic, Modern, Minimal, Bold, Formal), each passing the checks; Select all; applied as new ver | PASS | browser run H23, qualification.spec.ts |
-| Outback | as the test signs in | an Enrolled application's Qualification: list, detail, defer with a PRISMS task, student tab and application c | PASS (MOCKED) | browser run O2, qualification.spec.ts |
-| Outback | as the test signs in | COURSE-END-DATE: a longer timetable shows the last class and never moves the end; start and correction from Ed | PASS | browser run O3, qualification.spec.ts |
-| Outback | as the test signs in | Take action: bottom sheet at 390px, dropdown inside the viewport at 1280px | PASS | browser run O2, qualification.spec.ts |
-| Outback | as the test signs in | student, agent and admin see the Signed card; nobody can change the answers | PASS | browser run O2, qualification.spec.ts |
-| Outback | as the test signs in | the standard form is the default; preview with a sample application; make another default | PASS | browser run O2, qualification.spec.ts |
-| Outback | as the test signs in | an Admin confirms a new document: scan, Word, same file, added / removed / renamed, protected, two editors, AI | PASS (MOCKED) | browser run O2, qualification.spec.ts |
-| Outback | as the test signs in | the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question | PASS | browser run O13, qualification.spec.ts |
-| Outback | as the test signs in | rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line | PASS (MOCKED) | browser run O13, qualification.spec.ts |
-| Outback | as the test signs in | a version number typed in a footer is offered as the document's real version, and the preview prints it | PASS (MOCKED) | browser run O13, qualification.spec.ts |
-| Outback | as the test signs in | the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin | PASS | browser run O2, qualification.spec.ts |
-| Outback | as the test signs in | agents: added questions before sending, for the agency (390 px) and a referee; removed ones go; an unsigned on | PASS (MOCKED) | browser run O24, qualification.spec.ts |
-| Outback | as the test signs in | five designs (Classic, Modern, Minimal, Bold, Formal), each passing the checks; Select all; applied as new ver | PASS | browser run O2, qualification.spec.ts |
-| SLIT | as the test signs in | an Enrolled application's Qualification: list, detail, defer with a PRISMS task, student tab and application c | PASS (MOCKED) | browser run F_qualification, qualification.spec.ts |
-| SLIT | as the test signs in | COURSE-END-DATE: a longer timetable shows the last class and never moves the end; start and correction from Ed | PASS | browser run F_qualification, qualification.spec.ts |
-| SLIT | as the test signs in | Take action: bottom sheet at 390px, dropdown inside the viewport at 1280px | PASS | browser run F_qualification, qualification.spec.ts |
-| SLIT | as the test signs in | student, agent and admin see the Signed card; nobody can change the answers | PASS | browser run F_qualification, qualification.spec.ts |
-| SLIT | as the test signs in | the standard form is the default; preview with a sample application; make another default | PASS | browser run F_qualification, qualification.spec.ts |
-| SLIT | as the test signs in | an Admin confirms a new document: scan, Word, same file, added / removed / renamed, protected, two editors, AI | PASS (MOCKED) | browser run F_qualification, qualification.spec.ts |
-| SLIT | as the test signs in | the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question | PASS | browser run F_dev, qualification.spec.ts |
-| SLIT | as the test signs in | rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line | PASS (MOCKED) | browser run F_dev, qualification.spec.ts |
-| SLIT | as the test signs in | a version number typed in a footer is offered as the document's real version, and the preview prints it | PASS (MOCKED) | browser run F_dev, qualification.spec.ts |
-| SLIT | as the test signs in | the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin | PASS | browser run F_qualification, qualification.spec.ts |
-| SLIT | as the test signs in | agents: added questions before sending, for the agency (390 px) and a referee; removed ones go; an unsigned on | PASS (MOCKED) | browser run FR8, qualification.spec.ts |
-| SLIT | as the test signs in | five designs (Classic, Modern, Minimal, Bold, Formal), each passing the checks; Select all; applied as new ver | PASS | browser run FR6, qualification.spec.ts |
-
-## Browser: Support, board, bookings
-| RTO | Role | Test | Result | Evidence |
-|---|---|---|---|---|
-| Harbour | as the test signs in | a student asks for support with both areas and a file; nobody outside Student Support sees it | PASS | browser run H1, student-support.spec.ts |
-| Harbour | as the test signs in | staff confirm the request, link the second one, record the support, export, close and reopen | PASS | browser run H1, student-support.spec.ts |
-| Harbour | as the test signs in | the student sees the shared update and the outcome, not the note; the file opens | PASS | browser run H1, student-support.spec.ts |
-| Harbour | as the test signs in | a case raised by staff from the profile, and a message of the profile added to it | PASS | browser run H1, student-support.spec.ts |
-| Harbour | as the test signs in | staff without the permission do not open the register; with it they do | PASS | browser run H1, student-support.spec.ts |
-| Outback | as the test signs in | a student asks for support with both areas and a file; nobody outside Student Support sees it | PASS | browser run O4, student-support.spec.ts |
-| Outback | as the test signs in | staff confirm the request, link the second one, record the support, export, close and reopen | PASS | browser run O4, student-support.spec.ts |
-| Outback | as the test signs in | the student sees the shared update and the outcome, not the note; the file opens | PASS | browser run O4, student-support.spec.ts |
-| Outback | as the test signs in | a case raised by staff from the profile, and a message of the profile added to it | PASS | browser run O4, student-support.spec.ts |
-| Outback | as the test signs in | staff without the permission do not open the register; with it they do | PASS | browser run O4, student-support.spec.ts |
-| SLIT | as the test signs in | a student asks for support with both areas and a file; nobody outside Student Support sees it | PASS | browser run F_student-support, student-support.spec.ts |
-| SLIT | as the test signs in | staff confirm the request, link the second one, record the support, export, close and reopen | PASS | browser run F_student-support, student-support.spec.ts |
-| SLIT | as the test signs in | the student sees the shared update and the outcome, not the note; the file opens | PASS | browser run F_student-support, student-support.spec.ts |
-| SLIT | as the test signs in | a case raised by staff from the profile, and a message of the profile added to it | PASS | browser run F_student-support, student-support.spec.ts |
-| SLIT | as the test signs in | staff without the permission do not open the register; with it they do | PASS | browser run F_student-support, student-support.spec.ts |
-
-## Browser: Assessments
-| RTO | Role | Test | Result | Evidence |
-|---|---|---|---|---|
-| Harbour | as the test signs in | PDF-WORKBOOK Save draft enables Preview as learner and Publish without a reload | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not publish | PASS | browser run H39, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook a | PASS | browser run H39, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, r | PASS | browser run H39, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, returns attempt 1; attempt 2 starts from t | PASS | browser run H39, assessments.spec.ts |
-| Harbour | as the test signs in | ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; three NYS end the attempts; S on atte | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an extension on the Assignments tab, the p | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK autosave: a failed save, offline / online and an expired sign-in never show Saved, keep the answe | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK a trainer of another intake is refused the marking view | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK unit mapping: AI suggestions (lab stand-in) are ticks to confirm, keyed by the printed question n | PASS (MOCKED) | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fields and the mapping | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK preview as learner: the admin walks the student wizard of the version; nothing is saved | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK progress bar: one bar with task ticks and labels for 1, 2, 3 and 5 tasks, desktop and phone | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | UI-SELECT: the searchable dropdown in the assessment area and on other pages (search, groups, dialog, keyboard | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | ASM-OPEN-RACE: two simultaneous starts give the student one open attempt, and neither start fails | PASS | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click an empty area, Publish waits, the lay | PASS (MOCKED) | browser run H25, assessments.spec.ts |
-| Harbour | as the test signs in | ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previou | PASS | browser run H25, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK Save draft enables Preview as learner and Publish without a reload | PASS | browser run O19, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not publish | PASS | browser run O23, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook a | PASS | browser run O23, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, r | PASS | browser run O23, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, returns attempt 1; attempt 2 starts from t | PASS | browser run O23, assessments.spec.ts |
-| Outback | as the test signs in | ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; three NYS end the attempts; S on atte | PASS | browser run O14, assessments.spec.ts |
-| Outback | as the test signs in | ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an extension on the Assignments tab, the p | PASS | browser run O14, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of | PASS | browser run O20, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK autosave: a failed save, offline / online and an expired sign-in never show Saved, keep the answe | PASS | browser run O14, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK a trainer of another intake is refused the marking view | PASS | browser run O14, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK unit mapping: AI suggestions (lab stand-in) are ticks to confirm, keyed by the printed question n | PASS (MOCKED) | browser run O19, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fields and the mapping | PASS | browser run O19, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK preview as learner: the admin walks the student wizard of the version; nothing is saved | PASS | browser run O17, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK progress bar: one bar with task ticks and labels for 1, 2, 3 and 5 tasks, desktop and phone | PASS | browser run O20, assessments.spec.ts |
-| Outback | as the test signs in | UI-SELECT: the searchable dropdown in the assessment area and on other pages (search, groups, dialog, keyboard | PASS | browser run O14, assessments.spec.ts |
-| Outback | as the test signs in | ASM-OPEN-RACE: two simultaneous starts give the student one open attempt, and neither start fails | PASS | browser run O20, assessments.spec.ts |
-| Outback | as the test signs in | PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click an empty area, Publish waits, the lay | PASS (MOCKED) | browser run O17, assessments.spec.ts |
-| Outback | as the test signs in | ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previou | PASS | browser run O14, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK Save draft enables Preview as learner and Publish without a reload | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not publish | PASS | browser run FR10, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook a | PASS | browser run FR10, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, r | PASS | browser run FR10, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, returns attempt 1; attempt 2 starts from t | PASS | browser run FR10, assessments.spec.ts |
-| SLIT | as the test signs in | ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; three NYS end the attempts; S on atte | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an extension on the Assignments tab, the p | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK autosave: a failed save, offline / online and an expired sign-in never show Saved, keep the answe | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK a trainer of another intake is refused the marking view | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK unit mapping: AI suggestions (lab stand-in) are ticks to confirm, keyed by the printed question n | PASS (MOCKED) | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fields and the mapping | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK preview as learner: the admin walks the student wizard of the version; nothing is saved | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK progress bar: one bar with task ticks and labels for 1, 2, 3 and 5 tasks, desktop and phone | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | UI-SELECT: the searchable dropdown in the assessment area and on other pages (search, groups, dialog, keyboard | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | ASM-OPEN-RACE: two simultaneous starts give the student one open attempt, and neither start fails | PASS | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click an empty area, Publish waits, the lay | PASS (MOCKED) | browser run F_assessments, assessments.spec.ts |
-| SLIT | as the test signs in | ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previou | PASS | browser run F_assessments, assessments.spec.ts |
-
-## Browser: Commissions
-| RTO | Role | Test | Result | Evidence |
-|---|---|---|---|---|
-| Harbour | as the test signs in | SLIT: the Commissions page shows the agency, its rate and the batch sent for approval | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | agency drawer: badges, setup checklist, tabs, tiles that open the report, visibility switches | PASS | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | ADDRESS-UNIT-EVERYWHERE: an agency branch keeps the unit before the street, once | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks) | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | agency accountant: lands on Commissions, sees only Commissions and Support tickets, other pages lead back | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | consultant: the Agency hub has no batches, payments or bank details | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | agreement renewal: the reminder's Send renewal opens the P06 step with the period; progress, Cancel | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | an agency whose agreement ended cannot start a new application (clear message) | PASS | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | student record: the Commission tab shows the agency, the Standard 4 decision and the commission | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (payment plan), then Other fees | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Harbour | as the test signs in | payment plans: the library plan has no commission setting (SCOPE-END); the CEO turns an instalment off with a  | PASS (MOCKED) | browser run H4, commissions.spec.ts |
-| Outback | as the test signs in | SLIT: the Commissions page shows the agency, its rate and the batch sent for approval | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | agency drawer: badges, setup checklist, tabs, tiles that open the report, visibility switches | PASS | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | ADDRESS-UNIT-EVERYWHERE: an agency branch keeps the unit before the street, once | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks) | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | agency accountant: lands on Commissions, sees only Commissions and Support tickets, other pages lead back | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | consultant: the Agency hub has no batches, payments or bank details | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | agreement renewal: the reminder's Send renewal opens the P06 step with the period; progress, Cancel | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | an agency whose agreement ended cannot start a new application (clear message) | PASS | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | student record: the Commission tab shows the agency, the Standard 4 decision and the commission | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (payment plan), then Other fees | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| Outback | as the test signs in | payment plans: the library plan has no commission setting (SCOPE-END); the CEO turns an instalment off with a  | PASS (MOCKED) | browser run O4, commissions.spec.ts |
-| SLIT | as the test signs in | SLIT: the Commissions page shows the agency, its rate and the batch sent for approval | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | agency drawer: badges, setup checklist, tabs, tiles that open the report, visibility switches | PASS | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | ADDRESS-UNIT-EVERYWHERE: an agency branch keeps the unit before the street, once | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks) | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | agency accountant: lands on Commissions, sees only Commissions and Support tickets, other pages lead back | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | consultant: the Agency hub has no batches, payments or bank details | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | agreement renewal: the reminder's Send renewal opens the P06 step with the period; progress, Cancel | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | an agency whose agreement ended cannot start a new application (clear message) | PASS | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | student record: the Commission tab shows the agency, the Standard 4 decision and the commission | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (payment plan), then Other fees | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-| SLIT | as the test signs in | payment plans: the library plan has no commission setting (SCOPE-END); the CEO turns an instalment off with a  | PASS (MOCKED) | browser run F_commissions, commissions.spec.ts |
-
-## Browser: Users and staff logins
-| RTO | Role | Test | Result | Evidence |
-|---|---|---|---|---|
-| Harbour | as the test signs in | Staff is its own sidebar group with Candidates, Employees and Jobs; the old and the Master Data addresses redi | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | Candidates: a manual candidate (no login) gets a resume through staff-admin; a decline without the email close | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | withdraw an offer: the dialog needs a note, the status goes back and the offer link stops working | PASS (MOCKED) | browser run H6, staff-admin.spec.ts |
-| Harbour | as the test signs in | deactivate and reactivate an Admin: asked about the admin access, which only comes back when it is given again | PASS | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | a staff offer asks its question before the letter is shown | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (desktop) | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (phone) | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused | PASS (MOCKED) | browser run H6, staff-admin.spec.ts |
-| Harbour | as the test signs in | Add employee: Send an offer emails nobody until the offer or the document link is sent, the same email or mobi | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | Employees > Onboarding: every person shows the stepper and the buttons of their stage (manual candidate, Caree | PASS (MOCKED) | browser run H6, staff-admin.spec.ts |
-| Harbour | as the test signs in | HRMS > Templates: create with placeholders, preview with a real employee, duplicate, archive, delete; closed t | PASS | browser run H6, staff-admin.spec.ts |
-| Harbour | as the test signs in | Documents & Signatures: a document template with Header, Body and Footer, presets, a Word import with its fee  | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | FEES-SAFETY: opening the fees saves nothing, typed fees save by themselves, suggestion and no-tuition warning, | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | STAFF-USERS: one list of people, each kind once; access is a separate step with a reason; no login, duplicates | PASS (MOCKED) | browser run H15, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: staff changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: trainer changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: agent changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: student changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: admin changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: a screen left open elsewhere goes to sign in; Website settings links to My account; five wron | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: the reset link, an Admin sends one without seeing it, inactive logins, and each person goes t | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Harbour | as the test signs in | CHANGE-PASSWORD: with two-step sign-in the code comes first; in Switch view it is locked on the screen and by  | PASS (MOCKED) | browser run H5, staff-admin.spec.ts |
-| Outback | as the test signs in | Staff is its own sidebar group with Candidates, Employees and Jobs; the old and the Master Data addresses redi | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | Candidates: a manual candidate (no login) gets a resume through staff-admin; a decline without the email close | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | withdraw an offer: the dialog needs a note, the status goes back and the offer link stops working | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | deactivate and reactivate an Admin: asked about the admin access, which only comes back when it is given again | PASS | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | a staff offer asks its question before the letter is shown | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (desktop) | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (phone) | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | Add employee: Send an offer emails nobody until the offer or the document link is sent, the same email or mobi | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | Employees > Onboarding: every person shows the stepper and the buttons of their stage (manual candidate, Caree | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | HRMS > Templates: create with placeholders, preview with a real employee, duplicate, archive, delete; closed t | PASS | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | Documents & Signatures: a document template with Header, Body and Footer, presets, a Word import with its fee  | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | FEES-SAFETY: opening the fees saves nothing, typed fees save by themselves, suggestion and no-tuition warning, | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | STAFF-USERS: one list of people, each kind once; access is a separate step with a reason; no login, duplicates | PASS (MOCKED) | browser run O11, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: staff changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: trainer changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: agent changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: student changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: admin changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: a screen left open elsewhere goes to sign in; Website settings links to My account; five wron | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: the reset link, an Admin sends one without seeing it, inactive logins, and each person goes t | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| Outback | as the test signs in | CHANGE-PASSWORD: with two-step sign-in the code comes first; in Switch view it is locked on the screen and by  | PASS (MOCKED) | browser run O4, staff-admin.spec.ts |
-| SLIT | as the test signs in | Staff is its own sidebar group with Candidates, Employees and Jobs; the old and the Master Data addresses redi | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | Candidates: a manual candidate (no login) gets a resume through staff-admin; a decline without the email close | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | withdraw an offer: the dialog needs a note, the status goes back and the offer link stops working | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | deactivate and reactivate an Admin: asked about the admin access, which only comes back when it is given again | PASS | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | a staff offer asks its question before the letter is shown | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (desktop) | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (phone) | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | Add employee: Send an offer emails nobody until the offer or the document link is sent, the same email or mobi | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | Employees > Onboarding: every person shows the stepper and the buttons of their stage (manual candidate, Caree | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | HRMS > Templates: create with placeholders, preview with a real employee, duplicate, archive, delete; closed t | PASS | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | Documents & Signatures: a document template with Header, Body and Footer, presets, a Word import with its fee  | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | FEES-SAFETY: opening the fees saves nothing, typed fees save by themselves, suggestion and no-tuition warning, | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | STAFF-USERS: one list of people, each kind once; access is a separate step with a reason; no login, duplicates | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: staff changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: trainer changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: agent changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: student changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: admin changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: a screen left open elsewhere goes to sign in; Website settings links to My account; five wron | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: the reset link, an Admin sends one without seeing it, inactive logins, and each person goes t | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-| SLIT | as the test signs in | CHANGE-PASSWORD: with two-step sign-in the code comes first; in Switch view it is locked on the screen and by  | PASS (MOCKED) | browser run F_staff-admin, staff-admin.spec.ts |
-
-## Browser: Staff job form
-| RTO | Role | Test | Result | Evidence |
-|---|---|---|---|---|
-| Harbour | as the test signs in | An applicant without a job: Enroll now offers no staff form; one full journey from the document link to My HR | PASS (MOCKED) | browser run H36, staff-registration.spec.ts |
-| Harbour | as the test signs in | the Careers form: a fake resume is refused, and an address that already applied is told so (owner decision 202 | PASS (MOCKED) | browser run H32, staff-registration.spec.ts |
-| Harbour | as the test signs in | an unknown or used onboarding link shows 'This link cannot be used' | PASS (MOCKED) | browser run H32, staff-registration.spec.ts |
-| Harbour | as the test signs in | Careers: the same no-login form with the job, then Candidates (shortlist, interview, selected, hire and send d | PASS (MOCKED) | browser run H32, staff-registration.spec.ts |
-| Harbour | as the test signs in | onboarding wizard on a phone: required documents, checks on the field, address search with typing as the fallb | PASS (MOCKED) | browser run H32, staff-registration.spec.ts |
-| Outback | as the test signs in | An applicant without a job: Enroll now offers no staff form; one full journey from the document link to My HR | PASS (MOCKED) | browser run O12, staff-registration.spec.ts |
-| Outback | as the test signs in | the Careers form: a fake resume is refused, and an address that already applied is told so (owner decision 202 | PASS (MOCKED) | browser run O12, staff-registration.spec.ts |
-| Outback | as the test signs in | an unknown or used onboarding link shows 'This link cannot be used' | PASS (MOCKED) | browser run O12, staff-registration.spec.ts |
-| Outback | as the test signs in | Careers: the same no-login form with the job, then Candidates (shortlist, interview, selected, hire and send d | PASS (MOCKED) | browser run O12, staff-registration.spec.ts |
-| Outback | as the test signs in | onboarding wizard on a phone: required documents, checks on the field, address search with typing as the fallb | PASS (MOCKED) | browser run O12, staff-registration.spec.ts |
-| SLIT | as the test signs in | An applicant without a job: Enroll now offers no staff form; one full journey from the document link to My HR | PASS (MOCKED) | browser run FR3, staff-registration.spec.ts |
-| SLIT | as the test signs in | the Careers form: a fake resume is refused, and an address that already applied is told so (owner decision 202 | PASS (MOCKED) | browser run FR3, staff-registration.spec.ts |
-| SLIT | as the test signs in | an unknown or used onboarding link shows 'This link cannot be used' | PASS (MOCKED) | browser run FR3, staff-registration.spec.ts |
-| SLIT | as the test signs in | Careers: the same no-login form with the job, then Candidates (shortlist, interview, selected, hire and send d | PASS (MOCKED) | browser run FR3, staff-registration.spec.ts |
-| SLIT | as the test signs in | onboarding wizard on a phone: required documents, checks on the field, address search with typing as the fallb | PASS (MOCKED) | browser run FR3, staff-registration.spec.ts |
+| Outback | as the test signs in | PLATFORM: an organisation is set up, its first administrator signs in, a part goes off and on, it is suspended | PASS | browser run ZO_multi-tenant, multi-tenant.spec.ts |
+| Outback | as the test signs in | SLOW-START: while the CMS is still loading, the screen already says this organisation's name and never another | PASS | browser run ZO_multi-tenant, multi-tenant.spec.ts |
+| SLIT | as the test signs in | PLATFORM: an organisation is set up, its first administrator signs in, a part goes off and on, it is suspended | PASS | browser run ZS_multi-tenant, multi-tenant.spec.ts |
+| SLIT | as the test signs in | SLOW-START: while the CMS is still loading, the screen already says this organisation's name and never another | PASS | browser run ZS_multi-tenant, multi-tenant.spec.ts |
+| Harbour | as the test signs in | PLATFORM: an organisation is set up, its first administrator signs in, a part goes off and on, it is suspended | PASS | browser run ZH_multi-tenant, multi-tenant.spec.ts |
+| Harbour | as the test signs in | SLOW-START: while the CMS is still loading, the screen already says this organisation's name and never another | PASS | browser run ZH_multi-tenant, multi-tenant.spec.ts |
 
 ## Browser: Staff security
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
-| Harbour | as the test signs in | a link only opens its own person: another person's document is refused, a guessed link gets the neutral 403 | PASS | browser run H6, staff-security.spec.ts |
-| Harbour | as the test signs in | hr functions are not reachable from the browser: anon and signed-in users get nothing | PASS | browser run H5, staff-security.spec.ts |
-| Harbour | as the test signs in | staff-admin answers only administrators; the retention purge only the scheduled job | PASS | browser run H5, staff-security.spec.ts |
-| Outback | as the test signs in | a link only opens its own person: another person's document is refused, a guessed link gets the neutral 403 | PASS | browser run O4, staff-security.spec.ts |
-| Outback | as the test signs in | hr functions are not reachable from the browser: anon and signed-in users get nothing | PASS | browser run O4, staff-security.spec.ts |
-| Outback | as the test signs in | staff-admin answers only administrators; the retention purge only the scheduled job | PASS | browser run O4, staff-security.spec.ts |
-| SLIT | as the test signs in | a link only opens its own person: another person's document is refused, a guessed link gets the neutral 403 | PASS | browser run F_staff-security, staff-security.spec.ts |
-| SLIT | as the test signs in | hr functions are not reachable from the browser: anon and signed-in users get nothing | PASS | browser run F_staff-security, staff-security.spec.ts |
-| SLIT | as the test signs in | staff-admin answers only administrators; the retention purge only the scheduled job | PASS | browser run F_staff-security, staff-security.spec.ts |
+| Outback | as the test signs in | a link only opens its own person: another person's document is refused, a guessed link gets the neutral 403 | PASS | browser run ZO_staff-security, staff-security.spec.ts |
+| Outback | as the test signs in | hr functions are not reachable from the browser: anon and signed-in users get nothing | PASS | browser run ZO_staff-security, staff-security.spec.ts |
+| Outback | as the test signs in | staff-admin answers only administrators; the retention purge only the scheduled job | PASS | browser run ZO_staff-security, staff-security.spec.ts |
+| SLIT | as the test signs in | a link only opens its own person: another person's document is refused, a guessed link gets the neutral 403 | PASS | browser run ZS_staff-security, staff-security.spec.ts |
+| SLIT | as the test signs in | hr functions are not reachable from the browser: anon and signed-in users get nothing | PASS | browser run ZS_staff-security, staff-security.spec.ts |
+| SLIT | as the test signs in | staff-admin answers only administrators; the retention purge only the scheduled job | PASS | browser run ZS_staff-security, staff-security.spec.ts |
+| Harbour | as the test signs in | a link only opens its own person: another person's document is refused, a guessed link gets the neutral 403 | PASS | browser run ZH_staff-security, staff-security.spec.ts |
+| Harbour | as the test signs in | hr functions are not reachable from the browser: anon and signed-in users get nothing | PASS | browser run ZH_staff-security, staff-security.spec.ts |
+| Harbour | as the test signs in | staff-admin answers only administrators; the retention purge only the scheduled job | PASS | browser run ZH_staff-security, staff-security.spec.ts |
 
-## Browser: Attendance and desktop
+## Browser: Staff job form
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
-| Harbour | as the test signs in | ONE-PUNCH: while attendance is off the old punch card works as before | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | an Admin switches attendance on, adds a division and a department | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | website: no location, outside, inside, breaks, and the same state on a phone | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the reason and Try again; a browser sho | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | the desktop app's function: notice, link, recording, tray punches, screenshots, cancel | PASS (MOCKED) | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | ONE-CONSENT: the app links and may record at once without asking, nobody is marked as accepted, and My profile | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | the Admin screen: rows, filters, the day drawer, screenshots, and each view logged | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | a correction: asked by the person, decided by their manager; another manager is refused | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer and on a phone with the keyboard op | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | ATTENDANCE-APPROVALS: the Overview card, its drawer, the badge, an own request, a manager's team, and the pers | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a computer and at 390 px | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, week, month, phone and dark | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not | PASS (MOCKED) | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | QR-TO-COMPUTER: the board says starting, not started and no computer linked; the minutes to start are a settin | PASS | browser run H31, attendance.spec.ts |
-| Harbour | as the test signs in | MENU-ONE-ACTIVE: every admin menu link has one active link and one open group | PASS | browser run H31, attendance.spec.ts |
-| Outback | as the test signs in | ONE-PUNCH: while attendance is off the old punch card works as before | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | an Admin switches attendance on, adds a division and a department | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | website: no location, outside, inside, breaks, and the same state on a phone | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the reason and Try again; a browser sho | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | the desktop app's function: notice, link, recording, tray punches, screenshots, cancel | PASS (MOCKED) | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | ONE-CONSENT: the app links and may record at once without asking, nobody is marked as accepted, and My profile | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | the Admin screen: rows, filters, the day drawer, screenshots, and each view logged | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | a correction: asked by the person, decided by their manager; another manager is refused | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer and on a phone with the keyboard op | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | ATTENDANCE-APPROVALS: the Overview card, its drawer, the badge, an own request, a manager's team, and the pers | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a computer and at 390 px | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, week, month, phone and dark | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not | PASS (MOCKED) | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | QR-TO-COMPUTER: the board says starting, not started and no computer linked; the minutes to start are a settin | PASS | browser run O5, attendance.spec.ts |
-| Outback | as the test signs in | MENU-ONE-ACTIVE: every admin menu link has one active link and one open group | PASS | browser run O7, attendance.spec.ts |
-| SLIT | as the test signs in | ONE-PUNCH: while attendance is off the old punch card works as before | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | an Admin switches attendance on, adds a division and a department | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | website: no location, outside, inside, breaks, and the same state on a phone | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the reason and Try again; a browser sho | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | the desktop app's function: notice, link, recording, tray punches, screenshots, cancel | PASS (MOCKED) | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | ONE-CONSENT: the app links and may record at once without asking, nobody is marked as accepted, and My profile | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | the Admin screen: rows, filters, the day drawer, screenshots, and each view logged | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | a correction: asked by the person, decided by their manager; another manager is refused | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer and on a phone with the keyboard op | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | ATTENDANCE-APPROVALS: the Overview card, its drawer, the badge, an own request, a manager's team, and the pers | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a computer and at 390 px | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, week, month, phone and dark | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not | PASS (MOCKED) | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | QR-TO-COMPUTER: the board says starting, not started and no computer linked; the minutes to start are a settin | PASS | browser run F_attendance, attendance.spec.ts |
-| SLIT | as the test signs in | MENU-ONE-ACTIVE: every admin menu link has one active link and one open group | PASS | browser run F_attendance, attendance.spec.ts |
+| Outback | as the test signs in | An applicant without a job: Enroll now offers no staff form; one full journey from the document link to My HR | PASS (MOCKED) | browser run ZO_staff-registration, staff-registration.spec.ts |
+| Outback | as the test signs in | the Careers form: a fake resume is refused, and an address that already applied is told so (owner decision 202 | PASS (MOCKED) | browser run ZO_staff-registration, staff-registration.spec.ts |
+| Outback | as the test signs in | an unknown or used onboarding link shows 'This link cannot be used' | PASS (MOCKED) | browser run ZO_staff-registration, staff-registration.spec.ts |
+| Outback | as the test signs in | Careers: the same no-login form with the job, then Candidates (shortlist, interview, selected, hire and send d | PASS (MOCKED) | browser run ZO_staff-registration, staff-registration.spec.ts |
+| Outback | as the test signs in | onboarding wizard on a phone: required documents, checks on the field, address search with typing as the fallb | PASS (MOCKED) | browser run ZO_staff-registration, staff-registration.spec.ts |
+| SLIT | as the test signs in | An applicant without a job: Enroll now offers no staff form; one full journey from the document link to My HR | PASS (MOCKED) | browser run ZS_staff-registration, staff-registration.spec.ts |
+| SLIT | as the test signs in | the Careers form: a fake resume is refused, and an address that already applied is told so (owner decision 202 | PASS (MOCKED) | browser run ZS_staff-registration, staff-registration.spec.ts |
+| SLIT | as the test signs in | an unknown or used onboarding link shows 'This link cannot be used' | PASS (MOCKED) | browser run ZS_staff-registration, staff-registration.spec.ts |
+| SLIT | as the test signs in | Careers: the same no-login form with the job, then Candidates (shortlist, interview, selected, hire and send d | PASS (MOCKED) | browser run ZS_staff-registration, staff-registration.spec.ts |
+| SLIT | as the test signs in | onboarding wizard on a phone: required documents, checks on the field, address search with typing as the fallb | PASS (MOCKED) | browser run ZS_staff-registration, staff-registration.spec.ts |
+| Harbour | as the test signs in | An applicant without a job: Enroll now offers no staff form; one full journey from the document link to My HR | PASS (MOCKED) | browser run ZH_staff-registration, staff-registration.spec.ts |
+| Harbour | as the test signs in | the Careers form: a fake resume is refused, and an address that already applied is told so (owner decision 202 | PASS (MOCKED) | browser run ZH_staff-registration, staff-registration.spec.ts |
+| Harbour | as the test signs in | an unknown or used onboarding link shows 'This link cannot be used' | PASS (MOCKED) | browser run ZH_staff-registration, staff-registration.spec.ts |
+| Harbour | as the test signs in | Careers: the same no-login form with the job, then Candidates (shortlist, interview, selected, hire and send d | PASS (MOCKED) | browser run ZH_staff-registration, staff-registration.spec.ts |
+| Harbour | as the test signs in | onboarding wizard on a phone: required documents, checks on the field, address search with typing as the fallb | PASS (MOCKED) | browser run ZH_staff-registration, staff-registration.spec.ts |
 
-## Browser: HR
+## Browser: Support, board, bookings
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
-| Harbour | as the test signs in | the HR menu has one Attendance item (its hours tab and the pay schedule keep their old addresses), Leave, Publ | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | CALENDAR-HOVER: the mouse over a grey day never moves the month; the arrows, the lists, the keyboard and a cli | PASS | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | an active employee sees the new My HR sections and punches in and out with only the valid button offered | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | a leave request goes to the manager, who approves it from Leave approvals; the leave then shows on the employe | PASS | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted | PASS | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | the manager approves the fortnightly timesheet from Team timesheets; self-approval is not offered | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | HR locks the fortnightly period (leave accrues) and exports it to Xero; the CSV has Ordinary, Public Holiday a | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | a monthly period with an 8-hour shift is approved, locked and exported too | PASS | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | approve everybody who is ready in one click, put the others right, then lock and unlock | PASS | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Payroll page (desktop): setup, a problem put right, approve and send in one click, own hours by another Admin, | PASS (MOCKED) | browser run H34, hrms.spec.ts |
-| Harbour | as the test signs in | Payroll page (phone): setup, a problem put right, approve and send in one click, own hours by another Admin, R | PASS (MOCKED) | browser run H34, hrms.spec.ts |
-| Harbour | as the test signs in | Payroll form (desktop): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date,  | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Payroll for somebody new (desktop): after Add as Active, what is missing, a tax file number that is never kept | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Payroll form (phone): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date, sw | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Payroll for somebody new (phone): after Add as Active, what is missing, a tax file number that is never kept,  | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Payroll after activating somebody from onboarding: the form follows in the same drawer, and Later leaves them  | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Onboarding tax questions (desktop): three answers needed to submit, no tax file number, a foreign resident is  | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Onboarding tax questions (phone): three answers needed to submit, no tax file number, a foreign resident is no | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Onboarding page (desktop): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Logi (desktop) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Onboarding page (phone): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Logi (phone) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | People clear (desktop): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | People clear (phone): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Casual and job types (desktop): the Leave tab of a casual, Job type needed in the list, on Details and on Payr | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Casual and job types (phone): the Leave tab of a casual, Job type needed in the list, on Details and on Payrol | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Unpaid for casual staff (desktop): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Unpaid for casual staff (phone): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Job form and last day (desktop): department and title added and used again, location filled in, a manager past | PASS | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Job form and last day (phone): department and title added and used again, location filled in, a manager past 2 | PASS | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Next never saves (desktop): three quick presses on a slowed-down page in the Payroll form, a job post and an o | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Harbour | as the test signs in | Next never saves (phone): three quick presses on a slowed-down page in the Payroll form, a job post and an off | PASS (MOCKED) | browser run H33, hrms.spec.ts |
-| Outback | as the test signs in | the HR menu has one Attendance item (its hours tab and the pay schedule keep their old addresses), Leave, Publ | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | CALENDAR-HOVER: the mouse over a grey day never moves the month; the arrows, the lists, the keyboard and a cli | PASS | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | an active employee sees the new My HR sections and punches in and out with only the valid button offered | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | a leave request goes to the manager, who approves it from Leave approvals; the leave then shows on the employe | PASS | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted | PASS | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | the manager approves the fortnightly timesheet from Team timesheets; self-approval is not offered | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | HR locks the fortnightly period (leave accrues) and exports it to Xero; the CSV has Ordinary, Public Holiday a | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | a monthly period with an 8-hour shift is approved, locked and exported too | PASS | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | approve everybody who is ready in one click, put the others right, then lock and unlock | PASS | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Payroll page (desktop): setup, a problem put right, approve and send in one click, own hours by another Admin, | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Payroll page (phone): setup, a problem put right, approve and send in one click, own hours by another Admin, R | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Payroll form (desktop): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date,  | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Payroll for somebody new (desktop): after Add as Active, what is missing, a tax file number that is never kept | PASS (MOCKED) | browser run O9, hrms.spec.ts |
-| Outback | as the test signs in | Payroll form (phone): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date, sw | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Payroll for somebody new (phone): after Add as Active, what is missing, a tax file number that is never kept,  | PASS (MOCKED) | browser run O9, hrms.spec.ts |
-| Outback | as the test signs in | Payroll after activating somebody from onboarding: the form follows in the same drawer, and Later leaves them  | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Onboarding tax questions (desktop): three answers needed to submit, no tax file number, a foreign resident is  | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Onboarding tax questions (phone): three answers needed to submit, no tax file number, a foreign resident is no | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Onboarding page (desktop): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Logi (desktop) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run O10, hrms.spec.ts |
-| Outback | as the test signs in | Onboarding page (phone): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Logi (phone) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run O10, hrms.spec.ts |
-| Outback | as the test signs in | People clear (desktop): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | People clear (phone): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Casual and job types (desktop): the Leave tab of a casual, Job type needed in the list, on Details and on Payr | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Casual and job types (phone): the Leave tab of a casual, Job type needed in the list, on Details and on Payrol | PASS (MOCKED) | browser run O6, hrms.spec.ts |
-| Outback | as the test signs in | Unpaid for casual staff (desktop): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run O9, hrms.spec.ts |
-| Outback | as the test signs in | Unpaid for casual staff (phone): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run O9, hrms.spec.ts |
-| Outback | as the test signs in | Job form and last day (desktop): department and title added and used again, location filled in, a manager past | PASS | browser run O10, hrms.spec.ts |
-| Outback | as the test signs in | Job form and last day (phone): department and title added and used again, location filled in, a manager past 2 | PASS | browser run O10, hrms.spec.ts |
-| Outback | as the test signs in | Next never saves (desktop): three quick presses on a slowed-down page in the Payroll form, a job post and an o | PASS (MOCKED) | browser run O9, hrms.spec.ts |
-| Outback | as the test signs in | Next never saves (phone): three quick presses on a slowed-down page in the Payroll form, a job post and an off | PASS (MOCKED) | browser run O9, hrms.spec.ts |
-| SLIT | as the test signs in | the HR menu has one Attendance item (its hours tab and the pay schedule keep their old addresses), Leave, Publ | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | CALENDAR-HOVER: the mouse over a grey day never moves the month; the arrows, the lists, the keyboard and a cli | PASS | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | an active employee sees the new My HR sections and punches in and out with only the valid button offered | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | a leave request goes to the manager, who approves it from Leave approvals; the leave then shows on the employe | PASS | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted | PASS | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | the manager approves the fortnightly timesheet from Team timesheets; self-approval is not offered | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | HR locks the fortnightly period (leave accrues) and exports it to Xero; the CSV has Ordinary, Public Holiday a | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | a monthly period with an 8-hour shift is approved, locked and exported too | PASS | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | approve everybody who is ready in one click, put the others right, then lock and unlock | PASS | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Payroll page (desktop): setup, a problem put right, approve and send in one click, own hours by another Admin, | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Payroll page (phone): setup, a problem put right, approve and send in one click, own hours by another Admin, R | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Payroll form (desktop): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date,  | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Payroll for somebody new (desktop): after Add as Active, what is missing, a tax file number that is never kept | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Payroll form (phone): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date, sw | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Payroll for somebody new (phone): after Add as Active, what is missing, a tax file number that is never kept,  | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Payroll after activating somebody from onboarding: the form follows in the same drawer, and Later leaves them  | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Onboarding tax questions (desktop): three answers needed to submit, no tax file number, a foreign resident is  | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Onboarding tax questions (phone): three answers needed to submit, no tax file number, a foreign resident is no | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Onboarding page (desktop): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Logi (desktop) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Onboarding page (phone): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Logi (phone) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | People clear (desktop): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | People clear (phone): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Casual and job types (desktop): the Leave tab of a casual, Job type needed in the list, on Details and on Payr | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Casual and job types (phone): the Leave tab of a casual, Job type needed in the list, on Details and on Payrol | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Unpaid for casual staff (desktop): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Unpaid for casual staff (phone): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Job form and last day (desktop): department and title added and used again, location filled in, a manager past | PASS | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Job form and last day (phone): department and title added and used again, location filled in, a manager past 2 | PASS | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Next never saves (desktop): three quick presses on a slowed-down page in the Payroll form, a job post and an o | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-| SLIT | as the test signs in | Next never saves (phone): three quick presses on a slowed-down page in the Payroll form, a job post and an off | PASS (MOCKED) | browser run F_hrms, hrms.spec.ts |
-
-## Browser: Platform
-| RTO | Role | Test | Result | Evidence |
-|---|---|---|---|---|
-| Harbour | as the test signs in | PLATFORM: an organisation is set up, its first administrator signs in, a part goes off and on, it is suspended | PASS | browser run H18, multi-tenant.spec.ts |
-| Harbour | as the test signs in | SLOW-START: while the CMS is still loading, the screen already says this organisation's name and never another | PASS | browser run H27, multi-tenant.spec.ts |
-| Outback | as the test signs in | PLATFORM: an organisation is set up, its first administrator signs in, a part goes off and on, it is suspended | PASS | browser run O1, multi-tenant.spec.ts |
-| Outback | as the test signs in | SLOW-START: while the CMS is still loading, the screen already says this organisation's name and never another | PASS | browser run O7, multi-tenant.spec.ts |
-| SLIT | as the test signs in | PLATFORM: an organisation is set up, its first administrator signs in, a part goes off and on, it is suspended | PASS | browser run F_multi-tenant, multi-tenant.spec.ts |
-| SLIT | as the test signs in | SLOW-START: while the CMS is still loading, the screen already says this organisation's name and never another | PASS | browser run F_multi-tenant, multi-tenant.spec.ts |
+| Outback | as the test signs in | a student asks for support with both areas and a file; nobody outside Student Support sees it | PASS | browser run ZO_student-support, student-support.spec.ts |
+| Outback | as the test signs in | staff confirm the request, link the second one, record the support, export, close and reopen | PASS | browser run ZO_student-support, student-support.spec.ts |
+| Outback | as the test signs in | the student sees the shared update and the outcome, not the note; the file opens | PASS | browser run ZO_student-support, student-support.spec.ts |
+| Outback | as the test signs in | a case raised by staff from the profile, and a message of the profile added to it | PASS | browser run ZO_student-support, student-support.spec.ts |
+| Outback | as the test signs in | staff without the permission do not open the register; with it they do | PASS | browser run ZO_student-support, student-support.spec.ts |
+| SLIT | as the test signs in | a student asks for support with both areas and a file; nobody outside Student Support sees it | PASS | browser run ZS_student-support, student-support.spec.ts |
+| SLIT | as the test signs in | staff confirm the request, link the second one, record the support, export, close and reopen | PASS | browser run ZS_student-support, student-support.spec.ts |
+| SLIT | as the test signs in | the student sees the shared update and the outcome, not the note; the file opens | PASS | browser run ZS_student-support, student-support.spec.ts |
+| SLIT | as the test signs in | a case raised by staff from the profile, and a message of the profile added to it | PASS | browser run ZS_student-support, student-support.spec.ts |
+| SLIT | as the test signs in | staff without the permission do not open the register; with it they do | PASS | browser run ZS_student-support, student-support.spec.ts |
+| Harbour | as the test signs in | a student asks for support with both areas and a file; nobody outside Student Support sees it | PASS | browser run ZH_student-support, student-support.spec.ts |
+| Harbour | as the test signs in | staff confirm the request, link the second one, record the support, export, close and reopen | PASS | browser run ZH_student-support, student-support.spec.ts |
+| Harbour | as the test signs in | the student sees the shared update and the outcome, not the note; the file opens | PASS | browser run ZH_student-support, student-support.spec.ts |
+| Harbour | as the test signs in | a case raised by staff from the profile, and a message of the profile added to it | PASS | browser run ZH_student-support, student-support.spec.ts |
+| Harbour | as the test signs in | staff without the permission do not open the register; with it they do | PASS | browser run ZH_student-support, student-support.spec.ts |
 
 ## Browser: Journeys, start to finish
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
-| Harbour | as the test signs in | credit note: drafted by an Admin, approved by the CEO, then the invoice asks for less and the number is this o | PASS | browser run H38, journeys.spec.ts |
-| Harbour | as the test signs in | RTO Manager: every page of the menu opens with its own content, no error, no other organisation's name | PASS | browser run H38, journeys.spec.ts |
-| Harbour | as the test signs in | certificate: issued when every unit is done, its PDF signed and stored, seen by the student, checked by a visi | PASS | browser run H38, journeys.spec.ts |
-| Harbour | as the test signs in | course: from Training.gov.au through hours, calendar, holidays, fees and payment plan to Published, then on th | PASS (MOCKED) | browser run J5, journeys.spec.ts |
-| Harbour | as the test signs in | agency: a consultant is invited, chooses a password, signs in and sees their own workspace only | PASS (MOCKED) | browser run J5, journeys.spec.ts |
-| Harbour | as the test signs in | finance: an invoice, its payment, a refund request assessed, approved by the CEO and paid; the receipt shows w | PASS (MOCKED) | browser run J5, journeys.spec.ts |
-| Harbour | as the test signs in | compliance: a problem's link opens the AVETMISS settings, every organisation sees and changes its own rules, a | PASS | browser run J5, journeys.spec.ts |
-| Harbour | as the test signs in | student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital  | PASS | browser run J5, journeys.spec.ts |
-| Harbour | as the test signs in | classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the ne | PASS | browser run J7, journeys.spec.ts |
-| Outback | as the test signs in | credit note: drafted by an Admin, approved by the CEO, then the invoice asks for less and the number is this o | PASS | browser run O22, journeys.spec.ts |
-| Outback | as the test signs in | RTO Manager: every page of the menu opens with its own content, no error, no other organisation's name | PASS | browser run O22, journeys.spec.ts |
-| Outback | as the test signs in | certificate: issued when every unit is done, its PDF signed and stored, seen by the student, checked by a visi | PASS | browser run O22, journeys.spec.ts |
-| Outback | as the test signs in | course: from Training.gov.au through hours, calendar, holidays, fees and payment plan to Published, then on th | PASS (MOCKED) | browser run JO5, journeys.spec.ts |
-| Outback | as the test signs in | agency: a consultant is invited, chooses a password, signs in and sees their own workspace only | PASS (MOCKED) | browser run JO5, journeys.spec.ts |
-| Outback | as the test signs in | finance: an invoice, its payment, a refund request assessed, approved by the CEO and paid; the receipt shows w | PASS (MOCKED) | browser run JO5, journeys.spec.ts |
-| Outback | as the test signs in | compliance: a problem's link opens the AVETMISS settings, every organisation sees and changes its own rules, a | PASS | browser run JO5, journeys.spec.ts |
-| Outback | as the test signs in | student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital  | PASS | browser run JO5, journeys.spec.ts |
-| Outback | as the test signs in | classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the ne | PASS | browser run JO5, journeys.spec.ts |
-| SLIT | as the test signs in | course: from Training.gov.au through hours, calendar, holidays, fees and payment plan to Published, then on th | PASS (MOCKED) | browser run JS1, journeys.spec.ts |
-| SLIT | as the test signs in | agency: a consultant is invited, chooses a password, signs in and sees their own workspace only | PASS (MOCKED) | browser run JS2, journeys.spec.ts |
-| SLIT | as the test signs in | finance: an invoice, its payment, a refund request assessed, approved by the CEO and paid; the receipt shows w | PASS (MOCKED) | browser run JS1, journeys.spec.ts |
-| SLIT | as the test signs in | compliance: a problem's link opens the AVETMISS settings, every organisation sees and changes its own rules, a | PASS | browser run JS1, journeys.spec.ts |
-| SLIT | as the test signs in | student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital  | PASS | browser run JS1, journeys.spec.ts |
-| SLIT | as the test signs in | classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the ne | PASS | browser run JS4, journeys.spec.ts |
-| SLIT | as the test signs in | credit note: drafted by an Admin, approved by the CEO, then the invoice asks for less and the number is this o | PASS | browser run FR9, journeys.spec.ts |
-| SLIT | as the test signs in | RTO Manager: every page of the menu opens with its own content, no error, no other organisation's name | PASS | browser run FR9, journeys.spec.ts |
-| SLIT | as the test signs in | certificate: issued when every unit is done, its PDF signed and stored, seen by the student, checked by a visi | PASS | browser run FR9, journeys.spec.ts |
+| Outback | as the test signs in | course: from Training.gov.au through hours, calendar, holidays, fees and payment plan to Published, then on th | PASS (MOCKED) | browser run ZO_journeys, journeys.spec.ts |
+| Outback | as the test signs in | agency: a consultant is invited, chooses a password, signs in and sees their own workspace only | PASS (MOCKED) | browser run ZO_journeys, journeys.spec.ts |
+| Outback | as the test signs in | finance: an invoice, its payment, a refund request assessed, approved by the CEO and paid; the receipt shows w | PASS (MOCKED) | browser run ZO_r1, journeys.spec.ts |
+| Outback | as the test signs in | compliance: a problem's link opens the AVETMISS settings, every organisation sees and changes its own rules, a | PASS | browser run ZO_r1, journeys.spec.ts |
+| Outback | as the test signs in | student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital  | PASS | browser run ZO_journeys, journeys.spec.ts |
+| Outback | as the test signs in | credit note: drafted by an Admin, approved by the CEO, then the invoice asks for less and the number is this o | PASS | browser run ZO_journeys, journeys.spec.ts |
+| Outback | as the test signs in | RTO Manager: every page of the menu opens with its own content, no error, no other organisation's name | PASS | browser run ZO_r2, journeys.spec.ts |
+| Outback | as the test signs in | certificate: issued when every unit is done, its PDF signed and stored, seen by the student, checked by a visi | PASS | browser run ZO_journeys, journeys.spec.ts |
+| Outback | as the test signs in | classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the ne | PASS | browser run ZO_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | course: from Training.gov.au through hours, calendar, holidays, fees and payment plan to Published, then on th | PASS (MOCKED) | browser run ZS_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | agency: a consultant is invited, chooses a password, signs in and sees their own workspace only | PASS (MOCKED) | browser run ZS_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | finance: an invoice, its payment, a refund request assessed, approved by the CEO and paid; the receipt shows w | PASS (MOCKED) | browser run ZS_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | compliance: a problem's link opens the AVETMISS settings, every organisation sees and changes its own rules, a | PASS | browser run ZS_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital  | PASS | browser run ZS_r3, journeys.spec.ts |
+| SLIT | as the test signs in | credit note: drafted by an Admin, approved by the CEO, then the invoice asks for less and the number is this o | PASS | browser run ZS_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | RTO Manager: every page of the menu opens with its own content, no error, no other organisation's name | PASS | browser run ZS_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | certificate: issued when every unit is done, its PDF signed and stored, seen by the student, checked by a visi | PASS | browser run ZS_journeys, journeys.spec.ts |
+| SLIT | as the test signs in | classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the ne | PASS | browser run ZS_journeys, journeys.spec.ts |
+| Harbour | as the test signs in | course: from Training.gov.au through hours, calendar, holidays, fees and payment plan to Published, then on th | PASS (MOCKED) | browser run ZH_journeys, journeys.spec.ts |
+| Harbour | as the test signs in | agency: a consultant is invited, chooses a password, signs in and sees their own workspace only | PASS (MOCKED) | browser run ZH_journeys, journeys.spec.ts |
+| Harbour | as the test signs in | finance: an invoice, its payment, a refund request assessed, approved by the CEO and paid; the receipt shows w | PASS (MOCKED) | browser run ZH_journeys, journeys.spec.ts |
+| Harbour | as the test signs in | compliance: a problem's link opens the AVETMISS settings, every organisation sees and changes its own rules, a | PASS | browser run ZH_journeys, journeys.spec.ts |
+| Harbour | as the test signs in | student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital  | PASS | browser run ZH_r1, journeys.spec.ts |
+| Harbour | as the test signs in | credit note: drafted by an Admin, approved by the CEO, then the invoice asks for less and the number is this o | PASS | browser run ZH_journeys, journeys.spec.ts |
+| Harbour | as the test signs in | RTO Manager: every page of the menu opens with its own content, no error, no other organisation's name | PASS | browser run ZH_r7, journeys.spec.ts |
+| Harbour | as the test signs in | certificate: issued when every unit is done, its PDF signed and stored, seen by the student, checked by a visi | PASS | browser run ZH_journeys, journeys.spec.ts |
+| Harbour | as the test signs in | classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the ne | PASS | browser run ZH_r1, journeys.spec.ts |
+
+## Browser: Qualifications and forms
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| Outback | as the test signs in | an Enrolled application's Qualification: list, detail, defer with a PRISMS task, student tab and application c | PASS (MOCKED) | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | COURSE-END-DATE: a longer timetable shows the last class and never moves the end; start and correction from Ed | PASS | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | Take action: bottom sheet at 390px, dropdown inside the viewport at 1280px | PASS | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | student, agent and admin see the Signed card; nobody can change the answers | PASS | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | the standard form is the default; preview with a sample application; make another default | PASS | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | an Admin confirms a new document: scan, Word, same file, added / removed / renamed, protected, two editors, AI | PASS (MOCKED) | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question | PASS | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line | PASS (MOCKED) | browser run ZO_dev, qualification.spec.ts |
+| Outback | as the test signs in | a version number typed in a footer is offered as the document's real version, and the preview prints it | PASS (MOCKED) | browser run ZO_dev, qualification.spec.ts |
+| Outback | as the test signs in | the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin | PASS | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | agents: added questions before sending, for the agency (390 px) and a referee; removed ones go; an unsigned on | PASS (MOCKED) | browser run ZO_qualification, qualification.spec.ts |
+| Outback | as the test signs in | five designs (Classic, Modern, Minimal, Bold, Formal), each passing the checks; Select all; applied as new ver | PASS | browser run ZO_qualification, qualification.spec.ts |
+| SLIT | as the test signs in | an Enrolled application's Qualification: list, detail, defer with a PRISMS task, student tab and application c | PASS (MOCKED) | browser run ZS_r4, qualification.spec.ts |
+| SLIT | as the test signs in | COURSE-END-DATE: a longer timetable shows the last class and never moves the end; start and correction from Ed | PASS | browser run ZS_qualification, qualification.spec.ts |
+| SLIT | as the test signs in | Take action: bottom sheet at 390px, dropdown inside the viewport at 1280px | PASS | browser run ZS_qualification, qualification.spec.ts |
+| SLIT | as the test signs in | student, agent and admin see the Signed card; nobody can change the answers | PASS | browser run ZS_qualification, qualification.spec.ts |
+| SLIT | as the test signs in | the standard form is the default; preview with a sample application; make another default | PASS | browser run ZS_qualification, qualification.spec.ts |
+| SLIT | as the test signs in | an Admin confirms a new document: scan, Word, same file, added / removed / renamed, protected, two editors, AI | PASS (MOCKED) | browser run ZS_qualification, qualification.spec.ts |
+| SLIT | as the test signs in | the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question | PASS | browser run ZS_qualification, qualification.spec.ts |
+| SLIT | as the test signs in | rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line | PASS (MOCKED) | browser run ZS_dev, qualification.spec.ts |
+| SLIT | as the test signs in | a version number typed in a footer is offered as the document's real version, and the preview prints it | PASS (MOCKED) | browser run ZS_dev, qualification.spec.ts |
+| SLIT | as the test signs in | the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin | PASS | browser run ZS_r5, qualification.spec.ts |
+| SLIT | as the test signs in | agents: added questions before sending, for the agency (390 px) and a referee; removed ones go; an unsigned on | PASS (MOCKED) | browser run ZS_r5, qualification.spec.ts |
+| SLIT | as the test signs in | five designs (Classic, Modern, Minimal, Bold, Formal), each passing the checks; Select all; applied as new ver | PASS | browser run ZS_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | an Enrolled application's Qualification: list, detail, defer with a PRISMS task, student tab and application c | PASS (MOCKED) | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | COURSE-END-DATE: a longer timetable shows the last class and never moves the end; start and correction from Ed | PASS | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | Take action: bottom sheet at 390px, dropdown inside the viewport at 1280px | PASS | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | student, agent and admin see the Signed card; nobody can change the answers | PASS | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | the standard form is the default; preview with a sample application; make another default | PASS | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | an Admin confirms a new document: scan, Word, same file, added / removed / renamed, protected, two editors, AI | PASS (MOCKED) | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question | PASS | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line | PASS (MOCKED) | browser run ZH_dev, qualification.spec.ts |
+| Harbour | as the test signs in | a version number typed in a footer is offered as the document's real version, and the preview prints it | PASS (MOCKED) | browser run ZH_dev, qualification.spec.ts |
+| Harbour | as the test signs in | the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin | PASS | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | agents: added questions before sending, for the agency (390 px) and a referee; removed ones go; an unsigned on | PASS (MOCKED) | browser run ZH_qualification, qualification.spec.ts |
+| Harbour | as the test signs in | five designs (Classic, Modern, Minimal, Bold, Formal), each passing the checks; Select all; applied as new ver | PASS | browser run ZH_r2, qualification.spec.ts |
+
+## Browser: Commissions
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| Outback | as the test signs in | SLIT: the Commissions page shows the agency, its rate and the batch sent for approval | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | agency drawer: badges, setup checklist, tabs, tiles that open the report, visibility switches | PASS | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | ADDRESS-UNIT-EVERYWHERE: an agency branch keeps the unit before the street, once | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks) | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | agency accountant: lands on Commissions, sees only Commissions and Support tickets, other pages lead back | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | consultant: the Agency hub has no batches, payments or bank details | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | agreement renewal: the reminder's Send renewal opens the P06 step with the period; progress, Cancel | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | an agency whose agreement ended cannot start a new application (clear message) | PASS | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | student record: the Commission tab shows the agency, the Standard 4 decision and the commission | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (payment plan), then Other fees | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| Outback | as the test signs in | payment plans: the library plan has no commission setting (SCOPE-END); the CEO turns an instalment off with a  | PASS (MOCKED) | browser run ZO_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | SLIT: the Commissions page shows the agency, its rate and the batch sent for approval | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | agency drawer: badges, setup checklist, tabs, tiles that open the report, visibility switches | PASS | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | ADDRESS-UNIT-EVERYWHERE: an agency branch keeps the unit before the street, once | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks) | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | agency accountant: lands on Commissions, sees only Commissions and Support tickets, other pages lead back | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | consultant: the Agency hub has no batches, payments or bank details | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | agreement renewal: the reminder's Send renewal opens the P06 step with the period; progress, Cancel | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | an agency whose agreement ended cannot start a new application (clear message) | PASS | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | student record: the Commission tab shows the agency, the Standard 4 decision and the commission | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (payment plan), then Other fees | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| SLIT | as the test signs in | payment plans: the library plan has no commission setting (SCOPE-END); the CEO turns an instalment off with a  | PASS (MOCKED) | browser run ZS_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | SLIT: the Commissions page shows the agency, its rate and the batch sent for approval | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | RTO Manager who is a CMS Editor: opens Commissions and a batch drawer, also over another screen | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | agency drawer: badges, setup checklist, tabs, tiles that open the report, visibility switches | PASS | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | ADDRESS-UNIT-EVERYWHERE: an agency branch keeps the unit before the street, once | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks) | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | agency accountant: lands on Commissions, sees only Commissions and Support tickets, other pages lead back | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | consultant: the Agency hub has no batches, payments or bank details | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | agreement renewal: the reminder's Send renewal opens the P06 step with the period; progress, Cancel | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | an agency whose agreement ended cannot start a new application (clear message) | PASS | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | student record: the Commission tab shows the agency, the Standard 4 decision and the commission | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (payment plan), then Other fees | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+| Harbour | as the test signs in | payment plans: the library plan has no commission setting (SCOPE-END); the CEO turns an instalment off with a  | PASS (MOCKED) | browser run ZH_commissions, commissions.spec.ts |
+
+## Browser: Users and staff logins
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| Outback | as the test signs in | Staff is its own sidebar group with Candidates, Employees and Jobs; the old and the Master Data addresses redi | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | Candidates: a manual candidate (no login) gets a resume through staff-admin; a decline without the email close | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | withdraw an offer: the dialog needs a note, the status goes back and the offer link stops working | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | deactivate and reactivate an Admin: asked about the admin access, which only comes back when it is given again | PASS | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | a staff offer asks its question before the letter is shown | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (desktop) | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (phone) | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | Add employee: Send an offer emails nobody until the offer or the document link is sent, the same email or mobi | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | Employees > Onboarding: every person shows the stepper and the buttons of their stage (manual candidate, Caree | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | HRMS > Templates: create with placeholders, preview with a real employee, duplicate, archive, delete; closed t | PASS | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | Documents & Signatures: a document template with Header, Body and Footer, presets, a Word import with its fee  | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | FEES-SAFETY: opening the fees saves nothing, typed fees save by themselves, suggestion and no-tuition warning, | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | STAFF-USERS: one list of people, each kind once; access is a separate step with a reason; no login, duplicates | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: staff changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: trainer changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: agent changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: student changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: admin changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: a screen left open elsewhere goes to sign in; Website settings links to My account; five wron | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: the reset link, an Admin sends one without seeing it, inactive logins, and each person goes t | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| Outback | as the test signs in | CHANGE-PASSWORD: with two-step sign-in the code comes first; in Switch view it is locked on the screen and by  | PASS (MOCKED) | browser run ZO_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | Staff is its own sidebar group with Candidates, Employees and Jobs; the old and the Master Data addresses redi | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | Candidates: a manual candidate (no login) gets a resume through staff-admin; a decline without the email close | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | withdraw an offer: the dialog needs a note, the status goes back and the offer link stops working | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | deactivate and reactivate an Admin: asked about the admin access, which only comes back when it is given again | PASS | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | a staff offer asks its question before the letter is shown | PASS (MOCKED) | browser run ZS_r2, staff-admin.spec.ts |
+| SLIT | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (desktop) | PASS (MOCKED) | browser run ZS_r1, staff-admin.spec.ts |
+| SLIT | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (phone) | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | Add employee: Send an offer emails nobody until the offer or the document link is sent, the same email or mobi | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | Employees > Onboarding: every person shows the stepper and the buttons of their stage (manual candidate, Caree | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | HRMS > Templates: create with placeholders, preview with a real employee, duplicate, archive, delete; closed t | PASS | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | Documents & Signatures: a document template with Header, Body and Footer, presets, a Word import with its fee  | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | FEES-SAFETY: opening the fees saves nothing, typed fees save by themselves, suggestion and no-tuition warning, | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | STAFF-USERS: one list of people, each kind once; access is a separate step with a reason; no login, duplicates | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: staff changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: trainer changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: agent changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: student changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: admin changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: a screen left open elsewhere goes to sign in; Website settings links to My account; five wron | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: the reset link, an Admin sends one without seeing it, inactive logins, and each person goes t | PASS (MOCKED) | browser run ZS_staff-admin, staff-admin.spec.ts |
+| SLIT | as the test signs in | CHANGE-PASSWORD: with two-step sign-in the code comes first; in Switch view it is locked on the screen and by  | PASS (MOCKED) | browser run ZS_r2, staff-admin.spec.ts |
+| Harbour | as the test signs in | Staff is its own sidebar group with Candidates, Employees and Jobs; the old and the Master Data addresses redi | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | Candidates: a manual candidate (no login) gets a resume through staff-admin; a decline without the email close | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | withdraw an offer: the dialog needs a note, the status goes back and the offer link stops working | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | deactivate and reactivate an Admin: asked about the admin access, which only comes back when it is given again | PASS | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | a staff offer asks its question before the letter is shown | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (desktop) | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | the offer letter preview opens only when asked for, and a PDF can be uploaded at any step (phone) | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | Add employee: Send an offer emails nobody until the offer or the document link is sent, the same email or mobi | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | Employees > Onboarding: every person shows the stepper and the buttons of their stage (manual candidate, Caree | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | HRMS > Templates: create with placeholders, preview with a real employee, duplicate, archive, delete; closed t | PASS | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | Documents & Signatures: a document template with Header, Body and Footer, presets, a Word import with its fee  | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | FEES-SAFETY: opening the fees saves nothing, typed fees save by themselves, suggestion and no-tuition warning, | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | STAFF-USERS: one list of people, each kind once; access is a separate step with a reason; no login, duplicates | PASS (MOCKED) | browser run ZH_r3, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: staff changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: trainer changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: agent changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: student changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: admin changes their own; other devices are signed out; the email and the log | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: a screen left open elsewhere goes to sign in; Website settings links to My account; five wron | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: the reset link, an Admin sends one without seeing it, inactive logins, and each person goes t | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+| Harbour | as the test signs in | CHANGE-PASSWORD: with two-step sign-in the code comes first; in Switch view it is locked on the screen and by  | PASS (MOCKED) | browser run ZH_staff-admin, staff-admin.spec.ts |
+
+## Browser: Attendance and desktop
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| Outback | as the test signs in | ONE-PUNCH: while attendance is off the old punch card works as before | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | an Admin switches attendance on, adds a division and a department | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | website: no location, outside, inside, breaks, and the same state on a phone | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the reason and Try again; a browser sho | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | the desktop app's function: notice, link, recording, tray punches, screenshots, cancel | PASS (MOCKED) | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | ONE-CONSENT: the app links and may record at once without asking, nobody is marked as accepted, and My profile | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | the Admin screen: rows, filters, the day drawer, screenshots, and each view logged | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | a correction: asked by the person, decided by their manager; another manager is refused | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer and on a phone with the keyboard op | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | ATTENDANCE-APPROVALS: the Overview card, its drawer, the badge, an own request, a manager's team, and the pers | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a computer and at 390 px | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, week, month, phone and dark | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not | PASS (MOCKED) | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | QR-TO-COMPUTER: the board says starting, not started and no computer linked; the minutes to start are a settin | PASS | browser run ZO_attendance, attendance.spec.ts |
+| Outback | as the test signs in | MENU-ONE-ACTIVE: every admin menu link has one active link and one open group | PASS | browser run ZO_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | ONE-PUNCH: while attendance is off the old punch card works as before | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | an Admin switches attendance on, adds a division and a department | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | website: no location, outside, inside, breaks, and the same state on a phone | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the reason and Try again; a browser sho | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | the desktop app's function: notice, link, recording, tray punches, screenshots, cancel | PASS (MOCKED) | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | ONE-CONSENT: the app links and may record at once without asking, nobody is marked as accepted, and My profile | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | the Admin screen: rows, filters, the day drawer, screenshots, and each view logged | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | a correction: asked by the person, decided by their manager; another manager is refused | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer and on a phone with the keyboard op | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | ATTENDANCE-APPROVALS: the Overview card, its drawer, the badge, an own request, a manager's team, and the pers | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a computer and at 390 px | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, week, month, phone and dark | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not | PASS (MOCKED) | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | QR-TO-COMPUTER: the board says starting, not started and no computer linked; the minutes to start are a settin | PASS | browser run ZS_attendance, attendance.spec.ts |
+| SLIT | as the test signs in | MENU-ONE-ACTIVE: every admin menu link has one active link and one open group | PASS | browser run ZS_attendance, attendance.spec.ts |
+| Harbour | as the test signs in | ONE-PUNCH: while attendance is off the old punch card works as before | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | an Admin switches attendance on, adds a division and a department | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | website: no location, outside, inside, breaks, and the same state on a phone | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the reason and Try again; a browser sho | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | the desktop app's function: notice, link, recording, tray punches, screenshots, cancel | PASS (MOCKED) | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | ONE-CONSENT: the app links and may record at once without asking, nobody is marked as accepted, and My profile | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | the Admin screen: rows, filters, the day drawer, screenshots, and each view logged | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | a correction: asked by the person, decided by their manager; another manager is refused | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer and on a phone with the keyboard op | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | ATTENDANCE-APPROVALS: the Overview card, its drawer, the badge, an own request, a manager's team, and the pers | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a computer and at 390 px | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, week, month, phone and dark | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not | PASS (MOCKED) | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | QR-TO-COMPUTER: the board says starting, not started and no computer linked; the minutes to start are a settin | PASS | browser run ZH_r8, attendance.spec.ts |
+| Harbour | as the test signs in | MENU-ONE-ACTIVE: every admin menu link has one active link and one open group | PASS | browser run ZH_r8, attendance.spec.ts |
+
+## Browser: HR
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| Outback | as the test signs in | the HR menu has one Attendance item (its hours tab and the pay schedule keep their old addresses), Leave, Publ | PASS (MOCKED) | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | CALENDAR-HOVER: the mouse over a grey day never moves the month; the arrows, the lists, the keyboard and a cli | PASS | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | an active employee sees the new My HR sections and punches in and out with only the valid button offered | PASS (MOCKED) | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | a leave request goes to the manager, who approves it from Leave approvals; the leave then shows on the employe | PASS | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted | PASS | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | the manager approves the fortnightly timesheet from Team timesheets; self-approval is not offered | PASS (MOCKED) | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | HR locks the fortnightly period (leave accrues) and exports it to Xero; the CSV has Ordinary, Public Holiday a | PASS (MOCKED) | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | a monthly period with an 8-hour shift is approved, locked and exported too | PASS | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | approve everybody who is ready in one click, put the others right, then lock and unlock | PASS | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | Payroll page (desktop): setup, a problem put right, approve and send in one click, own hours by another Admin, | PASS (MOCKED) | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | Payroll page (phone): setup, a problem put right, approve and send in one click, own hours by another Admin, R | PASS (MOCKED) | browser run ZO_hrms_1_2, hrms.spec.ts |
+| Outback | as the test signs in | Payroll form (desktop): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date,  | PASS (MOCKED) | browser run ZO_r3, hrms.spec.ts |
+| Outback | as the test signs in | Payroll for somebody new (desktop): after Add as Active, what is missing, a tax file number that is never kept | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Payroll form (phone): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date, sw | PASS (MOCKED) | browser run ZO_r3, hrms.spec.ts |
+| Outback | as the test signs in | Payroll for somebody new (phone): after Add as Active, what is missing, a tax file number that is never kept,  | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Payroll after activating somebody from onboarding: the form follows in the same drawer, and Later leaves them  | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Onboarding tax questions (desktop): three answers needed to submit, no tax file number, a foreign resident is  | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Onboarding tax questions (phone): three answers needed to submit, no tax file number, a foreign resident is no | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Onboarding page (desktop): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Logi (desktop) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run ZO_r3, hrms.spec.ts |
+| Outback | as the test signs in | Onboarding page (phone): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Logi (phone) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | People clear (desktop): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | People clear (phone): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Casual and job types (desktop): the Leave tab of a casual, Job type needed in the list, on Details and on Payr | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Casual and job types (phone): the Leave tab of a casual, Job type needed in the list, on Details and on Payrol | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Unpaid for casual staff (desktop): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Unpaid for casual staff (phone): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run ZO_hrms_2_2, hrms.spec.ts |
+| Outback | as the test signs in | Job form and last day (desktop): department and title added and used again, location filled in, a manager past | PASS | browser run ZO_r4, hrms.spec.ts |
+| Outback | as the test signs in | Job form and last day (phone): department and title added and used again, location filled in, a manager past 2 | PASS | browser run ZO_r4, hrms.spec.ts |
+| Outback | as the test signs in | Next never saves (desktop): three quick presses on a slowed-down page in the Payroll form, a job post and an o | PASS (MOCKED) | browser run ZO_r3, hrms.spec.ts |
+| Outback | as the test signs in | Next never saves (phone): three quick presses on a slowed-down page in the Payroll form, a job post and an off | PASS (MOCKED) | browser run ZO_r3, hrms.spec.ts |
+| SLIT | as the test signs in | the HR menu has one Attendance item (its hours tab and the pay schedule keep their old addresses), Leave, Publ | PASS (MOCKED) | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | CALENDAR-HOVER: the mouse over a grey day never moves the month; the arrows, the lists, the keyboard and a cli | PASS | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | an active employee sees the new My HR sections and punches in and out with only the valid button offered | PASS (MOCKED) | browser run ZS_r6, hrms.spec.ts |
+| SLIT | as the test signs in | a leave request goes to the manager, who approves it from Leave approvals; the leave then shows on the employe | PASS | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted | PASS | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | the manager approves the fortnightly timesheet from Team timesheets; self-approval is not offered | PASS (MOCKED) | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | HR locks the fortnightly period (leave accrues) and exports it to Xero; the CSV has Ordinary, Public Holiday a | PASS (MOCKED) | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | a monthly period with an 8-hour shift is approved, locked and exported too | PASS | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | approve everybody who is ready in one click, put the others right, then lock and unlock | PASS | browser run ZS_hrms_1_2, hrms.spec.ts |
+| SLIT | as the test signs in | Payroll page (desktop): setup, a problem put right, approve and send in one click, own hours by another Admin, | PASS (MOCKED) | browser run ZS_r6, hrms.spec.ts |
+| SLIT | as the test signs in | Payroll page (phone): setup, a problem put right, approve and send in one click, own hours by another Admin, R | PASS (MOCKED) | browser run ZS_r6, hrms.spec.ts |
+| SLIT | as the test signs in | Payroll form (desktop): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date,  | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Payroll for somebody new (desktop): after Add as Active, what is missing, a tax file number that is never kept | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Payroll form (phone): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date, sw | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Payroll for somebody new (phone): after Add as Active, what is missing, a tax file number that is never kept,  | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Payroll after activating somebody from onboarding: the form follows in the same drawer, and Later leaves them  | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Onboarding tax questions (desktop): three answers needed to submit, no tax file number, a foreign resident is  | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Onboarding tax questions (phone): three answers needed to submit, no tax file number, a foreign resident is no | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Onboarding page (desktop): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Logi (desktop) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Onboarding page (phone): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Logi (phone) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | People clear (desktop): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | People clear (phone): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Casual and job types (desktop): the Leave tab of a casual, Job type needed in the list, on Details and on Payr | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Casual and job types (phone): the Leave tab of a casual, Job type needed in the list, on Details and on Payrol | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Unpaid for casual staff (desktop): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Unpaid for casual staff (phone): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Job form and last day (desktop): department and title added and used again, location filled in, a manager past | PASS | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Job form and last day (phone): department and title added and used again, location filled in, a manager past 2 | PASS | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Next never saves (desktop): three quick presses on a slowed-down page in the Payroll form, a job post and an o | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| SLIT | as the test signs in | Next never saves (phone): three quick presses on a slowed-down page in the Payroll form, a job post and an off | PASS (MOCKED) | browser run ZS_hrms_2_2, hrms.spec.ts |
+| Harbour | as the test signs in | the HR menu has one Attendance item (its hours tab and the pay schedule keep their old addresses), Leave, Publ | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | CALENDAR-HOVER: the mouse over a grey day never moves the month; the arrows, the lists, the keyboard and a cli | PASS | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | an active employee sees the new My HR sections and punches in and out with only the valid button offered | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | a leave request goes to the manager, who approves it from Leave approvals; the leave then shows on the employe | PASS | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted | PASS | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | the manager approves the fortnightly timesheet from Team timesheets; self-approval is not offered | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | HR locks the fortnightly period (leave accrues) and exports it to Xero; the CSV has Ordinary, Public Holiday a | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | a monthly period with an 8-hour shift is approved, locked and exported too | PASS | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | approve everybody who is ready in one click, put the others right, then lock and unlock | PASS | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Payroll page (desktop): setup, a problem put right, approve and send in one click, own hours by another Admin, | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Payroll page (phone): setup, a problem put right, approve and send in one click, own hours by another Admin, R | PASS (MOCKED) | browser run ZH_r4, hrms.spec.ts |
+| Harbour | as the test signs in | Payroll form (desktop): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date,  | PASS (MOCKED) | browser run ZH_r9, hrms.spec.ts |
+| Harbour | as the test signs in | Payroll for somebody new (desktop): after Add as Active, what is missing, a tax file number that is never kept | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Payroll form (phone): one Save, a refusal with Retry, changed in Xero meanwhile, super, extras, start date, sw | PASS (MOCKED) | browser run ZH_r9, hrms.spec.ts |
+| Harbour | as the test signs in | Payroll for somebody new (phone): after Add as Active, what is missing, a tax file number that is never kept,  | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Payroll after activating somebody from onboarding: the form follows in the same drawer, and Later leaves them  | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Onboarding tax questions (desktop): three answers needed to submit, no tax file number, a foreign resident is  | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Onboarding tax questions (phone): three answers needed to submit, no tax file number, a foreign resident is no | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Onboarding page (desktop): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Logi (desktop) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Onboarding page (phone): one header, one main button, every action in the menu, cards, nothing cut off | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Logi (phone) never covers a button, field or word, wherever it was put, and is always there | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | People clear (desktop): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | People clear (phone): the list, Details, Pay with what is left, Leave with one way to correct a balance | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Casual and job types (desktop): the Leave tab of a casual, Job type needed in the list, on Details and on Payr | PASS (MOCKED) | browser run ZH_r4, hrms.spec.ts |
+| Harbour | as the test signs in | Casual and job types (phone): the Leave tab of a casual, Job type needed in the list, on Details and on Payrol | PASS (MOCKED) | browser run ZH_r4, hrms.spec.ts |
+| Harbour | as the test signs in | Unpaid for casual staff (desktop): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Unpaid for casual staff (phone): My HR, the approval, Add leave for one and for several, and Payroll setup | PASS (MOCKED) | browser run ZH_hrms, hrms.spec.ts |
+| Harbour | as the test signs in | Job form and last day (desktop): department and title added and used again, location filled in, a manager past | PASS | browser run ZH_r9, hrms.spec.ts |
+| Harbour | as the test signs in | Job form and last day (phone): department and title added and used again, location filled in, a manager past 2 | PASS | browser run ZH_r9, hrms.spec.ts |
+| Harbour | as the test signs in | Next never saves (desktop): three quick presses on a slowed-down page in the Payroll form, a job post and an o | PASS (MOCKED) | browser run ZH_r9, hrms.spec.ts |
+| Harbour | as the test signs in | Next never saves (phone): three quick presses on a slowed-down page in the Payroll form, a job post and an off | PASS (MOCKED) | browser run ZH_r9, hrms.spec.ts |
+
+## Browser: Assessments
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| Outback | as the test signs in | PDF-WORKBOOK Save draft enables Preview as learner and Publish without a reload | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not publish | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook a | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, r | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, returns attempt 1; attempt 2 starts from t | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; three NYS end the attempts; S on atte | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an extension on the Assignments tab, the p | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK autosave: a failed save, offline / online and an expired sign-in never show Saved, keep the answe | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK a trainer of another intake is refused the marking view | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK unit mapping: AI suggestions (lab stand-in) are ticks to confirm, keyed by the printed question n | PASS (MOCKED) | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fields and the mapping | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK preview as learner: the admin walks the student wizard of the version; nothing is saved | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK progress bar: one bar with task ticks and labels for 1, 2, 3 and 5 tasks, desktop and phone | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | UI-SELECT: the searchable dropdown in the assessment area and on other pages (search, groups, dialog, keyboard | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | ASM-OPEN-RACE: two simultaneous starts give the student one open attempt, and neither start fails | PASS | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click an empty area, Publish waits, the lay | PASS (MOCKED) | browser run ZO_assessments, assessments.spec.ts |
+| Outback | as the test signs in | ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previou | PASS | browser run ZO_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK Save draft enables Preview as learner and Publish without a reload | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not publish | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook a | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, r | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, returns attempt 1; attempt 2 starts from t | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; three NYS end the attempts; S on atte | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an extension on the Assignments tab, the p | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK autosave: a failed save, offline / online and an expired sign-in never show Saved, keep the answe | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK a trainer of another intake is refused the marking view | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK unit mapping: AI suggestions (lab stand-in) are ticks to confirm, keyed by the printed question n | PASS (MOCKED) | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fields and the mapping | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK preview as learner: the admin walks the student wizard of the version; nothing is saved | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK progress bar: one bar with task ticks and labels for 1, 2, 3 and 5 tasks, desktop and phone | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | UI-SELECT: the searchable dropdown in the assessment area and on other pages (search, groups, dialog, keyboard | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | ASM-OPEN-RACE: two simultaneous starts give the student one open attempt, and neither start fails | PASS | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click an empty area, Publish waits, the lay | PASS (MOCKED) | browser run ZS_assessments, assessments.spec.ts |
+| SLIT | as the test signs in | ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previou | PASS | browser run ZS_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK Save draft enables Preview as learner and Publish without a reload | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not publish | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook a | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, tables as grids or cards, autosave, r | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, returns attempt 1; attempt 2 starts from t | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; three NYS end the attempts; S on atte | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an extension on the Assignments tab, the p | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK autosave: a failed save, offline / online and an expired sign-in never show Saved, keep the answe | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK a trainer of another intake is refused the marking view | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK unit mapping: AI suggestions (lab stand-in) are ticks to confirm, keyed by the printed question n | PASS (MOCKED) | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fields and the mapping | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK preview as learner: the admin walks the student wizard of the version; nothing is saved | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK progress bar: one bar with task ticks and labels for 1, 2, 3 and 5 tasks, desktop and phone | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | UI-SELECT: the searchable dropdown in the assessment area and on other pages (search, groups, dialog, keyboard | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | ASM-OPEN-RACE: two simultaneous starts give the student one open attempt, and neither start fails | PASS | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click an empty area, Publish waits, the lay | PASS (MOCKED) | browser run ZH_assessments, assessments.spec.ts |
+| Harbour | as the test signs in | ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previou | PASS | browser run ZH_assessments, assessments.spec.ts |
+
+## Browser: Applications, students, website, studio
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| Outback | as the test signs in | student registration still works and opens the application wizard | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | Enroll now is for students only: it opens on the student's details and says how agencies and staff join | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | an agency cannot register itself: it is told to ask for an invitation, and nothing is stored | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | the admin staff invitation still works: invite, mail, sign in | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | bulk documents: all files at once, each scanned and attached to its document (no type to choose), only the mis | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | a student opening an application sent to them with documents missing gets the one page of cards | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Outback | as the test signs in | the enrolment wizard's intake follows the course: only open intakes from the database, cleared on a course cha | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everythin | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is lis | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | identity email: Admin > Users flags another CMS user's email live, a free one is available | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | student picker: an admin searches, selects an existing student (mobile prefilled) and starts the application f | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | dropdowns in the application wizard opened in a record drawer: picked by mouse (click, scroll, search) and by  | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | student picker: an agent adds a new student from the popup (search text prefilled) and the new student is sele | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | student picker: a duplicate email in the popup says it is in use and offers the existing student | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | student picker: an agent cannot find another agency's student (only their own agency's) | PASS | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | agency assistant: an agent finds their student, sees what needs action and raises a ticket from the chat (own  | PASS (MOCKED) | browser run ZO_regression_1_5, regression.spec.ts |
+| Outback | as the test signs in | logi new application: the agent uploads every document first, Logi reads them, asks only what is missing and s | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | switch view bar: dragged up by its handle, kept on screen and where it was left (VIEW-AS-MOVABLE) | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | identity email: portal Add user flags another agency's agent and a student login live (one portal role per log | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | identity email: public student sign-up with an email that already has an account says so, with Sign in and For | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | status workflow: the list opens an application from its name; Take action lists only the backend's moves; the  | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrolled (one step); Withdraw needs | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times,  | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | Message from the student drawer: Messages stacks on top, fits, closes back to the same student and tab | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | status per person: agent and student see the current status and only their own actions; no staff menu | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action required to the student; every statu | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign ev | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | KEEP-TYPED: a fee and the testing list typed but not saved stay when something changes elsewhere; a field nobo | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms the code, reads and signs; only then t | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft – Awaiting Student Signature); sign | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | status workflow: an offer letter is uploaded and sent to the agent who started the application; the agent acce | PASS (MOCKED) | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | status workflow: a template letter goes to the student when staff created the application or the student appli | PASS | browser run ZO_regression_2_5, regression.spec.ts |
+| Outback | as the test signs in | letter questions: a new offer letter's unknown value is asked before Send, a student letter's before it is mad | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | offer letter: the real SLIT letter on an application like SLIT-2026-0080 (course by slug, no fees or intake, a | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | offer letter: a packaged application (2 courses): a course row and a fee block per course, the combined total, | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | offer letter: no active student template: the drawer offers Create template and Upload letter instead | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | offer letter templates: a logo inserted and pictures pasted go to template-assets, a pasted Word table keeps i | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fix | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without loggi | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | OFFER-FEES-FIXED: the offer letter shows the course fees as set on the course, even when the agency has a scho | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | application dates: the Dates section corrects the offer dates; the letter and the signed copy are made again w | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1 | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admis | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refused, checked Results evidence, no di | PASS | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | upload review: suggested folders, units per course, Show to students, live at once, visibility labels, one-cli | PASS | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind se | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge m | PASS | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pending, confirm plan + allocate trainin | PASS | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | student record: four folders, old links, Back, keyboard and phone width | PASS | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal | PASS (MOCKED) | browser run ZO_regression_3_5, regression.spec.ts |
+| Outback | as the test signs in | MC-3: later course material fee on the Fees tab (waiting for the signed offer, not set) | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | MC-4: Start next course (checklist, material fee reason) | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | MC-5: Record CoE number on a later Tentative course | PASS | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | MC-6: Add another course, agency files on its own course, cancel a course added by mistake | PASS | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | MC-7: the enrolment form: one course as before; Add another course to this application (study order, own intak | PASS | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | MC-7: the package offer letter (3 courses): one letter and one signature, 29,500 in total, 1,000 now; later ma | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | MC-7: a one-course offer letter is unchanged (before / after copies) | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | COURSE-END-DATE: a two-course offer letter shows each course's start, end and weeks | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualifi | PASS | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (three designs per message, one chang | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the sign and Logi's designer then stay aw | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked letterhead; nothing is kept until the a | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-RELATIONS: defaults (one per kind, published only), and the letterhead moves to the header in use and t | PASS | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Outback | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Outback | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Outback | as the test signs in | UNIVERSAL-FORMS: a new form is made in Studio step by step, with a question that depends on another, it is pub | PASS | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answer is changed, people are reminded,  | PASS (MOCKED) | browser run ZO_regression_4_5, regression.spec.ts |
+| Outback | as the test signs in | FORM-REQUESTS: a Studio form sends a leave request into the existing workflow, with a draft, a reference, its  | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | POLICY-LINK: a Compliance policy is linked to its Document Studio policy, shows that version, and Studio shows | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and the answer keeps the version read | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | FORM-WORDING-SHOWN: a person sees the form's wording, signs under its declaration last, and the Admin opens th | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI | PASS (MOCKED) | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft | PASS (MOCKED) | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what includes it;  | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs revi | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an  | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule | PASS (MOCKED) | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | NEW-VERSION-FIRST: New makes a separate footer; a change to an existing one is its next version, and approving | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a tr | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a review | PASS | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented par | PASS (MOCKED) | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fil | PASS (MOCKED) | browser run ZO_regression_5_5, regression.spec.ts |
+| Outback | as the test signs in | INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks | PASS (MOCKED) | browser run ZO_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | student registration still works and opens the application wizard | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | Enroll now is for students only: it opens on the student's details and says how agencies and staff join | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | an agency cannot register itself: it is told to ask for an invitation, and nothing is stored | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | the admin staff invitation still works: invite, mail, sign in | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | bulk documents: all files at once, each scanned and attached to its document (no type to choose), only the mis | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | a student opening an application sent to them with documents missing gets the one page of cards | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| SLIT | as the test signs in | the enrolment wizard's intake follows the course: only open intakes from the database, cleared on a course cha | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everythin | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is lis | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | identity email: Admin > Users flags another CMS user's email live, a free one is available | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | student picker: an admin searches, selects an existing student (mobile prefilled) and starts the application f | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | dropdowns in the application wizard opened in a record drawer: picked by mouse (click, scroll, search) and by  | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | student picker: an agent adds a new student from the popup (search text prefilled) and the new student is sele | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | student picker: a duplicate email in the popup says it is in use and offers the existing student | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | student picker: an agent cannot find another agency's student (only their own agency's) | PASS | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | agency assistant: an agent finds their student, sees what needs action and raises a ticket from the chat (own  | PASS (MOCKED) | browser run ZS_regression_1_5, regression.spec.ts |
+| SLIT | as the test signs in | logi new application: the agent uploads every document first, Logi reads them, asks only what is missing and s | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | switch view bar: dragged up by its handle, kept on screen and where it was left (VIEW-AS-MOVABLE) | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | identity email: portal Add user flags another agency's agent and a student login live (one portal role per log | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | identity email: public student sign-up with an email that already has an account says so, with Sign in and For | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | status workflow: the list opens an application from its name; Take action lists only the backend's moves; the  | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrolled (one step); Withdraw needs | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times,  | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | Message from the student drawer: Messages stacks on top, fits, closes back to the same student and tab | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | status per person: agent and student see the current status and only their own actions; no staff menu | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action required to the student; every statu | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign ev | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | KEEP-TYPED: a fee and the testing list typed but not saved stay when something changes elsewhere; a field nobo | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms the code, reads and signs; only then t | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft – Awaiting Student Signature); sign | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | status workflow: an offer letter is uploaded and sent to the agent who started the application; the agent acce | PASS (MOCKED) | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | status workflow: a template letter goes to the student when staff created the application or the student appli | PASS | browser run ZS_regression_2_5, regression.spec.ts |
+| SLIT | as the test signs in | letter questions: a new offer letter's unknown value is asked before Send, a student letter's before it is mad | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | offer letter: the real SLIT letter on an application like SLIT-2026-0080 (course by slug, no fees or intake, a | PASS (MOCKED) | browser run ZS_r7, regression.spec.ts |
+| SLIT | as the test signs in | offer letter: a packaged application (2 courses): a course row and a fee block per course, the combined total, | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | offer letter: no active student template: the drawer offers Create template and Upload letter instead | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | offer letter templates: a logo inserted and pictures pasted go to template-assets, a pasted Word table keeps i | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fix | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without loggi | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | OFFER-FEES-FIXED: the offer letter shows the course fees as set on the course, even when the agency has a scho | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | application dates: the Dates section corrects the offer dates; the letter and the signed copy are made again w | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1 | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admis | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refused, checked Results evidence, no di | PASS | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | upload review: suggested folders, units per course, Show to students, live at once, visibility labels, one-cli | PASS | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind se | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge m | PASS | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pending, confirm plan + allocate trainin | PASS | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | student record: four folders, old links, Back, keyboard and phone width | PASS | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal | PASS (MOCKED) | browser run ZS_regression_3_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-3: later course material fee on the Fees tab (waiting for the signed offer, not set) | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-4: Start next course (checklist, material fee reason) | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-5: Record CoE number on a later Tentative course | PASS | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-6: Add another course, agency files on its own course, cancel a course added by mistake | PASS | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-7: the enrolment form: one course as before; Add another course to this application (study order, own intak | PASS | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-7: the package offer letter (3 courses): one letter and one signature, 29,500 in total, 1,000 now; later ma | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-7: a one-course offer letter is unchanged (before / after copies) | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | COURSE-END-DATE: a two-course offer letter shows each course's start, end and weeks | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualifi | PASS | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (three designs per message, one chang | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the sign and Logi's designer then stay aw | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked letterhead; nothing is kept until the a | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-RELATIONS: defaults (one per kind, published only), and the letterhead moves to the header in use and t | PASS | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| SLIT | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| SLIT | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| SLIT | as the test signs in | UNIVERSAL-FORMS: a new form is made in Studio step by step, with a question that depends on another, it is pub | PASS | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answer is changed, people are reminded,  | PASS (MOCKED) | browser run ZS_regression_4_5, regression.spec.ts |
+| SLIT | as the test signs in | FORM-REQUESTS: a Studio form sends a leave request into the existing workflow, with a draft, a reference, its  | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | POLICY-LINK: a Compliance policy is linked to its Document Studio policy, shows that version, and Studio shows | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and the answer keeps the version read | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | FORM-WORDING-SHOWN: a person sees the form's wording, signs under its declaration last, and the Admin opens th | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI | PASS (MOCKED) | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft | PASS (MOCKED) | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what includes it;  | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs revi | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an  | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule | PASS (MOCKED) | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | NEW-VERSION-FIRST: New makes a separate footer; a change to an existing one is its next version, and approving | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a tr | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a review | PASS | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented par | PASS (MOCKED) | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fil | PASS (MOCKED) | browser run ZS_regression_5_5, regression.spec.ts |
+| SLIT | as the test signs in | INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks | PASS (MOCKED) | browser run ZS_regression_5_5, regression.spec.ts |
+| Harbour | as the test signs in | student registration still works and opens the application wizard | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | Enroll now is for students only: it opens on the student's details and says how agencies and staff join | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | an agency cannot register itself: it is told to ask for an invitation, and nothing is stored | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | the admin staff invitation still works: invite, mail, sign in | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | bulk documents: all files at once, each scanned and attached to its document (no type to choose), only the mis | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | a student opening an application sent to them with documents missing gets the one page of cards | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Harbour | as the test signs in | the enrolment wizard's intake follows the course: only open intakes from the database, cleared on a course cha | PASS | browser run ZH_r5, regression.spec.ts |
+| Harbour | as the test signs in | WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step | PASS | browser run ZH_r5, regression.spec.ts |
+| Harbour | as the test signs in | DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everythin | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is lis | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | identity email: Admin > Users flags another CMS user's email live, a free one is available | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | student picker: an admin searches, selects an existing student (mobile prefilled) and starts the application f | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | dropdowns in the application wizard opened in a record drawer: picked by mouse (click, scroll, search) and by  | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | student picker: an agent adds a new student from the popup (search text prefilled) and the new student is sele | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | student picker: a duplicate email in the popup says it is in use and offers the existing student | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | student picker: an agent cannot find another agency's student (only their own agency's) | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | agency assistant: an agent finds their student, sees what needs action and raises a ticket from the chat (own  | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | logi new application: the agent uploads every document first, Logi reads them, asks only what is missing and s | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | switch view bar: dragged up by its handle, kept on screen and where it was left (VIEW-AS-MOVABLE) | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | assistant everywhere: a student asks for leave and sends a question from the chat; an Admin approves the leave | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | identity email: portal Add user flags another agency's agent and a student login live (one portal role per log | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | identity email: public student sign-up with an email that already has an account says so, with Sign in and For | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | status workflow: the list opens an application from its name; Take action lists only the backend's moves; the  | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrolled (one step); Withdraw needs | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | Students › Induction: capsule for Awaiting induction (listed first), drawer with auto name and 12-hour times,  | PASS | browser run ZH_r5, regression.spec.ts |
+| Harbour | as the test signs in | Message from the student drawer: Messages stacks on top, fits, closes back to the same student and tab | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | status per person: agent and student see the current status and only their own actions; no staff menu | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action required to the student; every statu | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign ev | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | KEEP-TYPED: a fee and the testing list typed but not saved stay when something changes elsewhere; a field nobo | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms the code, reads and signs; only then t | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft – Awaiting Student Signature); sign | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | status workflow: an offer letter is uploaded and sent to the agent who started the application; the agent acce | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | status workflow: a template letter goes to the student when staff created the application or the student appli | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | letter questions: a new offer letter's unknown value is asked before Send, a student letter's before it is mad | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | offer letter: the real SLIT letter on an application like SLIT-2026-0080 (course by slug, no fees or intake, a | PASS (MOCKED) | browser run ZH_r6, regression.spec.ts |
+| Harbour | as the test signs in | offer letter: a packaged application (2 courses): a course row and a fee block per course, the combined total, | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | offer letter: no active student template: the drawer offers Create template and Upload letter instead | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | offer letter templates: a logo inserted and pictures pasted go to template-assets, a pasted Word table keeps i | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fix | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | offer signing: the SLIT letter is emailed to the student with a personal link; viewed and signed without loggi | PASS (MOCKED) | browser run ZH_r10, regression.spec.ts |
+| Harbour | as the test signs in | OFFER-FEES-FIXED: the offer letter shows the course fees as set on the course, even when the agency has a scho | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | application dates: the Dates section corrects the offer dates; the letter and the signed copy are made again w | PASS (MOCKED) | browser run ZH_r10, regression.spec.ts |
+| Harbour | as the test signs in | initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1 | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admis | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refused, checked Results evidence, no di | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | upload review: suggested folders, units per course, Show to students, live at once, visibility labels, one-cli | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind se | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge m | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pending, confirm plan + allocate trainin | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | student record: four folders, old links, Back, keyboard and phone width | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-3: later course material fee on the Fees tab (waiting for the signed offer, not set) | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-4: Start next course (checklist, material fee reason) | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-5: Record CoE number on a later Tentative course | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-6: Add another course, agency files on its own course, cancel a course added by mistake | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-7: the enrolment form: one course as before; Add another course to this application (study order, own intak | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-7: the package offer letter (3 courses): one letter and one signature, 29,500 in total, 1,000 now; later ma | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-7: a one-course offer letter is unchanged (before / after copies) | PASS (MOCKED) | browser run ZH_r6, regression.spec.ts |
+| Harbour | as the test signs in | COURSE-END-DATE: a two-course offer letter shows each course's start, end and weeks | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualifi | PASS | browser run ZH_r6, regression.spec.ts |
+| Harbour | as the test signs in | LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (three designs per message, one chang | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the sign and Logi's designer then stay aw | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked letterhead; nothing is kept until the a | PASS (MOCKED) | browser run ZH_r6, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-RELATIONS: defaults (one per kind, published only), and the letterhead moves to the header in use and t | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to t | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Harbour | as the test signs in | STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Harbour | as the test signs in | STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a | NOT RUN | the screen this test starts from was taken away by a later owner decision; the rules behind it pass in the database suites; main cannot run it either |
+| Harbour | as the test signs in | UNIVERSAL-FORMS: a new form is made in Studio step by step, with a question that depends on another, it is pub | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answer is changed, people are reminded,  | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | FORM-REQUESTS: a Studio form sends a leave request into the existing workflow, with a draft, a reference, its  | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | POLICY-LINK: a Compliance policy is linked to its Document Studio policy, shows that version, and Studio shows | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and the answer keeps the version read | PASS | browser run ZH_r6, regression.spec.ts |
+| Harbour | as the test signs in | FORM-WORDING-SHOWN: a person sees the form's wording, signs under its declaration last, and the Admin opens th | PASS | browser run ZH_r6, regression.spec.ts |
+| Harbour | as the test signs in | COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | POLICY-READY: Create policy makes the draft at once from its prepared wording, without the AI | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what includes it;  | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs revi | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an  | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | NEW-VERSION-FIRST: New makes a separate footer; a change to an existing one is its next version, and approving | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a tr | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a review | PASS | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented par | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fil | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
+| Harbour | as the test signs in | INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks | PASS (MOCKED) | browser run ZH_regression, regression.spec.ts |
 
 ## Changed expected answers
 
@@ -1164,6 +1154,8 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | Settings asked two things an Editor may not read each time it opened (minor, nothing shown) | yes | yes |
 | Moving an application to the newest documents right after opening the form could stop with "could not be completed" on a slow server, because the same documents were prepared twice at once; pressing Send again worked (minor) | yes | yes |
 | An induction started after 10 pm proposed an end time of the next morning on the same day, and then refused its own proposal | yes | yes |
+| Late in the evening in Western Australia, a division further east that was added then had no hours, breaks or place check until midnight, and a department chosen on the job form was not shown until the next day | yes | no |
+| The Settings page of an RTO Manager asked the server twice for email settings only an Admin may see (refused, nothing shown) | yes | yes |
 
 ## Later
 
@@ -1179,3 +1171,5 @@ Appearance and ideas noted while testing. None was built.
 - Placing a student takes about 7 seconds on a slow computer, because each class is written one by one with its checks; main takes the same.
 - Unused code: adminListJobApplications.
 - Three old browser tests of the Document Studio and one of the student document wizard start from screens that were removed; they can be deleted or rewritten.
+- Emails of all organisations wait in one queue, oldest first, 20 a call. A very large mailing of one organisation delays the emails of the others for some moments; taking turns would be fairer.
+- A letterhead shows empty separators ("| | |") when an organisation has not filled in its phone or email yet.

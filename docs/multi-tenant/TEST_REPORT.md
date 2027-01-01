@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 857 tests: 840 passed, 3 failed, 0 blocked, 14 not run; 388 of them mocked.
+Totals: 858 tests: 841 passed, 3 failed, 0 blocked, 14 not run; 388 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -98,6 +98,7 @@ Totals: 857 tests: 840 passed, 3 failed, 0 blocked, 14 not run; 388 of them mock
 | all 3 RTOs | visitor and 12 sign-ins | Second round, final code: every table read through the database API at every address | PASS | 4,396 requests for each sign-in; only official lists, the public website's content and the caller's own organisation's rows came back |
 | all 3 RTOs | every sign-in and visitor | Third round on the final code: files, lists, search, exports, functions, signed links, suspended and removed members | PASS | BRANCH: 71 combinations of files, 0 of another organisation; tables and functions as in the second round; the only foreign names are those SLIT's demo Admin may see as a member of Harbour |
 | all 3 RTOs | every sign-in and visitor | Last run: files, lists, search, exports, live updates, every edge function action, every table at every address | PASS | BRANCH: 71 combinations of files, 0 of another organisation; 7,156 search requests; 312 actions a role; 71,296 table requests; what was found is official lists, the caller's own rows, or the one demo person who belongs to both |
+| All | 10 kinds of sign-in and visitor | After the last migration: every database function called with another RTO's ids | PASS | Lab copy of the BRANCH with migration 20270302370000: 1,976 functions, about 20,400 calls a role; trainer, student, agent, visitor and a suspended RTO's Admin 0 hits; every other hit read: the caller's own record, the person who belongs to both, what SLIT shows any visitor, a name of somebody who belongs to both, or the log of a refused attempt |
 
 ## At once
 | RTO | Role | Test | Result | Evidence |

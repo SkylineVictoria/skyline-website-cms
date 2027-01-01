@@ -8,7 +8,8 @@ import { videoFile, type Film } from "@/lib/socialVideo";
 import { FilmView } from "./Film";
 import { invoke, messageOf, social, type Brand, type Look } from "./api";
 import { CHANGES, filmGap, firstDraft, hasGap, nextLook, push, START, startWords, step, TOPICS, type Course, type Draft, type Past, type TopicId } from "./askMeFlow";
-import { Btn, input, Loading, LOOKS, Note, Panel, Problem } from "./kit";
+import { Btn, input, Loading, Note, Panel, Problem } from "./kit";
+import { LOOKS } from "./looks";
 import { platform, type Account } from "./model";
 import { PosterView } from "./Preview";
 

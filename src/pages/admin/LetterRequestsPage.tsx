@@ -6,7 +6,7 @@ import PdfDrawer from "@/components/certificates/PdfDrawer";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import { readForm } from "../../../supabase/functions/_shared/document-form";
 import { letterAnswers } from "../../../supabase/functions/_shared/letter-questions";
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useDataVersion } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import {
   ACTION_TEXT, STATUS_TEXT, letterAnswersSave, letterBlob, letterCancel, letterDecide, letterMake, letterPreview, letterStaffChoices, letterStaffNew, letterStaffOpen, letterWhen, lettersStaff, missingText,
@@ -174,6 +174,7 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const [answers, setAnswers] = useState<Record<string, string> | null>(null);
   const given = answers ?? r?.answers ?? {};
   const asks = Boolean(readForm(r?.form)), unanswered = letterAnswers(r?.form, given).missing.length > 0;
+  const [incomplete, setIncomplete] = useState(false);
   const saveAnswers = async () => { if (asks && answers) { await letterAnswersSave(id, given); setAnswers(null); } };
   const load = useCallback(async () => {
     try { setR(await letterStaffOpen(id)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The request could not be opened."); }
@@ -213,7 +214,7 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
             </> : null}
             {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
             {r.status === "approved" ? <>
-              <button type="button" disabled={busy || unanswered} onClick={() => void act(async () => { await saveAnswers(); await make(r.id); }, "Letter made. The student was emailed once.")} className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white disabled:opacity-50">Make the letter</button>
+              <button type="button" disabled={busy || unanswered || incomplete} onClick={() => void act(async () => { await saveAnswers(); await make(r.id); }, "Letter made. The student was emailed once.")} className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white disabled:opacity-50">Make the letter</button>
               <button type="button" onClick={() => setMode("refuse")} className="min-h-[44px] rounded-lg border border-background-300 px-4 font-semibold">Refuse</button>
             </> : null}
             {r.hasFile ? <button type="button" onClick={() => setPdf(true)} className="min-h-[44px] rounded-lg border border-background-300 px-4 font-semibold">Open letter</button> : null}
@@ -223,7 +224,8 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
           {/* // rule-policy: technical letter-preview 2026-12-23 owner (LETTER-PREVIEW): business card editor fields and display; no configurable value. */}
           {(r.status === "approved" && !r.hasFile) || mode === "approve" ? <LetterQuestions form={r.form} answers={given} onChange={(k, v) => setAnswers({ ...given, [k]: v })} /> : null}
           {r.status === "approved" && answers ? <button type="button" disabled={busy || unanswered} onClick={() => void act(saveAnswers, "Answers saved.")} data-testid="letter-answers-save" className="min-h-[44px] rounded-lg border border-background-300 px-4 font-semibold disabled:opacity-50">Save and show the preview</button> : null}
-          {r.status === "approved" && !r.hasFile && !unanswered && !answers ? <LetterPreviewBox key={JSON.stringify(r.answers ?? {})} id={r.id} /> : null}
+          {/* // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): a letter with missing details cannot be made yet; no configurable value. */}
+          {r.status === "approved" && !r.hasFile && !unanswered && !answers ? <LetterPreviewBox key={JSON.stringify(r.answers ?? {})} id={r.id} onMissing={setIncomplete} /> : null}
           {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
           {mode === "approve" ? (
             <div className="space-y-2 rounded-lg border border-background-200 p-3">
@@ -274,16 +276,17 @@ function AskedBox({ r }: { r: LetterRequest }) {
 }
 
 /** LETTER-PREVIEW: the approved letter as it will be printed, before Make the letter; missing details are named with where to add them. */
-function LetterPreviewBox({ id }: { id: string }) {
+function LetterPreviewBox({ id, onMissing }: { id: string; onMissing: (missing: boolean) => void }) {
+  const version = useDataVersion();
   const [url, setUrl] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true, made = "";
-    letterPreview(id).then((p) => { if (!live) return; setMissing(p.missing); if (p.blob) { made = URL.createObjectURL(p.blob); setUrl(made); } })
+    letterPreview(id).then((p) => { if (!live) return; setMissing(p.missing); onMissing(p.missing.length > 0); if (p.blob) { made = URL.createObjectURL(p.blob); setUrl(made); } })
       .catch((e) => { if (live) setError(e instanceof Error ? e.message : "The preview could not be made."); });
-    return () => { live = false; if (made) URL.revokeObjectURL(made); };
-  }, [id]);
+    return () => { live = false; onMissing(false); if (made) URL.revokeObjectURL(made); };
+  }, [id, version, onMissing]);
   return (
     <div className="space-y-2" data-testid="letter-preview">
       <h3 className="font-semibold text-foreground-900">Preview</h3>

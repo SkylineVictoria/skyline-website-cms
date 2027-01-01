@@ -82,15 +82,7 @@ export function toLocalInput(iso: string | null | undefined): string {
   const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
   return `${g("year")}-${g("month")}-${g("day")}T${g("hour") === "24" ? "00" : g("hour")}:${g("minute")}`;
 }
-export function fromLocalInput(local: string): string | null {
-  if (!local) return null;
-  // The organisation's own offset for that wall time ("GMT+11", "GMT+8", "GMT+9:30"), found by probing.
-  const guess = new Date(`${local}:00+10:00`);
-  const parts = new Intl.DateTimeFormat("en-AU", { timeZone: institutionTimeZone(), timeZoneName: "shortOffset" }).formatToParts(guess);
-  const off = parts.find((p) => p.type === "timeZoneName")?.value ?? "GMT+10";
-  const m = off.match(/([+-])(\d+)(?::(\d\d))?/);
-  return new Date(`${local}:00${m ? `${m[1]}${m[2].padStart(2, "0")}:${m[3] ?? "00"}` : "+10:00"}`).toISOString();
-}
+export { fromLocalInput } from "@/lib/timeZone";
 export const STATE_LABEL: Record<string, string> = { draft: "In progress", submitted: "Submitted", marking: "Being marked", returned: "Returned", final: "Final", void: "Void" };
 export const OUTCOME_LABEL: Record<string, string> = { S: "Satisfactory", NYS: "Not Yet Satisfactory", C: "Competent", NYC: "Not Yet Competent" };
 

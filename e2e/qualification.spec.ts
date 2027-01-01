@@ -716,6 +716,8 @@ test.describe("Letterhead designer", () => {
     sql(`insert into public.cms_settings (id, name, short_name) select 1, 'Skyline Institute of Technology', 'SLIT' where not exists (select 1 from public.cms_settings where ${mine})`);
     sql(`update public.cms_settings set name = coalesce(nullif(name, ''), 'Skyline Institute of Technology'), rto = coalesce(nullif(rto, ''), '45989'), cricos = coalesce(nullif(cricos, ''), '04114B'), address = coalesce(nullif(address, ''), 'Level 8, 310 King Street, Melbourne VIC 3000'),
       legal_name = coalesce(nullif(legal_name, ''), 'ZZ Legal Name Pty Ltd'), website = coalesce(nullif(website, ''), 'https://example.test/'), abn = coalesce(nullif(abn, ''), '20 643 760 721') where ${mine}`);
+    // letters the offer tests left behind keep the initials line in their footer, which no letterhead may take out (a clear refusal)
+    sql("update hr.sign_templates set status = 'archived' where name like 'E2E LOO issue %' and status = 'active'");
     const admin = await createAdmin("letterhead-admin");
     await signInAsAdmin(page, admin.email);
     await page.setViewportSize({ width: 1400, height: 1000 });

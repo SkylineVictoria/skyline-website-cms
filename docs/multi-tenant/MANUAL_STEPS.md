@@ -34,6 +34,8 @@ The organisation's Admin types these at Settings › Integrations. Until then th
 2. Authentication › Email Templates: use neutral wording. Skyline sends its own branded emails; these templates are only the fallback.
 3. The first platform administrator is one row in `platform_admins` (see CUTOVER_AND_ROLLBACK.md). Being a CMS Admin never gives it.
 
+4. Agency approval, automatic letters and the holiday update call a function from the database in the background. They need the Vault secrets of that project listed in docs/SUPABASE.md (the names end in `_function_url` and `_service_role_key`). They are not set on the BRANCH, so there these steps answer that background calls are not set up; set them only when the BRANCH may send by itself.
+
 ## 5. Web addresses
 For each organisation: point its address to the hosting project, add it there, then in the platform area (`/platform`) open the organisation, add the address and confirm it with a note of how you proved it. An unconfirmed address is refused.
 

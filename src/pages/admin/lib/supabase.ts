@@ -104,6 +104,19 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
+// A server function that was stopped gives no message of its own, and the library then says "Edge Function returned a non-2xx status code": plain words instead.
+// A screen with its own words for that step keeps them.
+// rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): plain words when a server function was stopped; no configurable value.
+{
+  type Invoke = typeof supabase.functions.invoke;
+  const shared = Object.getPrototypeOf(supabase.functions) as { invoke: Invoke }, original = shared.invoke;
+  shared.invoke = (async function (this: unknown, ...args: Parameters<Invoke>) {
+    const answer = await original.apply(this as never, args) as { error: unknown };
+    if (answer.error instanceof Error && /^(Edge Function returned a non-2xx|Failed to send a request to the Edge Function|Relay Error)/.test(answer.error.message)) answer.error.message = FRIENDLY_ERROR;
+    return answer;
+  }) as Invoke;
+}
+
 // SIGN-OUT-ENDED-SESSION: when the server no longer has the session (403 session_not_found, e.g. a Switch view session that was
 // ended), auth-js returns an error and keeps the old session in this browser, so the login page sent the person straight back
 // in. A local or global sign-out always clears this browser's session; only "others" keeps it.

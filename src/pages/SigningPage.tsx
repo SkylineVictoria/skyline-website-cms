@@ -195,12 +195,14 @@ export default function SigningPage() {
   /** Stripe: what is owed on this document and the offer's own state (null until known, or when the payments function is unreachable). */
   const [pay, setPay] = useState<PaymentView | null>(null);
   const [payNote, setPayNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+  const [payFailed, setPayFailed] = useState("");  // after signing, a payment step that could not be loaded says so and can be tried again
   const [paying, setPaying] = useState(false); const [polling, setPolling] = useState(false);
   const [paymentReturn] = useState(readPaymentReturn);
   const returnHandled = useRef(false);
   const paymentCard = useRef<HTMLDivElement>(null);
   const loadPay = useCallback(async () => {
-    try { const next = await paymentsAction<PaymentView>({ action: "status", token }); setPay(next); return next; } catch { return null; /* the document still shows; signing answers if a payment is due */ }
+    // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): a step that could not be loaded says so; no configurable value.
+    try { const next = await paymentsAction<PaymentView>({ action: "status", token }); setPay(next); setPayFailed(""); return next; } catch (e) { setPayFailed(e instanceof Error ? e.message : "The payment details could not be loaded."); return null; /* the document still shows; signing answers if a payment is due */ }
   }, [token]);
   const load = useCallback(async () => {
     // The last message stays until the answer is in: a reload (LIVE-DATA) would otherwise take away the thank-you of "Request a new link".
@@ -255,9 +257,10 @@ export default function SigningPage() {
         if (result) setPay(result);
         const status = result?.payment?.status;
         if (status === "paid") setPayNote(null);
-        else if (status === "open" || status === "processing") setPayNote({ tone: "warn", text: "Your payment is still being confirmed. Refresh this page in a moment." });
+        // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): a step that could not be loaded says so; no configurable value.
+        else if (status === "open" || status === "processing") setPayNote({ tone: "warn", text: "Your payment is still being confirmed. Open this link again in a moment." });
         else setPayNote({ tone: "warn", text: result?.payment?.failureReason || "The payment was not completed. You can try again." });
-      } catch (e) { setPayNote({ tone: "warn", text: e instanceof Error ? e.message : "The payment could not be confirmed. Refresh this page in a moment." }); }
+      } catch (e) { setPayNote({ tone: "warn", text: e instanceof Error ? e.message : "The payment could not be confirmed. Open this link again in a moment." }); }
       finally { setPolling(false); }
     })();
   }, [paymentReturn, token]);
@@ -431,6 +434,8 @@ export default function SigningPage() {
         {paymentPage ? <>
           {/* OFFER-DEPOSIT: the same link after signing: "Offer accepted", what happens next, the signed copy, then the deposit to pay (or paid). The letter itself is not shown again. */}
           {initial?.payToken && initialOwing ? <InitialPayStep token={initial.payToken} showPayLater onChanged={() => void loadPay()} /> : null}
+          {!pay && payFailed ? <section className={card} role="alert" data-testid="pay-load-failed"><p className="text-sm text-foreground-800">We could not show whether there are fees to pay. {payFailed}</p>
+            <button type="button" onClick={() => void loadPay()} className="mt-3 rounded-lg border border-background-300 px-4 py-2 text-sm font-semibold text-foreground-900 hover:bg-background-100">Try again</button></section> : null}
           <section className={card} data-accepted="true">
             <SigningDone testId={justSigned ? "offer-signed" : "offer-already-signed"} message={justSigned ? "Thank you. Your offer is accepted." : "Your offer is accepted."}
               note={hasPayment && !paid ? `Your initial deposit of ${depositLabel} is still to be paid; you can pay it below.` : initial && !initialOwing && initial.billedCents > 0 ? "Offer signed · Initial payment done. A copy of your signed letter is emailed to you." : "A copy of your signed letter is emailed to you."}

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { messageOf, social, type Brand, type Look, type SocialRole, type TeamRow } from "./api";
 import PlatformCards from "./PlatformCards";
-import { Btn, input, Loading, LOOKS, Note, Panel, Problem } from "./kit";
+import { Btn, input, Loading, Note, Panel, Problem } from "./kit";
+import { LOOKS } from "./looks";
 
 const DRAFT = "social-brand-draft";
 const words = (s: string) => s.split(/[,\n]/).map((w) => w.trim()).filter(Boolean);

@@ -1,7 +1,8 @@
+import { createHash, randomBytes } from "node:crypto";
 // MULTI-TENANT (owner 2026-12-31): the journeys from start to finish through the screens, for any organisation (E2E_RTO). Every provider is a mock and
 // every person is made up.
 import { expect, test } from "@playwright/test";
-import { PASSWORD, authLanding, createAdmin, createStudentLogin, latestLink, readNotice, rtoOf, serviceClient, shot as snap, signInAsAdmin, signInThroughTheForm, sql, words } from "./support";
+import { PASSWORD, authLanding, createAdmin, createAuthUser, createStudentLogin, latestLink, readNotice, rtoOf, serviceClient, shot as snap, signInAsAdmin, signInThroughTheForm, sql, words } from "./support";
 
 /** A made-up adult student with an Australian address, in an active qualification that began a month ago. */
 async function enrolled(label: string) {
@@ -68,6 +69,12 @@ test.describe("Journeys from start to finish", () => {
     await visitor.context().close();
   });
 
+  /** The link in the invitation. SLIT's own mail needs a secure site address, which a lab has not got: there the one-time link is issued the way the mailer does. */
+  async function invited(mail: string, baseURL: string): Promise<string> {
+    if (sql(`select is_founding from public.tenants where id = '${rtoOf()}'`) !== "t") return authLanding(await latestLink(mail), baseURL);
+    const token = randomBytes(32).toString("base64url"); sql(`select public.portal_invitation_link_issue((select id from public.agency_invitations where email = '${mail}' and status = 'pending'), '${createHash("sha256").update(token).digest("hex")}')`);
+    return `${baseURL}/agency/accept-invite#t=${token}`;
+  }
   test("agency: a consultant is invited, chooses a password, signs in and sees their own workspace only", async ({ page, browser, baseURL }) => {
     test.setTimeout(240_000); const admin = await createAdmin("agency-journey"), n = String(Date.now()).slice(-6), mail = `zz.cons.${n}@blackhole.postmarkapp.com`;
     const agency = sql(`insert into public.agencies(name, code, status) values ('ZZ Journey agency ${n}', 'ZJ-${n}', 'Active') returning id`).split("\n")[0];
@@ -76,9 +83,10 @@ test.describe("Journeys from start to finish", () => {
     await page.getByTestId("add-agent").click(); const add = page.getByRole("dialog").last(); await add.locator("input").nth(0).fill("Zz Journey Consultant"); await add.locator("input").nth(1).fill(mail); await add.getByTestId("add-agent-submit").click();
     // invited, not active, and the invitation can be sent again until they have chosen a password themselves
     const row = page.getByRole("row").filter({ hasText: mail }); await expect(row).toContainText("Waiting for them to create a password", { timeout: 30_000 }); await expect(row.getByRole("button", { name: "Resend invite" })).toBeVisible();
-    const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await visitor.goto(await authLanding(await latestLink(mail), baseURL!));
-    await visitor.getByLabel(/^New password/).fill(PASSWORD); await visitor.getByLabel(/^Confirm/).fill(PASSWORD); await snap(visitor, "journey-invite"); await visitor.getByRole("button", { name: "Save new password" }).click();
-    await expect(visitor).not.toHaveURL(/reset-password/, { timeout: 30_000 }); if (/login/.test(visitor.url())) await signInThroughTheForm(visitor, mail);
+    const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await visitor.goto(await invited(mail, baseURL!));
+    await expect(visitor.getByTestId("invite-continue").or(visitor.getByLabel(/^New password/)).first()).toBeVisible({ timeout: 30_000 }); if (await visitor.getByTestId("invite-continue").count()) await visitor.getByTestId("invite-continue").click();
+    await visitor.getByLabel(/^New password/).fill(PASSWORD); await visitor.getByLabel(/^Confirm/).fill(PASSWORD); await snap(visitor, "journey-invite"); await visitor.getByRole("button", { name: /^Save (new )?password/ }).click();
+    await expect(visitor).not.toHaveURL(/reset-password|accept-invite/, { timeout: 30_000 }); if (/login/.test(visitor.url())) await signInThroughTheForm(visitor, mail);
     await expect(visitor).toHaveURL(/\/agency(\/|$|\?)/, { timeout: 40_000 }); await expect(visitor.locator("body")).toContainText("Zz Journey Consultant", { timeout: 30_000 }); await snap(visitor, "journey-consultant");
     if (words("SLIT") !== "SLIT") await expect(visitor.locator("body")).not.toContainText(/\bSLIT\b|Skyline Institute/);
     await page.goto(`/admin/businesses/${agency}`); await page.getByRole("button", { name: /^Consultants/ }).or(page.getByRole("tab", { name: /^Consultants/ })).first().click();
@@ -130,24 +138,52 @@ test.describe("Journeys from start to finish", () => {
   test("student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital card in the organisation's own name and colour", async ({ page, browser }) => {
     test.setTimeout(300_000); const admin = await createAdmin("letter-journey"), pupil = await enrolled("letter-journey"), png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     sql(`update public.cms_certificate_templates set signer_name = coalesce(signer_name, 'Made-up Principal'), signer_title = coalesce(signer_title, 'Principal'), signature_image = coalesce(signature_image, '${png}') where is_default and tenant_id = '${rtoOf()}'`);
-    sql(`insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${admin.id}', 'Made-up', 'Holder', '${admin.email}', 'active')`);
-    const student = await (await browser.newContext()).newPage(); await signInThroughTheForm(student, pupil.email); await readNotice(student); await student.goto("/agency/letters");
-    await student.getByTestId("ask-bank_address").click(); await student.getByTestId("letter-send").click(); await expect.poll(() => sql(`select count(*) from public.student_letter_requests where student_id = '${pupil.student}'`), { timeout: 30_000 }).toBe("1");
-    await signInAsAdmin(page, admin.email); const state = () => sql(`select status from public.student_letter_requests where student_id = '${pupil.student}'`);
-    if (state() !== "ready") { await page.goto("/admin/letter-requests"); await page.getByText(pupil.name).first().click(); await page.getByRole("button", { name: "Make the letter" }).last().click(); await expect.poll(state, { timeout: 60_000 }).toBe("ready"); }
-    await student.goto("/agency/letters"); await expect(student.locator("main")).toContainText(/Ready|Download|Open/, { timeout: 30_000 }); await snap(student, "journey-letter");
-    const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(), code = sql(`select check_code from public.student_letter_requests where student_id = '${pupil.student}'`);
-    await visitor.goto(`/check-letter/${code}`); await expect(visitor.getByText("Valid letter").first()).toBeVisible({ timeout: 30_000 }); await visitor.goto("/check-letter/not-a-letter"); await expect(visitor.getByText("Valid letter")).toHaveCount(0);
+    // the letter needs a logo; an organisation without one gets a made-up one for this test only
+    const noLogo = sql(`select coalesce(logo, '') = '' from public.cms_settings where tenant_id = '${rtoOf()}'`) === "t"; if (noLogo) sql(`update public.cms_settings set logo = '${png}' where tenant_id = '${rtoOf()}'`);
+    try {
+      sql(`insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${admin.id}', 'Made-up', 'Holder', '${admin.email}', 'active')`);
+      const student = await (await browser.newContext()).newPage(); await signInThroughTheForm(student, pupil.email); await readNotice(student); await student.goto("/agency/letters");
+      await student.getByTestId("ask-bank_address").click(); await student.getByTestId("letter-send").click(); await expect.poll(() => sql(`select count(*) from public.student_letter_requests where student_id = '${pupil.student}'`), { timeout: 30_000 }).toBe("1");
+      await signInAsAdmin(page, admin.email); const state = () => sql(`select status from public.student_letter_requests where student_id = '${pupil.student}'`);
+      if (state() !== "ready") { await page.goto("/admin/letter-requests"); await page.getByText(pupil.name).first().click(); await page.getByRole("button", { name: "Make the letter" }).last().click(); await expect.poll(state, { timeout: 60_000 }).toBe("ready"); }
+      await student.goto("/agency/letters"); await expect(student.locator("main")).toContainText(/Ready|Download|Open/, { timeout: 30_000 }); await snap(student, "journey-letter");
+      const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(), code = sql(`select check_code from public.student_letter_requests where student_id = '${pupil.student}'`);
+      await visitor.goto(`/check-letter/${code}`); await expect(visitor.getByText("Valid letter").first()).toBeVisible({ timeout: 30_000 }); await visitor.goto("/check-letter/not-a-letter"); await expect(visitor.getByText("Valid letter")).toHaveCount(0);
 
-    await page.goto("/admin/social"); await expect(page.locator("main")).toContainText("Social", { timeout: 30_000 });
-    if (sql(`select coalesce(bool_or(enabled), false) from public.social_settings where tenant_id = '${rtoOf()}'`) !== "t") { await page.getByTestId("social-switch-open").click(); await page.getByTestId("social-switch-confirm").click(); await expect.poll(() => sql(`select enabled from public.social_settings where tenant_id = '${rtoOf()}'`)).toBe("t"); }
-    const who = `Made-up Enquirer ${String(Date.now()).slice(-5)}`; await visitor.goto("/enquire"); await visitor.getByTestId("enquiry-name").fill(who); await visitor.getByTestId("enquiry-18-yes").click(); await visitor.getByTestId("enquiry-email").fill(`made.up.${who.slice(-5)}@example.test`);
-    await visitor.getByTestId("enquiry-consent").check(); await visitor.getByTestId("staff-captcha-mock").check(); await visitor.getByTestId("enquiry-send").click(); await expect(visitor.getByText(/Thank you/).first()).toBeVisible({ timeout: 30_000 }); await snap(visitor, "journey-enquiry");
-    await page.goto("/admin/social?tab=leads"); await expect(page.locator("main")).toContainText(who, { timeout: 30_000 });
+      await page.goto("/admin/social"); await expect(page.locator("main")).toContainText("Social", { timeout: 30_000 });
+      if (sql(`select coalesce(bool_or(enabled), false) from public.social_settings where tenant_id = '${rtoOf()}'`) !== "t") { await page.getByTestId("social-switch-open").click(); await page.getByTestId("social-switch-confirm").click(); await expect.poll(() => sql(`select enabled from public.social_settings where tenant_id = '${rtoOf()}'`)).toBe("t"); }
+      const who = `Made-up Enquirer ${String(Date.now()).slice(-5)}`; await visitor.goto("/enquire"); await visitor.getByTestId("enquiry-name").fill(who); await visitor.getByTestId("enquiry-18-yes").click(); await visitor.getByTestId("enquiry-email").fill(`made.up.${who.slice(-5)}@example.test`);
+      await visitor.getByTestId("enquiry-consent").check(); await visitor.getByTestId("staff-captcha-mock").check(); await visitor.getByTestId("enquiry-send").click(); await expect(visitor.getByText(/Thank you/).first()).toBeVisible({ timeout: 30_000 }); await snap(visitor, "journey-enquiry");
+      await page.goto("/admin/social?tab=leads"); await expect(page.locator("main")).toContainText(who, { timeout: 30_000 });
+      for (const tab of ["create", "planner", "library", "inbox", "campaigns", "results", "accounts"]) { await page.goto(`/admin/social?tab=${tab}`); await expect(page.getByTestId(`social-tab-${tab}`)).toBeVisible({ timeout: 30_000 }); await expect(page.locator("main")).not.toContainText(/Something went wrong|didn't work just now/); }
 
-    await page.goto("/admin"); await page.locator("header button").filter({ hasText: "E2E Admin" }).first().click(); await page.getByTestId("my-id-open").click(); await page.getByTestId("my-cards-card").click({ timeout: 30_000 });
-    const card = await page.getByTestId("card-open-public").getAttribute("href"); await visitor.goto(card!.replace(/^https?:\/\/[^/]+/, "")); await expect(visitor.locator("body")).toContainText("Made-up Holder", { timeout: 30_000 }); await snap(visitor, "journey-card");
-    if (words("SLIT") !== "SLIT") await expect(visitor.locator("body")).not.toContainText(/\bSLIT\b|Skyline Institute/);
-    await student.context().close(); await visitor.context().close();
+      await page.goto("/admin"); await page.locator("header button").filter({ hasText: "E2E Admin" }).first().click(); await page.getByTestId("my-id-open").click(); await page.getByTestId("my-cards-card").click({ timeout: 30_000 });
+      const card = await page.getByTestId("card-open-public").getAttribute("href"); await visitor.goto(card!.replace(/^https?:\/\/[^/]+/, "")); await expect(visitor.locator("body")).toContainText("Made-up Holder", { timeout: 30_000 }); await snap(visitor, "journey-card");
+      if (words("SLIT") !== "SLIT") await expect(visitor.locator("body")).not.toContainText(/\bSLIT\b|Skyline Institute/);
+      await student.context().close(); await visitor.context().close();
+    } finally { if (noLogo) sql(`update public.cms_settings set logo = '' where tenant_id = '${rtoOf()}'`); }
+  });
+
+  test("classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the next class; staff see the same day", async ({ page, browser }) => {
+    test.setTimeout(240_000); const admin = await createAdmin("class-journey"), pupil = await enrolled("class-journey"), n = String(Date.now()).slice(-6), trainer = `zz.class.${n}@example.test`, login = await createAuthUser(trainer);
+    sql(`set session_replication_role = replica; insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${login}', 'Zz', 'Classtrainer', '${trainer}', 'active');
+      insert into hr.staff_roles(profile_id, role, granted_by) select id, 'trainer', '${admin.id}' from hr.staff_profiles where email = '${trainer}';
+      insert into public.cms_course_units(id, course_id, code, name) select 'zzu-${n}', course_id, 'ZZU${n}', 'Made-up class unit' from public.intake_enrolments where student_id = '${pupil.student}';
+      insert into public.intake_batches(intake_id, code, course_id, cohort_type, start_date, end_date) select intake_id, 'ZZB${n}', course_id, 'regular', current_date - 30, current_date + 60 from public.intake_enrolments where student_id = '${pupil.student}';
+      insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) select b.id, u.id, 'regular', b.course_id, current_date - 10, current_date + 20 from public.intake_batches b, public.cms_course_units u where b.code = 'ZZB${n}' and u.code = 'ZZU${n}';
+      insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) select e.id, x.unit_id, x.id, 'browser test' from public.intake_enrolments e, public.intake_batch_units x join public.intake_batches b on b.id = x.batch_id where e.student_id = '${pupil.student}' and b.code = 'ZZB${n}';
+      insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+      select public.course_intake_today() + d, '09:00', '12:00', 'theory', x.unit_id, 'scheduled', p.id, x.id, b.intake_id, b.id from unnest(array[-1, 0, 1]) d, hr.staff_profiles p, public.intake_batch_units x join public.intake_batches b on b.id = x.batch_id where p.email = '${trainer}' and b.code = 'ZZB${n}'`);
+    const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await signInThroughTheForm(phone, trainer); await phone.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 }); await phone.goto("/staff"); const mine = phone.getByTestId("today-classes"), roll = phone.getByTestId("attendance-register");
+    await expect(mine).toContainText(`ZZU${n}`, { timeout: 30_000 }); await expect(mine.getByTestId("attendance-due")).toContainText("1 earlier class not finished"); await mine.getByTestId("attendance-due").click();
+    await mine.locator("li").filter({ hasText: `ZZU${n}` }).first().getByRole("button").first().click(); await expect(roll.getByRole("button")).toHaveCount(1); await expect(roll).toContainText(pupil.name); await expect(roll.getByRole("button")).toHaveAccessibleName(/Present/); await snap(phone, "journey-register"); await phone.getByTestId("attendance-finish").click();
+    await expect(mine.getByTestId("attendance-due")).toHaveCount(0, { timeout: 20_000 }); if (await roll.count()) await phone.keyboard.press("Escape"); await expect(roll).toHaveCount(0);
+    await mine.locator("li").filter({ hasText: `ZZU${n}` }).first().getByRole("button").first().click(); await roll.getByRole("button").click(); await roll.getByRole("button").click(); await expect(roll.getByRole("button")).toHaveAccessibleName(/Absent/); await phone.getByTestId("attendance-finish").click();
+    await expect.poll(() => sql(`select string_agg(m.status || ':' || g.state, ',' order by g.class_date) from public.lms_attendance_marks m join public.lms_attendance_register g on g.id = m.register_id join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = '${pupil.student}'`), { timeout: 20_000 }).toBe("present:final,absent:final");
+    const student = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await signInThroughTheForm(student, pupil.email); await readNotice(student); await student.goto("/agency/attendance");
+    await expect(student.locator("section[data-testid=my-attendance]")).toContainText("50%", { timeout: 30_000 }); await expect(student.locator("section[data-testid=my-attendance]")).toContainText("1 of 2 classes attended"); await expect(student.locator("section[data-testid=my-attendance]")).toContainText("Next class"); await snap(student, "journey-my-attendance");
+    await student.goto("/agency/timetable"); await expect(student.locator("body")).toContainText(`ZZU${n}`, { timeout: 30_000 });
+    if (words("SLIT") !== "SLIT") for (const p of [phone, student]) await expect(p.locator("body")).not.toContainText(/\bSLIT\b|Skyline Institute/);
+    await signInAsAdmin(page, admin.email); await page.goto("/admin/lms/attendance"); await expect(page.locator("main")).toBeVisible(); await phone.context().close(); await student.context().close();
   });
 });

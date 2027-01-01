@@ -4,6 +4,10 @@ import { runWork, type Work } from "../supabase/functions/_shared/social/work";
 import { findAccounts, platformsFor } from "../supabase/functions/_shared/social/platforms";
 import { answerReview, readReviews, runReviews, unanswerReview } from "../supabase/functions/_shared/social/google";
 import { linkedinAccounts, littleText, pieces } from "../supabase/functions/_shared/social/others";
+import { ownColour } from "../src/lib/ownColour";
+import { fromLocalInput } from "../src/lib/timeZone";
+import { sayBuiltIn, setRtoHook } from "../supabase/functions/_shared/per-rto";
+import { setInstitutionTimeZone } from "../supabase/functions/_shared/time-zone";
 const platforms = platformsFor(() => "yes");
 import { metaAccounts } from "../supabase/functions/_shared/social/meta";
 import { accountToken } from "../supabase/functions/_shared/social/tokens";
@@ -179,5 +183,15 @@ await test("every platform: a sign-in that ended marks the account, and 'stop' s
 await test("the video: three seconds for each line, and the last picture stays", () => { assert.equal(filmSeconds({ look: "orange", scenes: [{ text: "a" }, { text: "b" }, { text: "c" }] }), 9); assert.deepEqual(sceneAt(3, 0), { index: 0, at: 0 }); assert.equal(sceneAt(3, 2.99).index, 0); assert.deepEqual(sceneAt(3, 3), { index: 1, at: 0 }); assert.equal(sceneAt(3, 9).index, 2); assert.equal(sceneAt(0, 1).index, 0);
   const parts = Array.from({ length: 9 * FILM.fps }, (_, i) => sceneAt(3, i / FILM.fps).index); assert.deepEqual([0, 1, 2].map((p) => parts.filter((x) => x === p).length), [90, 90, 90]); });
 await test("a [gap] in a video line stops the video, not the poster", () => { const d = firstDraft("tip", ["Check your oil", "Read the book", "Call us"])!; assert.equal(filmGap(d), false); const g = { ...d, scenes: ["Check your oil", "On [date]", "Call us"] }; assert.equal(filmGap(g), true); assert.equal(hasGap(g), false); });
+
+await test("MULTI-TENANT: colour, town and time belong to the organisation of the page", () => {
+  const as = (colour: string | null | undefined, zone: string) => { setRtoHook({ key: () => "zz", env: () => undefined, words: (t: string) => t, builtIn: (t: string) => t, short: () => "Zz", cricos: () => null, colour: () => colour } as Parameters<typeof setRtoHook>[0]); setInstitutionTimeZone(zone); };
+  try {
+    as(undefined, "Australia/Melbourne"); assert.equal(ownColour().bg, "#F58220"); assert.equal(fromLocalInput("2026-07-06T14:00"), "2026-07-06T04:00:00.000Z"); assert.equal(fromLocalInput("2026-12-07T14:00"), "2026-12-07T03:00:00.000Z");
+    as("#004488", "Australia/Adelaide"); assert.deepEqual([ownColour().bg, ownColour().ink], ["#004488", "#FFFFFF"]); assert.equal(fromLocalInput("2026-07-06T14:00"), "2026-07-06T04:30:00.000Z"); assert.equal(fromLocalInput("2026-12-07T14:00"), "2026-12-07T03:30:00.000Z");
+    as(null, "Australia/Perth"); assert.equal(ownColour().bg, "#3A3D41", "no colour chosen: dark grey, never the first organisation's orange"); assert.equal(fromLocalInput("2026-07-06T14:00"), "2026-07-06T06:00:00.000Z");
+  } finally { delete (globalThis as { __skylineRto?: unknown }).__skylineRto; setInstitutionTimeZone("Australia/Melbourne"); }
+  const to = { name: "Outback College", short: "Outback", prefix: "OBT", emailDomain: "outback.example", website: "https://outback.example", zone: "Australia/Perth", town: "Broome" } as Parameters<typeof sayBuiltIn>[1];
+  assert.equal(sayBuiltIn("A mechanic in Melbourne", to), "A mechanic in Broome"); assert.equal(sayBuiltIn("10:00 am (Melbourne time)", to), "10:00 am (Perth time)"); });
 
 console.log(`Social: ${n} checks passed.`);

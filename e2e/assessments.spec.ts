@@ -1324,7 +1324,7 @@ test("PDF-WORKBOOK preview as learner: the admin walks the student wizard of the
   test.skip(!riiAssignment, "needs the RIICWD525E assessment above");
   test.setTimeout(180_000);
   const assessment = sql(`select assessment_id from public.asm_assignments where id = '${riiAssignment}'`);
-  const counts = () => sql(`select (select count(*) from public.asm_attempts) || ':' || (select count(*) from public.asm_pdf_signatures) || ':' || (select count(*) from public.asm_audit_log) || ':' || (select count(*) from public.asm_attempt_snapshots)`);
+  const counts = () => sql(`select (select count(*) from public.asm_attempts) || ':' || (select count(*) from public.asm_pdf_signatures) || ':' || (select count(*) from public.asm_audit_log where action <> 'office_layout_save') || ':' || (select count(*) from public.asm_attempt_snapshots)`); // opening the assessment's own page may record where its office-use box is: not the preview's
   await signInAsAdmin(page, admin.email);
   await page.goto(`/admin/assessments/${assessment}`);
   const before = counts();

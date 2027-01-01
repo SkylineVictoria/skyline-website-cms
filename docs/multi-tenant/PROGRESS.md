@@ -17,7 +17,7 @@ State on 31 December 2026. "Done" means built, applied to the BRANCH and given t
 - **Second round (31 December 2026): done.** Migrations renumbered, main (6d8fc202) merged in, the compliance values made per RTO, every suite run and explained, the three missing journeys tried.
 - **Next step:** the owner's answers at the end of TESTS_TO_RUN_LATER.md, the owner's steps in MANUAL_STEPS.md, the rehearsal on a copy of MAIN (CUTOVER_AND_ROLLBACK.md, "Before the day").
 - **Blocked:** nothing.
-- **Last migration on the BRANCH:** 20270302040000 (31 in this build, 20270301010000 onwards). The first 26 were 20261231010000 to 20261231260000 before the renumbering; main's own 20261231010000 to 20261231040000 are applied under main's numbers..
+- **Last migration on the BRANCH:** 20270302360000 (63 in this build, 20270301010000 onwards; 20270302050000 to 20270302360000 are the fixes of the full test). The first 26 were 20261231010000 to 20261231260000 before the renumbering; main's own 20261231010000 to 20261231040000 are applied under main's numbers..
 - **Functions deployed:** all 64 from 1a4b75ed, attendance-agent again from ecca9ada. The second round changed no function.
 - **Website repository:** started at 9ccc647c; last commit: `git log` of feature/multi-tenant-saas. **Desktop repository:** 7926265 on feature/multi-tenant-saas; its main is untouched (aad1880).
 - **Restore point of the BRANCH:** taken before the first migration, kept outside the repository.

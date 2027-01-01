@@ -129,6 +129,7 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   const applicationId = sql(`select application_id from public.enrollment_application_documents where filename = '${passportFile.name}' order by created_at desc limit 1`);
   // each file is in the reading queue first (written by the real function), then the lab says it has been read
   await expect.poll(() => sql(`select count(*) from public.enrollment_application_documents d where d.application_id = '${applicationId}' and d.is_current and d.metadata->'extraction'->>'status' = 'queued'`), { timeout: 60_000 }).toBe("4");
+  await expect.poll(() => sql(`select count(*) from public.enrollment_document_extraction_jobs where application_id = '${applicationId}'`), { timeout: 60_000 }).toBe("4"); // putting a file in the queue says "queued" once more
   markStudentDocumentRead(applicationId, "Passport", { issuing_country: "India", first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });
   markStudentDocumentRead(applicationId, "Visa", { visa_subclass: "500", visa_grant_number: "0012345678901", visa_stay_until: "2034-01-01" });
   markStudentDocumentRead(applicationId, "Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" });
@@ -595,8 +596,8 @@ test("WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next 
   sql(`update public.course_intakes set is_active = false where course_id = '${courseId}';
     insert into public.course_intakes(course_id, start_date, label, study_load, is_active)
       select '${courseId}', current_date + d, l, s, true from (values (20, 'WNO CoE', 'coe'), (21, 'WNO VoE', 'voe')) v(d, l, s)
-      where not exists (select 1 from public.course_intakes i where i.course_id = '${courseId}' and i.start_date = current_date + v.d);
-    update public.course_intakes set is_active = true where course_id = '${courseId}' and label in ('WNO CoE', 'WNO VoE');`);
+      where not exists (select 1 from public.course_intakes i where i.course_id = '${courseId}' and i.start_date = current_date + v.d and i.study_load = v.s);
+    update public.course_intakes set is_active = true where course_id = '${courseId}' and (study_load, start_date) in (('coe', current_date + 20), ('voe', current_date + 21)) and label in ('WNO CoE', 'WNO VoE');`); // not the ones an earlier day's run left
   await page.goto("/login?mode=enroll&as=student");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByTestId("enrol-first-name").fill("Nora");
@@ -1805,7 +1806,7 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   expect(sql(`select i.inducted_on::text || '|' || s.backdated || '|' || (s.ended_at is not null)::text || '|' || (s.id <> '${session}')::text
     from public.application_inductions i join public.induction_sessions s on s.id = i.session_id where i.application_id = '${id}'`),
     "the induction date moved with the student into a new, finished, backdated session").toBe(`${earlier}|true|true|true`);
-  expect(sql(`select (starts_at at time zone 'Australia/Melbourne')::date::text from public.induction_sessions where id = '${session}'`), "the old session keeps its date").not.toBe(earlier);
+  expect(sql(`select (starts_at at time zone public.institution_tz())::date::text from public.induction_sessions where id = '${session}'`), "the old session keeps its date").not.toBe(earlier);
   await sd.getByTestId("induction-session-menu").click();
   await sd.getByTestId("induction-session-delete").click();
   await expect(sd).toHaveCount(0);
@@ -2224,7 +2225,7 @@ test("GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms th
   await page.getByRole("button", { name: "Check code" }).click();
   await expect(page.getByTestId("declaration-ticks")).toBeVisible();
   await expect(page.getByTestId("guardian-sign-button")).toBeDisabled();
-  if (process.env.E2E_RTO) expect(await page.innerText()).not.toMatch(/\bSLIT\b|Skyline Institute/);
+  if (words("SLIT") !== "SLIT") expect(await page.innerText()).not.toMatch(/\bSLIT\b|Skyline Institute/);
   expect(await g.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), "fits a phone").toBeLessThanOrEqual(0);
   await shot(g, "guardian-signs-phone");
   await page.getByTestId("declaration-agree-all").check();
@@ -2613,7 +2614,7 @@ function seedSlitLetter(): string {
   // organisation and also touch the others' settings and registry, which the ownership guard refuses: here they run as when they were new, and both are put back.
   const another = words("SLIT") !== "SLIT";
   sql(`begin; select set_config('app.tenant_id', id::text, false), set_config('e2e.tenant_id', id::text, false) from public.tenants where is_founding;
-    ${another ? "set local session_replication_role = replica; update hr.sign_templates s set name = '~' || s.name from public.tenants t where t.id = s.tenant_id and not t.is_founding;" : ""}
+    set local session_replication_role = replica; update hr.sign_templates s set name = '~' || s.name from public.tenants t where t.id = s.tenant_id and not t.is_founding;
     create temp table seed_cs on commit drop as select * from public.cms_settings;
     create temp table seed_fn on commit drop as select p.oid::regprocedure::text as sig, case when p.prokind = 'f' then pg_get_functiondef(p.oid) end as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname in (${SEED_SCHEMAS}) and p.prokind = 'f';
@@ -2632,7 +2633,7 @@ function seedSlitLetter(): string {
     end $seed$;
     delete from public.letter_variables where true;
     insert into public.letter_variables select * from seed_lv;
-    ${another ? "delete from public.cms_settings where true; insert into public.cms_settings select * from seed_cs; update hr.sign_templates set name = substr(name, 2) where name like '~%';" : ""}
+    delete from public.cms_settings where true; insert into public.cms_settings select * from seed_cs; update hr.sign_templates set name = substr(name, 2) where name like '~%';
     notify pgrst, 'reload schema';
     commit;`);
   if (another) sql(`insert into hr.sign_templates select c.* from (select s from hr.sign_templates s join public.tenants t on t.id = s.tenant_id and t.is_founding where s.name = 'SLIT Letter of Offer and Written Agreement' and s.deleted_at is null) x,
@@ -3145,7 +3146,10 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   const pendingLink = pendingMail.text.match(/\/sign#t=[a-f0-9]{64}/)?.[0] ?? "";
   expect(pendingLink, "a personal link back to the signing page").not.toBe("");
   const back = await (await browser.newContext()).newPage();
+  // MULTI-TENANT: when the payment details are refused for a moment the page says so and Try again brings them (the step just disappeared)
+  let busy = true; await back.route("**/functions/v1/payments*", (route) => (busy && route.request().method() === "POST" ? route.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ error: "Too many requests. Please wait a few minutes and try again." }) }) : route.fallback()));
   await back.goto(pendingLink);
+  await expect(back.getByTestId("pay-load-failed")).toContainText("Too many requests", { timeout: 60_000 }); busy = false; resetRateLimits(); await back.getByTestId("pay-load-failed").getByRole("button", { name: "Try again" }).click();
   await expect(back.getByTestId("pay-step-now")).toHaveText("$750.00", { timeout: 60_000 });
   await back.close();
   // (the admin split and the pay link page: the test "initial payment: ..." below)
@@ -3284,7 +3288,7 @@ test("application dates: the Dates section corrects the offer dates; the letter 
   await expect(dates.getByTestId("application-dates-versions")).toContainText("Offer letter · copy 1");
   await expect(dates.getByTestId("application-dates-versions")).toContainText("Signed offer letter · copy 1");
   await shot(page, "application-dates");
-  expect(sql(`select (issued_at at time zone 'Australia/Melbourne')::date::text || '|' || (variable_values->>'offer.date') || '|' || (sha256 = encode(sha256(content), 'hex'))::text
+  expect(sql(`select (issued_at at time zone public.institution_tz())::date::text || '|' || (variable_values->>'offer.date') || '|' || (sha256 = encode(sha256(content), 'hex'))::text
     || '|' || (signed_sha256 = encode(sha256(signed_content), 'hex'))::text from public.enrollment_offer_letters where application_id = '${id}'`)).toBe(`${day(2)}|${au(day(2))}|true|true`);
   expect(sql(`select string_agg(document || ':' || revision, ',' order by document) from public.application_document_versions where application_id = '${id}'`)).toBe("offer_letter:1,signed_offer:1");
   const letter = (await pdfPages(letterBytes(id))).join(" ");
@@ -3308,7 +3312,7 @@ test("application dates: the Dates section corrects the offer dates; the letter 
     .toBe("offer_letter:1,signed_offer:1,signed_offer:2");
   expect((await pdfPages(letterBytes(id, "signed_content"))).join(" "), "the signed copy prints the corrected signing date").toContain(au(day(1)));
   expect(sql(`select count(*) from hr.sign_recipients c join hr.sign_requests r on r.id = c.request_id join public.enrollment_offer_letters l on l.id = r.offer_letter_id
-    where l.application_id = '${id}' and (c.signed_at at time zone 'Australia/Melbourne')::date = public.course_intake_today()`), "the signing record keeps the real time").toBe("1");
+    where l.application_id = '${id}' and (c.signed_at at time zone public.institution_tz())::date = public.course_intake_today()`), "the signing record keeps the real time").toBe("1");
 });
 
 test("initial payment: accepted offer -> no email; the link asks for the full amount (no choice); an Admin splits $1,000 / $500 with a reason (no email), the link then asks for $1,000; staff record it -> Part-paid, the link shows the $500 left; the status dropdown waits for $500", async ({ page, browser }) => {
@@ -3662,7 +3666,7 @@ test("Inductions › Students: earliest first with overdue, Remind (one hub emai
   const later = make("Later", "awaiting_induction", 10, "tentative");    // start in 10 days, not in a session
   const setup = make("Setup", "active", -30, "active");                  // inducted, active, no batch, no plan
   const session = sql(`insert into public.induction_sessions(starts_at, ends_at, started_by, started_by_name, name)
-    values (((public.course_intake_today() + 3) + time '10:00') at time zone 'Australia/Melbourne', ((public.course_intake_today() + 3) + time '12:00') at time zone 'Australia/Melbourne',
+    values (((public.course_intake_today() + 3) + time '10:00') at time zone public.institution_tz(), ((public.course_intake_today() + 3) + time '12:00') at time zone public.institution_tz(),
       '${admin.id}', 'E2E Admin', 'IST${tag} session') returning id`).split("\n")[0];
   sql(`insert into public.induction_session_expected(session_id, application_id) values ('${session}', '${booked}')`);
   // closed before it began, at the same hour and earlier in the list: nobody is added to it
@@ -3834,7 +3838,7 @@ test("Overview approvals: row / Open open the approval itself, approve -> toast,
   // the Overview badge is the same number as "n things waiting"
   const waiting = async () => { const t = await page.getByText(/^(\d+ things? waiting|All clear)$/).innerText(); return t === "All clear" ? "" : t.split(" ")[0]; };
   const badge = async () => { const b = page.locator("nav.admin-nav a[href$='/admin'] .admin-nav-badge"); return (await b.count()) ? (await b.innerText()).trim() : ""; };
-  await expect.poll(async () => `${await badge()}=${await waiting()}`).toMatch(/^(\d*)=\1$/);
+  await expect.poll(async () => { const n = await waiting(); return (await badge()) === (Number(n) > 99 ? "99+" : n); }, { message: "the badge shows the number waiting (99+ above 99)" }).toBe(true);
 
   // Open on the item opens the approval too; View profile opens the plain profile
   const second = ask("second");
@@ -5663,7 +5667,7 @@ test("FORM-REQUESTS: a Studio form sends a leave request into the existing workf
   await expect(drawer.getByTestId("fill-in-state")).toContainText("Students", { timeout: 30_000 });
 
   // the student: a draft kept, then sent into the leave workflow
-  const day = (n: number) => sql(`select ((now() at time zone 'Australia/Melbourne')::date + ${n})::text`);
+  const day = (n: number) => sql(`select ((now() at time zone public.institution_tz())::date + ${n})::text`);
   const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), mine = await context.newPage();
   await signInThroughTheForm(mine, student.email);
   await mine.getByTestId("privacy-notice").getByRole("button").click({ timeout: 60_000 });

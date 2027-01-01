@@ -1,4 +1,4 @@
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto } from "@/lib/rto";
@@ -52,17 +52,18 @@ export default function InstitutionPage() {
   const [revoke, setRevoke] = useState<{ hostname: string } | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
 
-  const load = useCallback(async () => {
+  const fillName = useKept(setName);
+  const load = useCallback(async (live = false) => {
     if (!tenantId) { setLoadError(true); return; }
     const { data: overview, error } = await supabase.rpc("tenant_admin_overview", { p_tenant: tenantId });
     if (error || !overview) { setLoadError(true); return; }
     setLoadError(false);
     setData(overview as Overview);
-    setName((overview as Overview).tenant.name);
-  }, [tenantId]);
+    fillName((overview as Overview).tenant.name, live);
+  }, [tenantId, fillName]);
 
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   const run = async (command: string, args: Record<string, unknown>, done: string) => {
     setBusy(true);

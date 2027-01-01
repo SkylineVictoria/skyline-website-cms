@@ -1,4 +1,4 @@
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -22,17 +22,18 @@ export default function SenderSettings({ tenantId }: { tenantId: string | null }
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const fillEmail = useKept(setEmail), fillName = useKept(setName), fillReplyTo = useKept(setReplyTo);
+  const load = useCallback(async (live = false) => {
     const { data, error } = await supabase.rpc("notification_sender_state", { p_tenant: tenantId });
     if (error || !data) { setState(null); return; } // not an organization administrator: the section stays hidden
     const next = data as SenderState;
     setState(next);
-    setEmail(next.override?.email ?? next.resolved?.email ?? "");
-    setName(next.override?.name ?? "");
-    setReplyTo(next.override?.replyTo ?? "");
-  }, [tenantId]);
+    fillEmail(next.override?.email ?? next.resolved?.email ?? "", live);
+    fillName(next.override?.name ?? "", live);
+    fillReplyTo(next.override?.replyTo ?? "", live);
+  }, [tenantId, fillEmail, fillName, fillReplyTo]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   const run = async (command: string, args: Record<string, unknown>, done: string) => {
     setBusy(true);

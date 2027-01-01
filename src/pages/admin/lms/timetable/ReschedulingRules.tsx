@@ -3,7 +3,7 @@
 // One default set for every course; a course can have its own set.
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ruleList, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
 import { addDays, loadClassSessions, todayIso, type ClassSession } from "@/pages/admin/lib/rto";
@@ -82,9 +82,13 @@ export default function ReschedulingRules() {
   const [dirty, setDirty] = useState(false);
   const [tryOpen, setTryOpen] = useState(false);
 
-  const load = () => reschedule<RulesData>("rules_get").then((d) => { setData(d); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "The rules did not load."));
+  // KEEP-TYPED: a change elsewhere never throws away rules changed here and not saved yet
+  const unsaved = useRef(false);
+  useEffect(() => { unsaved.current = dirty; });
+  // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): a change elsewhere does not put the stored rules over what is being typed.
+  const load = (live = false) => reschedule<RulesData>("rules_get").then((d) => { if (live && unsaved.current) return; setData(d); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "The rules did not load."));
   useEffect(() => { void load(); }, []);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
   useEffect(() => {
     if (!data) return;
     const c = course ? data.courses.find((x) => x.courseId === course) : null;

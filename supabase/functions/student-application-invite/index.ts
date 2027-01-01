@@ -8,7 +8,7 @@ import { simpleEmailHtml } from "../_shared/email-html.ts";
 import { createClickSendProvider } from "../_shared/notification/sms.ts";
 import { normalizeMobile } from "../_shared/validation/phone.ts";
 import { heldBackMessage, sendAllowed, TESTING_MODE_CODE } from "../_shared/testing-mode.ts";
-import { rtoEnv } from "../_shared/per-rto.ts";
+import { rtoEnv, rtoSite, rtoWords } from "../_shared/per-rto.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -80,9 +80,13 @@ async function lookupMailbox(graph: Graph, address: string) {
     lookup, matched: matches.length === 1 && result["@odata.nextLink"] === undefined ? "address" : null, aliasLookup: aliases.status };
 }
 
+/** The logo is a picture on the web; an organisation without one sends the email with its name instead. */
+const logoOf = (brand: Brand) => brand.field("logoUrl") ? { url: httpsUrl(brand.field("logoUrl")).href, alt: brand.brand } : undefined;
 type Brand = { field: (key: string) => string; brand: string; contact: string; primaryOk: boolean };
 function brandOf(template: Record<string, unknown>): Brand {
-  const field = (key: string) => typeof template?.[key] === "string" ? (template[key] as string).trim() : "";
+  const typed = (key: string) => typeof template?.[key] === "string" ? (template[key] as string).trim() : "";
+  // MULTI-TENANT: an organisation that left the web address blank gets links to its own address
+  const field = (key: string) => typed(key) || (key === "siteUrl" ? rtoSite() ?? "" : "");
   return { field, brand: field("brand"), contact: field("contact"), primaryOk: /^#[0-9a-f]{6}$/i.test(field("primary")) };
 }
 
@@ -91,7 +95,9 @@ async function sendMail(ports: Ports, sender: string, recipient: string, subject
   // COMMS-TESTING-MODE: an address outside the allow-list gets nothing (logged as suppressed)
   // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
   if (!(await sendAllowed("email", recipient, "student_invitation", subject))) return { accepted: false, message: heldBackMessage(recipient) };
-  const boundary = `slit-${crypto.randomUUID()}`;
+  // MULTI-TENANT: the message leaves as base64, so the organisation's own name is put in here; nothing later can.
+  subject = rtoWords(subject); text = rtoWords(text); html = rtoWords(html);
+  const boundary = `mail-${crypto.randomUUID()}`;
   const mime = [
     `From: ${sender}`, `To: ${recipient}`, `Subject: =?UTF-8?B?${encode(subject)}?=`,
     "MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="${boundary}"`, "",
@@ -163,7 +169,7 @@ async function guardian(action: string, body: any, request: Request, admin: any,
       const note = `The link is personal to you. If you were not expecting this email, you can ignore it.\n\n${brand.field("signature")}`;
       const text = [...paragraphs, `Open and sign: ${link}`, note, brand.contact].join("\r\n\r\n");
       const html = simpleEmailHtml({ brand: brand.brand, heading: subject, paragraphs, button: { label: "Open and sign", url: link.href }, note,
-        footer: brand.contact, primary: brand.primaryOk ? brand.field("primary") : "#ea6619", logo: { url: httpsUrl(brand.field("logoUrl")).href, alt: brand.brand } });
+        footer: brand.contact, primary: brand.primaryOk ? brand.field("primary") : "#ea6619", logo: logoOf(brand) });
       const sent = await sendMail(ports, req.sender, req.recipient, subject, text, html);
       accepted = sent.accepted;
       if (!accepted) message = sent.message;
@@ -190,7 +196,7 @@ async function guardian(action: string, body: any, request: Request, admin: any,
       const subject = `Your ${brand.brand} code: ${code}`;
       const paragraphs = [`Hello ${req.guardianName},`, `Your code to sign ${req.studentName}'s application is ${code}. It works for 10 minutes.`];
       const html = simpleEmailHtml({ brand: brand.brand, heading: "Your one-time code", paragraphs, code, note: "If you did not ask for this code, you can ignore this email.",
-        footer: brand.contact, primary: brand.primaryOk ? brand.field("primary") : "#ea6619", logo: { url: httpsUrl(brand.field("logoUrl")).href, alt: brand.brand } });
+        footer: brand.contact, primary: brand.primaryOk ? brand.field("primary") : "#ea6619", logo: logoOf(brand) });
       const sent = await sendMail(ports, req.sender, req.recipient, subject, paragraphs.join("\r\n\r\n"), html);
       return sent.accepted ? json({ ok: true }) : json({ error: sent.message }, 502);
     } catch {
@@ -378,7 +384,7 @@ Deno.serve(forTenant(async (request) => {
       link = new URL("/agency/application-invite", httpsUrl(field("siteUrl")));
       if (/\r|\n/.test(subject) || !subject || !brand.brand || !button || !field("greeting") || !field("body") ||
         !field("note") || !field("signature") || !brand.contact || !brand.primaryOk) throw new Error("Incomplete");
-      httpsUrl(field("logoUrl"));
+      logoOf(brand);
     } catch {
       message = "Complete the published invitation template and branding in Business Rules & Policies.";
       throw new Error("Invalid invitation template");
@@ -389,7 +395,7 @@ Deno.serve(forTenant(async (request) => {
     const html = simpleEmailHtml({
       brand: brand.brand, heading: subject, paragraphs: [field("greeting"), field("body")],
       button: { label: button, url: link.href }, note: `${field("note")}\n\n${field("signature")}`,
-      footer: brand.contact, primary: field("primary"), logo: { url: httpsUrl(field("logoUrl")).href, alt: brand.brand },
+      footer: brand.contact, primary: field("primary"), logo: logoOf(brand),
     });
     const sent = await sendMail(ports, invitation.sender, invitation.recipient, subject, text, html);
     accepted = sent.accepted;

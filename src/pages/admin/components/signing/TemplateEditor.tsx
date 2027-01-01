@@ -1,4 +1,5 @@
 import { brandText } from "@/lib/brandText";
+import { ownSample } from "@/lib/rto";
 import { questionVariables } from "../../../../../supabase/functions/_shared/letter-questions";
 import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -194,7 +195,8 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   const afm = draft.category === APPLICATION_FORM_CATEGORY;
   const afmVariables = useMemo<LetterVariable[]>(() => APPLICATION_FORM_TOKENS.map((t) => ({
     key: t.key, group: t.key.startsWith("institute.") ? "Institute" : t.key.startsWith("page.") ? "Page" : t.key.startsWith("student.") ? "Student" : t.key.startsWith("course.") ? "Course" : "Application",
-    label: t.label, description: t.description, sourceKind: "render", source: "", format: t.key === "institute.logo" ? "image" : "text", inputType: "text", required: false, editableSource: false, aliases: [], sample: t.sample,
+    // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the sample shown is the organisation's own detail.
+    label: t.label, description: t.description, sourceKind: "render", source: "", format: t.key === "institute.logo" ? "image" : "text", inputType: "text", required: false, editableSource: false, aliases: [], sample: ownSample(t.key, t.sample),
   })), []);
   const [afmPreview, setAfmPreview] = useState<{ ask: boolean; reference: string } | null>(null);
   useEffect(() => { if (loo && !registry) void loadLetterRegistry().then(setRegistry, (e: Error) => setError(e.message)); }, [loo, registry]);

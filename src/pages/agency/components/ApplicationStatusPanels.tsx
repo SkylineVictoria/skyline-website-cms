@@ -55,7 +55,8 @@ export function StaffReviewBar({ application, history, onDone, onResult, reviewI
  * The student or agent: an issued offer letter to view and accept (a confirmation, no signature), or an Action required to fix
  * and resubmit, with what was asked; for every other status the current status and only what this person may do now.
  */
-export function ApplicantStatusBanner({ application, history, onChanged }: { application: ApplicationDetail; history: StatusHistoryRow[]; onChanged: () => void }) {
+// rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): wording only.
+export function ApplicantStatusBanner({ application, history, onChanged, forGuardian = false }: { application: ApplicationDetail; history: StatusHistoryRow[]; onChanged: () => void; /** The student under 18 has signed; their parent or guardian signs next. */ forGuardian?: boolean }) {
   const navigate = useNavigate();
   const workflow = useApplicationStatuses();
   const { role } = usePortalAuth();
@@ -80,6 +81,8 @@ export function ApplicantStatusBanner({ application, history, onChanged }: { app
     const submit = actions.find((x) => x.kind === "submit");
     const canWithdraw = role === "student" && STUDENT_WITHDRAWABLE.has(application.status) && !(isDraftStatus(application.status) && !application.submittedAt);
     const yours = [
+      // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): wording only, after a student under 18 signed; who signs is checked in the database.
+      forGuardian ? (role === "student" ? "Name your parent or guardian, or send them the link again: press Details above." : "") :
       submit ? (role === "student" ? "Finish the form, then sign and submit it from Review." : "Finish the form, then send it to the student to sign from Review.") : "",
       canWithdraw ? "Withdraw the application (Withdraw, at the top)." : "",
     ].filter(Boolean);
@@ -88,7 +91,8 @@ export function ApplicantStatusBanner({ application, history, onChanged }: { app
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-foreground-600">Current status</span>
           <StatusBadge status={application.status} size="sm" />
-          {info.hint ? <span className="text-xs text-foreground-600" data-testid="status-now-hint">{info.hint}</span> : null}
+          {/* // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): wording only, after a student under 18 signed. */}
+          {forGuardian || info.hint ? <span className="text-xs text-foreground-600" data-testid="status-now-hint">{forGuardian ? "The student has signed. The parent or guardian signs next." : info.hint}</span> : null}
         </div>
         {yours.length ? (
           <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-foreground-800" data-testid="status-now-actions">

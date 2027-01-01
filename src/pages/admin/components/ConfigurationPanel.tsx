@@ -1,4 +1,4 @@
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -37,17 +37,19 @@ export default function ConfigurationPanel({ tenantId }: { tenantId: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async (selected?: Kind) => {
+  const fillText = useKept(setText);
+  const load = useCallback(async (selected?: Kind, live = false) => {
     const { data: overview, error } = await supabase.rpc("tenant_config_overview", { p_tenant: tenantId });
     if (error || !overview) { setFailed(true); return; }
     setFailed(false);
     setData(overview as Overview);
     const state = (overview as Overview)[selected ?? kind];
-    setText(JSON.stringify((state.draft ?? state.published)?.config ?? state.defaults, null, 2));
-  }, [tenantId, kind]);
+    // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): shows the stored text, never over unsaved typing.
+    fillText(JSON.stringify((state.draft ?? state.published)?.config ?? state.defaults, null, 2), live);
+  }, [tenantId, kind, fillText]);
 
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(undefined, true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   if (failed) return <AdminError message="Configuration is unavailable for this account." onRetry={() => void load()} />;
   if (!data) return <AdminLoading label="Loading configuration…" />;

@@ -95,10 +95,17 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
   // the storage path of the workbook whose bytes are on screen: after Save draft the saved workbook is that one, so it is not
   // downloaded again (hosted workbooks are several MB)
   const shownPath = useRef<string | null>(null);
-  const load = useCallback(async () => {
+  // KEEP-TYPED: a change elsewhere never throws away fields placed, moved or accepted here and not saved yet; nor does this panel's own save
+  // when somebody went on placing fields while it ran (the save keeps its own check for a draft another person changed).
+  const unsaved = useRef(false), onScreen = useRef(fields);
+  useEffect(() => { unsaved.current = dirty; onScreen.current = fields; });
+  const load = useCallback(async (live = false, sent?: Field[]) => {
+    if (live && unsaved.current) return;
     setError(null);
     try {
       const s = await loadTemplate(assessmentId);
+      if (live && unsaved.current) return;
+      if (sent && sent !== onScreen.current) { setState(s); return; }
       setState(s); setTemplate(s.template); setFields((s.template?.fields ?? []).map(toEditor)); setDirty(false);
       const path = s.template?.pdf.path ?? null;
       if (path && path === shownPath.current) return;
@@ -106,7 +113,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
     } catch (e) { setError((e as Error).message); }
   }, [assessmentId]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   const current = useMemo<PdfTemplate | null>(() => template ? { ...template, fields: fields.map(fromEditor) } : null, [template, fields]);
   const problems = useMemo(() => current ? templateProblems(current) : [], [current]);
@@ -194,6 +201,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
   const save = async () => {
     if (!current || problems.length || unitCheck || workbookUnit) return;
     setBusy("Saving…");
+    const sent = fields;
     try {
       const out = await saveTemplate(assessmentId, current, state?.status === "draft" ? state.updatedAt : null);
       if (!out.ok) { setError((out.errors ?? ["The template could not be saved."]).slice(0, 5).join(" ")); return; }
@@ -201,7 +209,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
       // ASM-ANY-LAYOUT: what was decided here is kept for later workbooks of the same layout
       if (run?.path === "generic") await saveLayoutProfile(run, current, assessmentId).then((n) => { if (n) toast.push(`${n} decisions kept for this workbook layout.`, "success"); }, () => undefined);
       // the page header (Preview as learner, Publish, question count) follows at once, never behind this panel's reload
-      onChanged(); await load();
+      onChanged(); await load(false, sent);
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
   };
 

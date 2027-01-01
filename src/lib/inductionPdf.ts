@@ -222,8 +222,8 @@ export const initialsOf = (name: string) => (name.replace(/[^\p{L}\s]/gu, "").tr
 
 /** Sample details for the template preview. */
 export const SAMPLE_DETAILS: InductionDetails = {
-  fullName: "Sample Student", givenNames: "Sample", familyName: "Student", studentId: "SK00000000", email: "student@example.test", mobile: "0400 000 000",
+  fullName: "Sample Student", givenNames: "Sample", familyName: "Student", studentId: "00000000", email: "student@example.test", mobile: "0400 000 000",
   course: "CPC30620 Certificate III in Painting and Decorating", dob: "2000-01-01", gender: "Female", passportNumber: "N1234567", visaNumber: "0123456789012",
-  visaExpiry: "2028-12-31", address: "Level 8, 310 King Street, Melbourne VIC 3000", usi: "ABCDE12345",
+  visaExpiry: "2028-12-31", address: "1 Example Street, Melbourne VIC 3000", usi: "ABCDE12345",
   emergencyName: "Sample Parent", emergencyAddress: "", emergencyPhone: "+61 400 000 001", emergencyRelationship: "Parent",
 };

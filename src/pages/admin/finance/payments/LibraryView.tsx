@@ -8,7 +8,7 @@
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): calculated by the amount per instalment or the number of instalments (the balance row last), or
 // Custom once its rows are edited directly (drag, amounts, dates, rows added / removed); the "Balance instalment first / last" choice is gone.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the library screen; every rule is checked by payment_library_admin.
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ToastContext } from "@/pages/admin/components/toastContext";
 import LoadingState from "@/components/ui/LoadingState";
@@ -115,13 +115,14 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
   const [customRows, setCustomRows] = useState<PlanRow[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null); const [previewStart, setPreviewStart] = useState(""); const [previewError, setPreviewError] = useState("");
   const [saving, setSaving] = useState(false); const [error, setError] = useState(""); const [note, setNote] = useState("");
-  const show = (p: LibraryPlan) => { setPlan(p); setForm(formOf(p)); setCustomRows(rowsOf(p)); };
-  const load = useCallback(async () => {
+  const fillForm = useKept(setForm), fillRows = useKept(setCustomRows);
+  const show = (p: LibraryPlan) => { setPlan(p); fillForm(formOf(p)); fillRows(rowsOf(p)); };
+  const load = useCallback(async (live = false) => {
     if (isNew) return;
-    try { const p = await lib<LibraryPlan>("get", { id }); setPlan(p); setForm(formOf(p)); setCustomRows(rowsOf(p)); } catch (e) { setLoadError(errorText(e, "The plan could not be loaded.")); }
-  }, [id, isNew]);
+    try { const p = await lib<LibraryPlan>("get", { id }); setPlan(p); fillForm(formOf(p), live); fillRows(rowsOf(p), live); } catch (e) { setLoadError(errorText(e, "The plan could not be loaded.")); }
+  }, [id, isNew, fillForm, fillRows]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
   // EDIT-ACTIVE-PLAN (owner 2026-12-14: "Save and activate should save it" on an active plan): an active plan (with no version in progress) is
   // edited in place; Save and activate makes its next version with the changes and activates it (the old version stays on its student plans).
   // rule-policy: technical edit-active-plan 2026-12-14 owner (EDIT-ACTIVE-PLAN): new_version + save + submit; the database checks each step; no configurable value.

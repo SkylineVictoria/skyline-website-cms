@@ -4,7 +4,7 @@
 // Manager or CEO); a charged fee is waived or reversed (charged in error) with the RTO Manager's or CEO's approval
 // (a credit note). Late payment fees are raised by the daily run at the Business Rules amounts (finance.late_fee_*), never by hand.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the fees screen; every rule is checked by finance_fee_admin.
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -83,14 +83,15 @@ export function FeeTypePanel({ id, roles, onOpen, onChanged }: { id: string; rol
   const isNew = id === "new";
   const [t, setT] = useState<FeeType | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ code: "", name: "", category: "reassessment", amount: "", gst: "gst_free", description: "" });
-  const load = useCallback(async () => {
+  const fillForm = useKept(setForm);
+  const load = useCallback(async (live = false) => {
     if (isNew) return;
     try { const x = (await fee<FeeList>("list")).types.find((y) => y.id === id); if (!x) { setError("Fee type not found."); return; }
-      setT(x); setForm({ code: x.code, name: x.name, category: x.category, amount: centsInput(x.amountCents), gst: x.gst, description: x.description ?? "" }); }
+      setT(x); fillForm({ code: x.code, name: x.name, category: x.category, amount: centsInput(x.amountCents), gst: x.gst, description: x.description ?? "" }, live); }
     catch (e) { setError(errorText(e, "The fee type could not be loaded.")); }
-  }, [id, isNew]);
+  }, [id, isNew, fillForm]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
   const adminWhy = whyNot(roles, roles.admin, "Admin");
   const editable = (isNew || ["draft", "returned"].includes(t?.status ?? "")) && !adminWhy;
   const save = async (submit: boolean) => {

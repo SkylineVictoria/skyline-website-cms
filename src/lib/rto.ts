@@ -72,5 +72,12 @@ export function rto(): Rto {
 }
 /** True for every organisation except the first: no built-in website texts, pictures or addresses of the first one are used for it. */
 export const otherRto = (): boolean => current !== null && !current.founding;
+/** The sample value an editor or a preview shows for one of the organisation's own details: its own for every organisation except the first. */
+export function ownSample(key: string, sample: string): string {
+  if (!otherRto()) return sample;
+  const o = rto(), name = /^(institute\.|company_)(.+)$/.exec(key)?.[2] ?? (key === "work_location_address" ? "address" : "");
+  const own: Record<string, string | null> = { name: o.name, legal_name: o.legalName, address: o.address, phone: o.phone, email: o.email, website: o.website, rto: o.rto, cricos: o.cricos, abn: o.abn, state: o.state };
+  return name in own ? own[name] || "(not set yet)" : sample;
+}
 /** "RTO 45989 · CRICOS 04114B": the numbers of the organisation in hand, or nothing when they are not set. */
 export const rtoCodes = (between = " · "): string => [rto().rto && `RTO ${rto().rto}`, rto().cricos && `CRICOS ${rto().cricos}`].filter(Boolean).join(between);

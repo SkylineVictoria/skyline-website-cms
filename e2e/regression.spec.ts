@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
-import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, rtoOf, sql, choose, selectOf, readNotice, words } from "./support";
+import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, serviceClient, shot, signInThroughTheForm, signOutEverywhere, signedInClient, rtoOf, sql, choose, selectOf, readNotice, words } from "./support";
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
@@ -2116,6 +2116,130 @@ test("AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to 
   await expect(mine.getByTestId("status-badge").first()).toHaveText("Submitted");
   await agentContext.close();
   await studentContext.close();
+});
+
+// KEEP-TYPED (MULTI-TENANT): a change anywhere else brings every open screen up to date; what somebody typed here and has not saved must survive it.
+test("KEEP-TYPED: a fee and the testing list typed but not saved stay when something changes elsewhere; a field nobody touched shows the new value", async ({ page }) => {
+  const admin = await createAdmin("keep-typed"), tag = Date.now().toString(36).slice(-6);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/, { timeout: 30_000 });
+  const elsewhere = async (read: RegExp) => {
+    const answer = page.waitForResponse((r) => read.test(r.url()) && r.request().method() !== "OPTIONS", { timeout: 20_000 });
+    await page.evaluate(() => window.dispatchEvent(new Event("skyline:data-changed"))); await answer; await page.waitForTimeout(400);
+  };
+  const [one, two] = sql(`insert into public.letter_other_fees(label, amount_cents, is_active, sort) values ('ZZ ${tag} one', 1000, true, 900), ('ZZ ${tag} two', 2000, true, 901) returning id`).split("\n");
+  await page.goto("/admin/settings");
+  const fee = page.getByLabel("Amount (AUD)").nth(Number(sql(`select count(*) from public.letter_other_fees where sort < 900`)));
+  await expect(fee).toHaveValue("10.00", { timeout: 30_000 });
+  await fee.fill("12.34"); await fee.blur();
+  await elsewhere(/letter_other_fees/);
+  await expect(fee, "typed, not saved").toHaveValue("12.34");
+  await page.goto("/admin/integrations/testing-mode");
+  const domains = page.getByTestId("testing-domains"), emails = page.getByTestId("testing-emails");
+  await expect(domains).toBeVisible({ timeout: 30_000 });
+  const before = await emails.inputValue();
+  await domains.fill(`${tag}.example.test`); await domains.blur();
+  await elsewhere(/rpc\//);
+  await expect(domains, "typed, not saved").toHaveValue(`${tag}.example.test`);
+  await expect(emails, "nobody touched it").toHaveValue(before);
+  sql(`delete from public.letter_other_fees where id in ('${one}', '${two}')`);
+});
+
+// GUARDIAN-SIGNS (MULTI-TENANT): a student under 18 has signed; they name their parent, who opens the link without an account, confirms the code and
+// signs. The email itself (Microsoft 365) is the only made-up part: the link and the code it carries come from the server's own records.
+test("GUARDIAN-SIGNS: a parent opens the link of a student under 18, confirms the code, reads and signs; only then the application is submitted", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const agency = wfAgency("guardian");
+  const agent = await wfPortalUser("guardian-agent", agency, "agent");
+  const tag = agent.local.slice(-6), name = `Minor${tag} Student`, email = `minor.${tag}@example.test`, parent = `parent.${tag}@example.test`;
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values (${q(agency)}, ${q(name)}, ${q(email)}) returning id`).split("\n")[0];
+  wfAvetmissStudent(student, name);
+  const id = wfApplication(agency, "draft", name, { created_by: agent.profile, assigned_agent_id: agent.profile, student_id: student, student_email: email, data: JSON.stringify({ values: { study_reason: "12", mobile: "+61400000000", dob: new Date(Date.now() - 16.5 * 365.25 * 86_400_000).toISOString().slice(0, 10) } }) });
+  sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${id}', 'with_student', now(), (select auth_user_id from public.portal_profiles where id = '${agent.profile}'))`);
+  const learner = await wfPortalUser("guardian-student", agency, "student", student);
+  const learnerAuth = sql(`select auth_user_id from public.portal_profiles where id = '${learner.profile}'`);
+  sql(`insert into skyline_private.portal_passwords_created(user_id) values ('${learnerAuth}') on conflict do nothing`);
+  sql(`begin; select set_config('request.jwt.claims', '{"sub":"${learnerAuth}","role":"authenticated"}', true);
+    select skyline_private.student_sign(a, 'submit', 'e2e-guardian-${tag}', jsonb_build_object('signature', 'data:image/png;base64,' || repeat('iVBORw0KGgo', 30),
+      'declarations', (select jsonb_object_agg(key, hash) from public.application_declaration_texts where active))) from public.enrollment_applications a where a.id = '${id}'; commit;`);
+  const status = () => sql(`select status from public.enrollment_applications where id = '${id}'`);
+  expect(status()).toBe("awaiting_student_signature");
+
+  // what an admin publishes once under Business Rules & Policies; a new lab holds them as drafts
+  sql(`update public.business_rule_versions v set state = 'published', published_at = now(), definition = case when r.identifier = 'admissions.application_invite_sender' then jsonb_set(v.definition, '{value}', '"noreply@example.test"') else v.definition end
+    from public.business_rules r where r.id = v.rule_id and v.state = 'draft' and r.identifier in ('admissions.application_invite_sender', 'admissions.application_invite_template', 'admissions.application_invite_hours', 'admissions.application_invite_resend_limit')
+      and not exists (select 1 from public.business_rule_versions p where p.rule_id = r.id and p.state = 'published')`);
+  const token = randomBytes(32).toString("base64url"), hash = createHash("sha256").update(token).digest("hex");
+  const mine = await signedInClient(learner.email);
+  const MAIL = "**/functions/v1/student-application-invite*";
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` });
+  const p = await context.newPage();
+  await p.route(MAIL, async (route) => {
+    const body = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+    if (body?.action !== "guardian_send") return route.continue();
+    const { data, error } = await mine.rpc("portal_guardian_request_begin", { p_application: body.applicationId, p_name: body.name, p_relationship: body.relationship, p_email: body.email, p_mobile: body.mobile, p_hash: hash });
+    if (error) return route.fulfill({ status: 400, headers, json: { error: error.message } });
+    await serviceClient().rpc("portal_guardian_request_delivered", { p_request: (data as { id: string }).id, p_accepted: true });
+    return route.fulfill({ headers, json: { ok: true } });
+  });
+  await signInThroughTheForm(p, learner.email);
+  await expect(p).toHaveURL(/\/agency/, { timeout: 30_000 });
+  await p.goto(`/agency/applications/${id}`);
+  const notice = p.getByRole("button", { name: "I have read this notice" });
+  await notice.waitFor({ timeout: 15_000 }).then(() => expect(async () => { if (await notice.isVisible()) await notice.click({ timeout: 3_000 }); await expect(p.getByTestId("privacy-notice")).toHaveCount(0, { timeout: 5_000 }); }).toPass({ timeout: 45_000 }), () => undefined);
+  await expect(p.getByTestId("handoff-student-message")).toHaveText("You have signed. It is submitted once your parent or guardian signs.");
+  await expect(p.getByTestId("status-now-actions")).toHaveText("Name your parent or guardian, or send them the link again: press Details above.");
+  await p.getByTestId("strip-open").click();
+  const ask = p.getByTestId("guardian-request").first();
+  await ask.getByLabel("Parent or guardian's full name").fill("Pat Parent");
+  await ask.getByLabel("Relationship to you").fill("Mother");
+  await ask.getByLabel("Their email").fill(email);
+  await ask.locator("#handoff-guardian-mobile").fill("+61411111111");
+  await ask.getByRole("button", { name: "Send to my parent or guardian" }).click();
+  await expect(ask.getByRole("alert")).toHaveText("The parent or guardian needs their own email address, not yours");
+  await ask.getByLabel("Their email").fill(parent);
+  await ask.getByRole("button", { name: "Send to my parent or guardian" }).click();
+  await expect(p.getByTestId("guardian-request").first()).toContainText(`We emailed Pat Parent (Mother) at ${parent}`);
+
+  // the parent: no account, on a phone
+  const theirs = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}`, viewport: { width: 390, height: 844 } });
+  const g = await theirs.newPage();
+  await g.route(MAIL, async (route) => {
+    const body = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+    if (body?.action !== "guardian_code") return route.continue();
+    const { error } = await serviceClient().rpc("portal_guardian_code_issue", { p_hash: hash, p_code: "482913" });
+    return route.fulfill(error ? { status: 400, headers, json: { error: error.message } } : { headers, json: { ok: true } });
+  });
+  await g.goto(`/guardian-sign#t=${token}`);
+  const page = g.getByTestId("guardian-sign");
+  await expect(page).toContainText(words(`${name} is under 18 and has applied to study with SLIT. As their mother`));
+  await expect(page.getByTestId("declaration-ticks"), "nothing to read or sign before the code").toHaveCount(0);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await page.getByTestId("guardian-code").fill("000000");
+  await page.getByRole("button", { name: "Check code" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(status()).toBe("awaiting_student_signature");
+  await page.getByTestId("guardian-code").fill("482913");
+  await page.getByRole("button", { name: "Check code" }).click();
+  await expect(page.getByTestId("declaration-ticks")).toBeVisible();
+  await expect(page.getByTestId("guardian-sign-button")).toBeDisabled();
+  if (process.env.E2E_RTO) expect(await page.innerText()).not.toMatch(/\bSLIT\b|Skyline Institute/);
+  expect(await g.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), "fits a phone").toBeLessThanOrEqual(0);
+  await shot(g, "guardian-signs-phone");
+  await page.getByTestId("declaration-agree-all").check();
+  await page.getByTestId("guardian-sign-button").click();
+  await expect(page.getByRole("status")).toHaveText(words("Thank you. You have signed, and the application has been submitted to SLIT. You can close this page."));
+  expect(status()).toBe("submitted");
+  expect(sql(`select count(*) from public.enrollment_application_consents where application_id = '${id}' and signer_role = 'guardian' and guardian_email = ${q(parent)}`)).toBe(sql("select count(*) from public.application_declaration_texts where active"));
+  // the same link again: used
+  const again = await theirs.newPage();
+  await again.goto(`/guardian-sign#t=${token}`);
+  await expect(again.getByTestId("guardian-sign")).toContainText("Ask the student to send it to you again.");
+  await theirs.close();
+  await p.goto(`/agency/applications/${id}`);
+  await expect(p.getByText(words("Submitted and read-only. Contact SLIT admissions if a correction is required."))).toBeVisible({ timeout: 30_000 });
+  await context.close();
 });
 
 // SIGN-BUTTON-AWAITING (owner 2026-12-22): a student who got the "complete your signing" email found no Sign button: the page took

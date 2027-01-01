@@ -3,7 +3,7 @@
 // external referral needs the CEO; the accounting status and the recovery (legal) status are kept apart; a recovery after a write-off is
 // reversed with the CEO's approval. Nothing is written off or emailed to the student automatically.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the bad debt screen; every rule is checked by finance_debt_admin.
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import Drawer from "@/components/ui/Drawer";
@@ -54,13 +54,14 @@ export default function DebtView({ roles }: { roles: RoleState }) {
 export function DebtPanel({ id, roles, onChanged }: { id: string; roles: RoleState; onChanged: () => void }) {
   const [k, setK] = useState<DebtCase | null>(null); const [error, setError] = useState("");
   const [rec, setRec] = useState(""); const [amount, setAmount] = useState(""); const [legal, setLegal] = useState(""); const [reverse, setReverse] = useState("");
-  const load = useCallback(async () => {
+  const fillRec = useKept(setRec), fillAmount = useKept(setAmount), fillLegal = useKept(setLegal);
+  const load = useCallback(async (live = false) => {
     try { const x = (await debt<DebtCase[]>("list")).find((y) => y.id === id); if (!x) { setError("Bad debt case not found."); return; }
-      setK(x); setRec(x.recommendation ?? ""); setAmount(centsInput(x.overdueCents)); setLegal(x.legalStatus); }
+      setK(x); fillRec(x.recommendation ?? "", live); fillAmount(centsInput(x.overdueCents), live); fillLegal(x.legalStatus, live); }
     catch (e) { setError(errorText(e, "The case could not be loaded.")); }
-  }, [id]);
+  }, [id, fillRec, fillAmount, fillLegal]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
   if (!k) return <div className="py-4">{error ? <ErrorBox text={error} /> : <LoadingState label="Loading the case" />}</div>;
   const changed = (x: DebtCase) => { setK(x); onChanged(); };
   const rtoWhy = whyNot(roles, roles.rto, "RTO Manager");

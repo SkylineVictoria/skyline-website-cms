@@ -1,5 +1,5 @@
 import { brandText } from "@/lib/brandText";
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -25,16 +25,17 @@ export default function TestingModePage() {
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
 
-  const load = useCallback(async () => {
+  const fillDomains = useKept(setDomains), fillEmails = useKept(setEmails), fillPhones = useKept(setPhones);
+  const load = useCallback(async (live = false) => {
     setError("");
     try {
       const [o, s] = await Promise.all([testingModeOverview(), suppressedMessages(100)]);
       setData(o); setHeld(s);
-      setDomains(o.allow_domains.join("\n")); setEmails(o.allow_emails.join("\n")); setPhones(o.allow_phones.join("\n"));
+      fillDomains(o.allow_domains.join("\n"), live); fillEmails(o.allow_emails.join("\n"), live); fillPhones(o.allow_phones.join("\n"), live);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  }, []);
+  }, [fillDomains, fillEmails, fillPhones]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   const save = async (change: { enabled?: boolean; lists?: boolean }) => {
     setBusy(true); setError(""); setNotice("");

@@ -99,10 +99,15 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
       if (mine === request.current) { setMaster(current => ({ ...data, saved: current?.saved ?? false })); setError(""); }
     } catch (e) { if (mine === request.current) setError(e instanceof Error ? e.message : "The dates could not be calculated."); }
   }, [courseId]);
-  const load = useCallback(async () => {
+  // KEEP-TYPED: a change elsewhere never throws away an order, weeks or start date changed here and not saved yet
+  const edited = useRef(false);
+  const load = useCallback(async (live = false) => {
+    if (live && edited.current) return;
     setError("");
     try {
-      const data = await call("get", { courseId }); apply(data); setStart(data.startDate ?? ""); setDirty(false);
+      const data = await call("get", { courseId });
+      if (live && edited.current) return;
+      edited.current = false; apply(data); setStart(data.startDate ?? ""); setDirty(false);
       setFilledFor(data.breaks.some(b => b.courseId === courseId) ? data.startDate : null);
       const cyclePlan = await cyclesCall("get", { courseId }).catch(() => null);
       if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.saved ? cyclePlan.cyclesPlanned : 10); }
@@ -123,10 +128,10 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     catch (e) { setError(e instanceof Error ? e.message : "The master calendar could not be loaded."); }
   }, [courseId, preview]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   const change = (nextStart: string, nextOrder: Item[]) => {
-    setStart(nextStart); setOrder(nextOrder); setDirty(true); setNotice("");
+    edited.current = true; setStart(nextStart); setOrder(nextOrder); setDirty(true); setNotice("");
     if (nextOrder.every(row => row.weeks > 0)) void preview(nextStart, nextOrder);
   };
   // A unit cannot go above a unit it needs, nor below a unit that needs it.
@@ -170,7 +175,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
       let note = "Master calendar saved.";
       try { setPlan(await cyclesCall("set", { courseId, cycles })); }
       catch (e) { if (!(e instanceof CyclesUnavailable)) throw e; note += " " + e.message; }
-      setDirty(false); setNotice(note); onSaved?.();
+      edited.current = false; setDirty(false); setNotice(note); onSaved?.();
     }
     catch (e) { setError(e instanceof Error ? e.message : "The master calendar was not saved."); }
     finally { setBusy(false); }
@@ -317,7 +322,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
       </div> : null}
     </div>
     {/* How many cycles (or calendar till): right under the start date, as in the course setup (owner, 2026-11-30). */}
-    <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
+    <MasterCyclesPanel cycles={cycles} onCycles={value => { edited.current = true; setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
       canEdit={canEdit} busy={busy} />
     {canEdit ? <div className="flex flex-wrap items-center gap-1">
       {canEdit ? <FillSchoolBreaksButton courseId={courseId} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy} filled={!!start && filledFor === start}

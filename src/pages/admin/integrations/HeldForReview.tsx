@@ -1,4 +1,4 @@
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, EmptyState, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { discardHeld, holdOverview, parseList, releaseHeld, saveHoldEvents, type HoldOverview } from "@/lib/testingMode";
@@ -19,13 +19,14 @@ export default function HeldForReview() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
+  const fillEvents = useKept(setEvents);
+  const load = useCallback(async (live = false) => {
     setError("");
-    try { const o = await holdOverview(); setData(o); setEvents(o.holdEvents.join("\n")); setPicked((p) => p.filter((id) => o.held.some((h) => h.id === id))); }
+    try { const o = await holdOverview(); setData(o); fillEvents(o.holdEvents.join("\n"), live); setPicked((p) => p.filter((id) => o.held.some((h) => h.id === id))); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-  }, []);
+  }, [fillEvents]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
   const run = async (what: "release" | "discard" | "events") => {
     setBusy(true); setError(""); setNotice("");
     try {

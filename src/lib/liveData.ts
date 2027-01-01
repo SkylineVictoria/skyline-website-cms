@@ -3,7 +3,7 @@
 // an Edge Function action that changes data) announces "data changed"; open screens listening with useDataChanged load their data again
 // in place (no page reload). Other tabs of the app hear it too (BroadcastChannel), and a tab shown again after a while catches up.
 // rule-policy: technical live-data 2026-12-10 owner (LIVE-DATA): screens reload their data after a write; fixed, no configurable value.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 const EVENT = "skyline:data-changed";
 const channel: BroadcastChannel | null = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("skyline-data") : null;
@@ -97,6 +97,19 @@ export function useDataChanged(reload: () => unknown): void {
     window.addEventListener(EVENT, f);
     return () => window.removeEventListener(EVENT, f);
   }, []);
+}
+
+/**
+ * KEEP-TYPED: fills a form's state from the server. On a live reload (live = true: something changed elsewhere) what the person changed and has not
+ * saved yet stays on the screen; a first load, or the load after their own save, always shows the server's values.
+ */
+// rule-policy: technical multi-tenant 2026-12-31 owner (MULTI-TENANT): a live reload never throws away unsaved typing; no configurable value.
+export function useKept<T>(set: Dispatch<SetStateAction<T>>): (next: T, live?: boolean) => void {
+  const filled = useRef<string | null>(null);
+  return useCallback((next: T, live = false) => {
+    const before = filled.current; filled.current = JSON.stringify(next);
+    set((now) => (live && before !== null && JSON.stringify(now) !== before ? now : next));
+  }, [set]);
 }
 
 /** A number that goes up whenever data changes (this tab or another): put it in a loading effect's dependencies to load again in place. */

@@ -1,4 +1,4 @@
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -25,13 +25,14 @@ export default function OtherFeesSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
+  const fillRows = useKept(setRows);
+  const load = useCallback(async (live = false) => {
     const { data, error: e } = await supabase.from("letter_other_fees").select("id,label,amount_cents,is_active,sort").order("sort");
     if (e) { setError(e.message); setRows([]); return; }
-    const list = (data ?? []).map(toRow); setRows(list); setSaved(JSON.stringify(list)); setError("");
-  }, []);
+    const list = (data ?? []).map(toRow); fillRows(list, live); setSaved(JSON.stringify(list)); setError("");
+  }, [fillRows]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load); // LIVE-DATA: reload when data changes
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   const set = (i: number, patch: Partial<Row>) => setRows((list) => (list ?? []).map((r, x) => (x === i ? { ...r, ...patch } : r)));
   const move = (i: number, dir: -1 | 1) => setRows((list) => {
@@ -47,7 +48,7 @@ export default function OtherFeesSettings() {
     setBusy(false);
     if (e) { push(e.message, "error"); return; }
     const list = ((data ?? []) as Array<{ id: string; label: string; amountCents: number | null; isActive: boolean }>).map((r) => toRow({ id: r.id, label: r.label, amount_cents: r.amountCents, is_active: r.isActive }));
-    setRows(list); setSaved(JSON.stringify(list)); push("Other fees and charges saved. New offer letters print them.");
+    fillRows(list); setSaved(JSON.stringify(list)); push("Other fees and charges saved. New offer letters print them.");
   };
 
   return (

@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 107 tests: 104 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
+Totals: 120 tests: 117 passed, 3 failed, 0 blocked, 0 not run; 1 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -54,6 +54,9 @@ Totals: 107 tests: 104 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
 | all | - | Order test: main's database with made-up rows in 670 tables, then the 50 migrations of this branch in order | PASS | order-test.mjs in the main lab: 50 of 50 ran, no row lost, 6,322 rows belong to SLIT, 0 without an owner |
 | all | - | Fresh lab with every migration of the branch, then all 34 database suites | PASS | 1,452 migrations; one known case fails (phase2_authorization_red 117, on main too); two tests that failed only around New Year corrected |
 | all 3 RTOs (BRANCH) | - | Processing time of the edge functions, from the BRANCH's own log of the last 24 hours | PASS | 64 functions, none stopped for using too much; highest 0.69 s of the 2 s allowed (document-signing) |
+| all | - | Second round, final code: fresh lab with every migration, then all 34 database suites | PASS | 1,458 migrations, no error; one known case fails (phase2_authorization_red 117, on main too), all others pass, continuous_enrolment 839 of 839 |
+| all | - | Second round, final code: isolation check, desktop-check, connections-mock (MOCKED), AVETMISS gate, business rules, merge order, deno check, type-check, lint | PASS | isolation 22 of 22, deno check 64 of 64, every other check exit 0 |
+| all | - | Second round, final code: offline test scripts | PASS | every script exit 0; staff-registration 257 of 257 |
 
 ## Security
 | RTO | Role | Test | Result | Evidence |
@@ -73,6 +76,14 @@ Totals: 107 tests: 104 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
 | All | Admin, agent, student, trainer, visitor | Private files of another organisation: signed link, download, public address, picture service, details, copy, list | PASS | BRANCH, 8 doors, every one refused or empty |
 | SLIT, Harbour, Outback | admin, agent, student | Addresses of another organisation's records typed by hand (application, student, course, batch, Qualification, employee, invoice, form) | PASS | 51 addresses in 5 walks on the BRANCH: not found or an empty list each time, nothing of the other organisation on the screen |
 | Harbour, Outback (lab) | All | SLIT's name, address or email in any record made during the browser runs (every table with an owner) | PASS | only words the tests typed themselves ("Welcome to SLIT", a question "Checked by SLIT"); no email, letter, notice or invoice names SLIT |
+| all 3 RTOs | every sign-in and visitor | Second round: search, lists, exports | PASS | BRANCH, 7,156 requests; Harbour and Outback 0 answers with another organisation's people; the 38 hits of SLIT's demo Admin at Harbour are their own second membership |
+| all 3 RTOs | every sign-in and visitor | Second round: private files | PASS | BRANCH, rolled back: 71 combinations, 0 files of another organisation |
+| harbour | Admin, trainer, student, agent, visitor | Second round: every edge function action with SLIT's ids | PASS | BRANCH, 312 calls a role: nothing of SLIT; usi-service bulk_verify only repeats the id it was given in its refusal |
+| harbour, slit, outback | suspended RTO, removed member, person at two RTOs | Second round: every table and role after removal and suspension | PASS | Lab copy of the BRANCH, rolled back: removed at Harbour = no role, not an Admin, 0 applications there, SLIT unchanged; suspended RTO = nobody is Admin or staff |
+| slit, harbour | visitor and server code | Second round: public links at another RTO's and an unknown address | PASS | Lab copy, rolled back: 16 kinds of link, each organisation sees only its own |
+| harbour | Admin | Staff link and agency invitation with an id that is not Harbour's | PASS | BRANCH: staff-admin answers Staff application not found, portal-admin-users answers 404 Invitation not found |
+| All | 7 kinds of sign-in and visitor | Second round, final code: every database function called with another RTO's ids | PASS | Lab copy of the BRANCH with migration 20270302300000: 1,976 functions, about 20,400 calls a role; trainer, student, agent, visitor and a suspended RTO's Admin 0 hits; the other hits read one by one: the caller's own second organisation, the person who belongs to both, or what SLIT shows anyone at its address; control run 643 hits, so the check can see leaks |
+| all 3 RTOs | visitor and 12 sign-ins | Second round, final code: every table read through the database API at every address | PASS | 4,396 requests for each sign-in; only official lists, the public website's content and the caller's own organisation's rows came back |
 
 ## Automatic
 | RTO | Role | Test | Result | Evidence |
@@ -196,6 +207,16 @@ Totals: 107 tests: 104 passed, 3 failed, 0 blocked, 0 not run; 0 of them mocked.
 | SLIT | applicant, HR | staff-lab commands apply, onboard, emails, offer, activate, retention, flow, signing | FAIL | the same lines fail on main's code: these tests are older than later decisions (bank details at the offer, one certificate, wizard); the same journeys pass in the browser set and the database suites |
 | SLIT | HR | staff-lab command holidays | FAIL | the mock knows 2026 and 2027 only, and the sync now asks for 2027 and 2028; fails on main too; the rules pass in hrms_time_leave |
 
+## Student
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| SLIT (lab) | Student under 18, parent | GUARDIAN-SIGNS: the student signs, names a parent; the parent opens the link on a phone, gives the code, ticks and signs; only then submitted | PASS | browser run Z5c; a wrong code, the student's own email and a second opening are refused; the email itself is MOCKED, its content checked in connections-mock |
+
+## Connections
+| RTO | Role | Test | Result | Evidence |
+|---|---|---|---|---|
+| other RTO (made up) | Student, parent | Invitation, parent's link and code emails for an organisation without a logo or web address in its rule | PASS (MOCKED) | connections-mock.ts: sent, own name only, link to its own address |
+
 ## Changed expected answers
 
 Tests whose expected answer was changed, with the owner's decision that asked for it.
@@ -301,3 +322,10 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | The thank-you after "Request a new link" on a signing page vanished at once | yes | yes |
 | The offer form gave no hint when an organisation has no work location yet | yes | yes |
 | While the CMS was loading, the menu of every organisation said "Skyline" for a moment | yes | no |
+| Staff and signing emails of another organisation would have used SLIT's mail account and links to SLIT's address (hidden in the lab, where all share one address) | yes | no |
+| The email with the code to confirm an address said "Your SLIT code" and "your SLIT application" to every organisation's students | yes | no |
+| Typed but unsaved work disappeared when anything else in the system changed: fields placed on an assessment workbook, a master calendar's order, rescheduling rules, other fees, plan library, sender, testing lists and seven more forms | yes | yes |
+| The preview of the induction form used SLIT's street address and number format as its sample student | yes | no |
+| Two template editors showed SLIT's address, phone, numbers and legal name as sample values to every organisation | yes | no |
+| A student under 18 who had signed was still told to sign, and not where to name their parent | yes | yes |
+| An organisation that had not set a logo and web address in the invitation rule could not send the student invitation or the parent's link | yes | no |

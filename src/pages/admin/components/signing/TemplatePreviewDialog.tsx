@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import { ownSample } from "@/lib/rto";
 import { TEMPLATE_PROSE } from "@/pages/admin/lib/onboardingText";
 import { adminListStaff, type StaffListRow } from "@/lib/staffApi";
 import { templatePerson } from "@/lib/hrTemplatesApi";
@@ -31,7 +32,7 @@ export default function TemplatePreviewDialog({ template, onClose }: { template:
     return () => { live = false; };
   }, [personId]);
 
-  const rendered = useMemo(() => renderMessage(template, person ? templateValues(person, SAMPLE_LINKS) : { ...sampleValues(), ...SAMPLE_LINKS }), [template, person]);
+  const rendered = useMemo(() => renderMessage(template, person ? templateValues(person, SAMPLE_LINKS) : { ...Object.fromEntries(Object.entries(sampleValues()).map(([k, v]) => [k, ownSample(k, v)])), ...SAMPLE_LINKS }), [template, person]);
   const gaps = [...rendered.missing, ...rendered.unknown];
   const kind = TEMPLATE_TYPES.find((t) => t.type === template.type)?.kind ?? "letter";
   return (

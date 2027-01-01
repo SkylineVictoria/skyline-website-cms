@@ -1,7 +1,7 @@
 import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
-import { useDataChanged } from "@/lib/liveData";
+import { useDataChanged, useKept } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { PageHeader } from "@/pages/admin/components/ui";
 
@@ -46,13 +46,14 @@ export default function BackupsPage() {
   const [secretDate, setSecretDate] = useState("");
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<MapRow[] | null>(null);
-  const load = useCallback(async () => {
+  const fillSiteUrl = useKept(setSiteUrl);
+  const load = useCallback(async (live = false) => {
     const { data: next, error: failed } = await supabase.rpc("document_backup_overview");
     if (failed) { setError(failed.message); return; }
-    setError(""); setData(next as Overview); setSiteUrl((next as Overview).settings.siteUrl ?? "");
-  }, []);
+    setError(""); setData(next as Overview); fillSiteUrl((next as Overview).settings.siteUrl ?? "", live);
+  }, [fillSiteUrl]);
   useEffect(() => { void load(); }, [load]);
-  useDataChanged(load);
+  useDataChanged(() => load(true)); // LIVE-DATA: reload when data changes; what is typed and not saved stays
 
   const open = (p: Pending) => { setPending(p); setReason(""); setMessage(""); };
   const callFunction = async (body: Record<string, unknown>) => {

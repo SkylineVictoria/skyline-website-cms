@@ -504,7 +504,8 @@ export default function ApplicationDetailPage() {
         <HandoffStrip applicationId={application.id} handoff={handoff} viewer={role === "student" ? "student" : "staff"} status={application.status}
           onOpen={() => setTab(agentView ? "documents" : "signing")} onChanged={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1); }} />
       ) : null}
-      {!isSlit ? <ApplicantStatusBanner application={application} history={history} onChanged={() => { void load(); setWorkspaceKey((key) => key + 1); }} /> : null}
+      {/* // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): tells the banner that the parent or guardian signs next. */}
+      {!isSlit ? <ApplicantStatusBanner forGuardian={handoff?.state === "waiting_guardian"} application={application} history={history} onChanged={() => { void load(); setWorkspaceKey((key) => key + 1); }} /> : null}
       {/* OFFER-DEPOSIT: acceptance and deposit at a glance; staff and the agent remind, staff set the automatic reminders. */}
       <OfferDepositCard applicationId={application.id} canRemind={isSlit || role === "agent" || role === "agency_admin"} canConfigure={isSlit} refreshKey={application.status} />
       {/* INITIAL-FEES (owner 2026-12-11): the initial fees invoiced at acceptance, pay link, split, payments, log (staff act, Admin / RTO Manager). */}

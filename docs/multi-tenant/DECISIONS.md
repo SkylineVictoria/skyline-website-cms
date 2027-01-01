@@ -80,3 +80,5 @@
 | 76 | Before the server has answered, the CMS of another organisation starts from its own name and empty lists | The built-in starter content is SLIT's and showed for a moment |
 | 77 | SLIT's names in outgoing texts are replaced by the organisation's own, also in words an Admin typed | A text copied from SLIT must never leave another organisation with SLIT's name |
 | 78 | Mail account, sender and web address are read for every request, never kept while a function starts; a test refuses the old way | A function that is already running serves every organisation, so the first one's settings were kept |
+| 79 | A live reload fills in only the fields nobody changed; unsaved typing stays (one shared helper, useKept, in 15 screens) | Screens bring themselves up to date after any change, and the reload also replaced what somebody was still typing |
+| 80 | A student under 18 who has signed is told to name their parent or guardian, not to sign again | The old line asked for something already done; the order of signing itself is unchanged |

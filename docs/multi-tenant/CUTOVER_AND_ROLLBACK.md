@@ -19,6 +19,10 @@ The whole system was tested on made-up data (TEST_REPORT.md). These things are l
 | 10 | Backups and a watch on errors on the live project; the 15-minute backup task is switched off and its list is behind | owner decides, a session does it | Real records need a backup that runs by itself |
 | 11 | The token of the "Deploy Edge Functions" job (refused since 27 November 2026) | owner | Functions can be deployed only from one computer until it is renewed |
 | 12 | A try with many people on the live project | a session | 20 at once was tried in the lab only |
+| 13 | The robot check (Turnstile) and the map key of the public forms must allow every new web address | owner | Otherwise the staff application form, the enquiry form and guest bookings refuse visitors of that address |
+| 14 | Legal wording between the company that runs Skyline and each organisation: who holds the data, how long, what happens when it leaves | owner with a lawyer | One database now holds the personal records of several companies. This is not something the software can decide |
+| 15 | Clear the made-up records of MAIN, or decide to keep them | owner | They would be counted in reports and AVETMISS files of SLIT |
+| 16 | Case 117: the default workflow lists 27 steps fewer than the catalogue, on main too | owner decides which is right | Not a fault for a user; the check stays red until then |
 
 ## Before the day
 1. Merge the latest `main` into `feature/multi-tenant-saas`. Rebuild every function body its new migrations changed: look for "was not found as expected" in a replay.

@@ -12,9 +12,9 @@ Everything that could be run without a live provider was run between 31 December
 Repeatable checks of this build: `node scripts/multi-tenant/isolation-check.mjs`, `node scripts/multi-tenant/desktop-check.mjs`, `deno run --no-lock -A scripts/multi-tenant/connections-mock.ts`.
 
 ## SQL suites: every failure explained (31 December 2026)
-Each suite ran on a fresh lab with main's code (6d8fc202) and on one with this branch (31 migrations). The made-up records of each suite now say which RTO they belong to; that alone was the cause where "test data" is written.
+Each suite ran on a fresh lab with main's code (6d8fc202) and on one with this branch (then 31 migrations; on 1 January 2027 again with all 63). The made-up records of each suite now say which RTO they belong to; that alone was the cause where "test data" is written.
 
-Main's code: 34 suites, one failing case (phase2_authorization_red 116). This branch: 33 suites pass entirely, phase2_authorization_red 580 of 585.
+Main's code: 34 suites, one failing case (phase2_authorization_red 116). This branch, last run on 1 January 2027: 33 suites pass entirely, phase2_authorization_red 585 of 586 (case 117, the same on main).
 
 | Suite | Before | Cause | Now |
 |---|---|---|---|

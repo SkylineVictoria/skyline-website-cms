@@ -118,6 +118,10 @@ test("date and time pickers: local date + HH:MM; the default start is now, to th
   assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 9, 1)), "09:00");
   assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 9, 55)), "09:55");
   assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 23, 58)), "23:55");
+  // after 10 pm the proposed end is on the next day, before that on the same day
+  assert.equal(s.defaultSessionEnd(mel(2026, 11, 31, 23, 25)), "01:25");
+  assert.equal(s.defaultSessionEndDay(mel(2026, 11, 31, 23, 25)), "2027-01-01");
+  assert.equal(s.defaultSessionEndDay(mel(2026, 11, 31, 21, 55)), "2026-12-31");
   assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 0, 3)), "00:00");
   assert.equal(s.NOT_STARTED_MESSAGE, "Your induction opens when staff start your session at college.");
 });

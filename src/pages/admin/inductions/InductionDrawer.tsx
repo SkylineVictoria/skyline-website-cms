@@ -21,7 +21,7 @@ import {
   addToInductionSession, auDate, buildConfirmedInductionPdf, confirmInductionPresent, inductionForm, inductionOverview, startInductionSession,
   type AwaitingRow, type InductionOverviewData,
 } from "@/lib/induction";
-import { autoSessionName, dateTimeOf, defaultSessionEnd, defaultSessionStart, hhmmFrom12, hhmmTo12, isoDay, sessionName, time12 } from "@/lib/inductionSession";
+import { autoSessionName, dateTimeOf, defaultSessionEnd, defaultSessionEndDay, defaultSessionStart, hhmmFrom12, hhmmTo12, isoDay, sessionName, time12 } from "@/lib/inductionSession";
 import LoadingState from "@/components/ui/LoadingState";
 import SessionScreen from "@/pages/admin/inductions/SessionScreen";
 import DatePicker from "@/components/ui/DatePicker";
@@ -42,7 +42,7 @@ export default function InductionDrawer() {
   const [ticked, setTicked] = useState<Set<string> | null>(null);
   const [startDay, setStartDay] = useState(() => institutionToday());
   const [start, setStart] = useState(() => defaultSessionStart());
-  const [endDay, setEndDay] = useState(() => institutionToday());
+  const [endDay, setEndDay] = useState(() => defaultSessionEndDay());
   const [end, setEnd] = useState(defaultSessionEnd());
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);

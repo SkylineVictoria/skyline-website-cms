@@ -216,6 +216,8 @@ test.describe("Journeys from start to finish", () => {
     await student.context().close(); await visitor.context().close();
   });
 
+  // the made-up classes go again: their trainer is switched off by the tests of the users, and every Admin would be asked to reschedule them
+  test.afterEach(() => { sql("set session_replication_role = replica; update public.class_sessions set status = 'cancelled' where status <> 'cancelled' and batch_id in (select id from public.intake_batches where code ~ '^ZZB[0-9]{6}$')"); });
   test("classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the next class; staff see the same day", async ({ page, browser }) => {
     test.setTimeout(240_000); const admin = await createAdmin("class-journey"), pupil = await enrolled("class-journey"), n = String(Date.now()).slice(-6), trainer = `zz.class.${n}@example.test`, login = await createAuthUser(trainer);
     sql(`set session_replication_role = replica; insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${login}', 'Zz', 'Classtrainer', '${trainer}', 'active');
@@ -229,7 +231,7 @@ test.describe("Journeys from start to finish", () => {
     const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await signInThroughTheForm(phone, trainer); await phone.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 }); await phone.goto("/staff"); const mine = phone.getByTestId("today-classes"), roll = phone.getByTestId("attendance-register");
     await expect(mine).toContainText(`ZZU${n}`, { timeout: 30_000 }); await expect(mine.getByTestId("attendance-due")).toContainText("1 earlier class not finished"); await mine.getByTestId("attendance-due").click();
     await mine.locator("li").filter({ hasText: `ZZU${n}` }).first().getByRole("button").first().click(); await expect(roll.getByRole("button")).toHaveCount(1); await expect(roll).toContainText(pupil.name); await expect(roll.getByRole("button")).toHaveAccessibleName(/Present/); await snap(phone, "journey-register"); await phone.getByTestId("attendance-finish").click();
-    await expect(mine.getByTestId("attendance-due")).toHaveCount(0, { timeout: 20_000 }); if (await roll.count()) await phone.keyboard.press("Escape"); await expect(roll).toHaveCount(0);
+    await expect(mine.getByTestId("attendance-due")).toHaveCount(0, { timeout: 20_000 }); if (await roll.count()) await phone.keyboard.press("Escape"); await expect(roll).toHaveCount(0); await phone.waitForTimeout(700); // the drawer is still sliding out: nobody opens it again within that time
     await mine.locator("li").filter({ hasText: `ZZU${n}` }).first().getByRole("button").first().click(); await roll.getByRole("button").click(); await roll.getByRole("button").click(); await expect(roll.getByRole("button")).toHaveAccessibleName(/Absent/); await phone.getByTestId("attendance-finish").click();
     await expect.poll(() => sql(`select string_agg(m.status || ':' || g.state, ',' order by g.class_date) from public.lms_attendance_marks m join public.lms_attendance_register g on g.id = m.register_id join public.intake_enrolments e on e.id = m.enrolment_id where e.student_id = '${pupil.student}'`), { timeout: 20_000 }).toBe("present:final,absent:final");
     const student = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await signInThroughTheForm(student, pupil.email); await readNotice(student); await student.goto("/agency/attendance");

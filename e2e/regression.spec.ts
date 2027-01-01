@@ -5,6 +5,8 @@ import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
 import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, playAddressSearch, resetRateLimits, serviceClient, shot, signInThroughTheForm, signOutEverywhere, signedInClient, rtoOf, sql, choose, selectOf, readNotice, words } from "./support";
 import { courses } from "../src/data/courses";
+/** Course ids of the tests: the lab may hold the same ones for another organisation. */
+const ownId = ["", "slit"].includes(process.env.E2E_RTO ?? "") ? "" : `-${process.env.E2E_RTO}`;
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
 test.describe.configure({ mode: process.env.E2E_ALL === "1" ? "default" : "serial" }); // E2E_ALL=1: carry on after a failure, to see every one
@@ -326,7 +328,7 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   // Four published courses (lab fixtures, without their AVETMISS import), set to this run's intakes before the form opens, since it only
   // offers courses with an open intake: A (one that has started, the next one, a later one, one switched off, and a VoE one), B (its own
   // next intake), C (only a switched-off intake) and D (no intake at all).
-  const [courseA, courseB, courseC, courseD] = ["e2e-int01-a", "e2e-int01-b", "e2e-int01-c", "e2e-int01-d"];
+  const [courseA, courseB, courseC, courseD] = ["a", "b", "c", "d"].map((x) => `e2e-int01-${x}${ownId}`); // the lab may hold them for another organisation too
   const [labelA, labelB, labelC, labelD] = ["E2IA - E2IA intake course", "E2IB - E2IB intake course", "E2IC - E2IC closed course", "E2ID - E2ID no intakes"];
   const courseRows = [[courseA, labelA], [courseB, labelB], [courseC, labelC], [courseD, labelD]]
     .map(([id, label]) => `('${id}', '${id}', '${label.split(" - ")[0]}', '${label.split(" - ")[1]}', 'Published')`).join(", ");
@@ -589,7 +591,7 @@ test("WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next 
   // A course with CoE / VoE start dates (calendar mode, as on production). Lab fixture: the course row without its AVETMISS import.
   const slug = courses[0].slug;
   const courseId = sql(`set session_replication_role = replica;
-    insert into public.cms_courses(id, slug, code, name, status) select 'e2e-wno', '${slug}', '${courses[0].code}', '${courses[0].name.replace(/'/g, "''")}', 'Published'
+    insert into public.cms_courses(id, slug, code, name, status) select 'e2e-wno${ownId}', '${slug}', '${courses[0].code}', '${courses[0].name.replace(/'/g, "''")}', 'Published'
       where not exists (select 1 from public.cms_courses where slug = '${slug}');
     set session_replication_role = origin;
     select id from public.cms_courses where slug = '${slug}' order by id limit 1;`).split("\n").pop()!;

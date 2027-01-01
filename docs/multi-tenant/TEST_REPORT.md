@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 863 tests: 834 passed, 3 failed, 0 blocked, 26 not run; 386 of them mocked.
+Totals: 867 tests: 838 passed, 3 failed, 0 blocked, 26 not run; 387 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -64,6 +64,9 @@ Totals: 863 tests: 834 passed, 3 failed, 0 blocked, 26 not run; 386 of them mock
 | all | - | Order test: an empty copy of main filled with made-up rows, then the 63 migrations of this branch in order | PASS | 63 of 63 ran, no row lost, 4,843 rows belong to SLIT, 0 without an owner |
 | all 3 RTOs | - | Final code: isolation check and desktop-check on the BRANCH | PASS | 23 of 23; every line of desktop-check |
 | all | - | Final code: connections-mock (Stripe Connect, Microsoft, staff and signing mail, parent's link) | PASS (MOCKED) | every line passed; nothing left the computer |
+| all | - | Last run: every migration on an empty lab, then the order test, then all 34 database suites | PASS | 1,400 migrations of main and 63 of this branch, no error; order test passed; 33 suites pass entirely (continuous_enrolment 839 of 839), phase2_authorization_red 585 of 586 (case 117, main too) |
+| all | - | Last run: type-check, lint, build, offline scripts, deno check, merge order, AVETMISS and business-rule gates, secret scan | PASS | every command exit 0; deno check 64 of 64; 19 offline scripts; main not moved (6d8fc202) |
+| all | - | Last run: isolation check, desktop-check, connections-mock | PASS (MOCKED) | isolation 23 of 23 on the BRANCH; the other two all passed in the lab |
 
 ## Security
 | RTO | Role | Test | Result | Evidence |
@@ -92,6 +95,7 @@ Totals: 863 tests: 834 passed, 3 failed, 0 blocked, 26 not run; 386 of them mock
 | All | 7 kinds of sign-in and visitor | Second round, final code: every database function called with another RTO's ids | PASS | Lab copy of the BRANCH with migration 20270302300000: 1,976 functions, about 20,400 calls a role; trainer, student, agent, visitor and a suspended RTO's Admin 0 hits; the other hits read one by one: the caller's own second organisation, the person who belongs to both, or what SLIT shows anyone at its address; control run 643 hits, so the check can see leaks |
 | all 3 RTOs | visitor and 12 sign-ins | Second round, final code: every table read through the database API at every address | PASS | 4,396 requests for each sign-in; only official lists, the public website's content and the caller's own organisation's rows came back |
 | all 3 RTOs | every sign-in and visitor | Third round on the final code: files, lists, search, exports, functions, signed links, suspended and removed members | PASS | BRANCH: 71 combinations of files, 0 of another organisation; tables and functions as in the second round; the only foreign names are those SLIT's demo Admin may see as a member of Harbour |
+| all 3 RTOs | every sign-in and visitor | Last run: files, lists, search, exports, live updates, every edge function action, every table at every address | PASS | BRANCH: 71 combinations of files, 0 of another organisation; 7,156 search requests; 312 actions a role; 71,296 table requests; what was found is official lists, the caller's own rows, or the one demo person who belongs to both |
 
 ## At once
 | RTO | Role | Test | Result | Evidence |
@@ -1159,6 +1163,7 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | An RTO Manager who is not an Admin saw Invoices in the menu, and the page was refused | yes | yes |
 | Settings asked two things an Editor may not read each time it opened (minor, nothing shown) | yes | yes |
 | Moving an application to the newest documents right after opening the form could stop with "could not be completed" on a slow server, because the same documents were prepared twice at once; pressing Send again worked (minor) | yes | yes |
+| An induction started after 10 pm proposed an end time of the next morning on the same day, and then refused its own proposal | yes | yes |
 
 ## Later
 

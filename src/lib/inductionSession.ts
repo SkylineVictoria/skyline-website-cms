@@ -91,6 +91,11 @@ export function hhmmOf(value: string | Date): string {
 export function defaultSessionEnd(now: Date = new Date()): string {
   return hhmmOf(new Date(now.getTime() + 2 * 60 * 60 * 1000));
 }
+/** The day of that end time: tomorrow when the session starts after 10 pm. */
+// rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): follows the end time above; no value of its own.
+export function defaultSessionEndDay(now: Date = new Date()): string {
+  return isoDay(new Date(now.getTime() + 2 * 60 * 60 * 1000));
+}
 
 /**
  * INDUCTION-NO-PLACE (owner 2026-12-15): times on the induction screens read in 12-hour form ("2:30 PM"); stored as before.

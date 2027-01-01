@@ -3665,6 +3665,8 @@ test("Inductions › Students: earliest first with overdue, Remind (one hub emai
     values (((public.course_intake_today() + 3) + time '10:00') at time zone 'Australia/Melbourne', ((public.course_intake_today() + 3) + time '12:00') at time zone 'Australia/Melbourne',
       '${admin.id}', 'E2E Admin', 'IST${tag} session') returning id`).split("\n")[0];
   sql(`insert into public.induction_session_expected(session_id, application_id) values ('${session}', '${booked}')`);
+  // closed before it began, at the same hour and earlier in the list: nobody is added to it
+  sql(`insert into public.induction_sessions(starts_at, ends_at, ended_at, started_by, started_by_name, name) select starts_at - interval '5 minutes', ends_at, now(), started_by, started_by_name, 'IST${tag} closed' from public.induction_sessions where id = '${session}'`);
   const sentFor = (id: string) => sql(`select (select count(*) from public.enrollment_application_status_history where application_id = '${id}' and action_key = 'induction_reminder') || '|'
     || (select count(*) from public.notification_deliveries where application_id = '${id}' and hub_message_id is not null) || '|'
     || (select count(*) from public.comm_messages m join public.notification_deliveries d on d.hub_message_id = m.id where d.application_id = '${id}' and m.template_key = 'induction_reminder')`);

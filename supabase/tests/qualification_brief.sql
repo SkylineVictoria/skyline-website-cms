@@ -14,7 +14,7 @@ create function pg_temp.rto_files() returns void language sql as $rto$ insert in
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(318);
+select plan(320);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 -- SLIT's day is Melbourne's: from 13:00 UTC it is already tomorrow there, so the dates below never come from the server's own clock (current_date).
@@ -1175,6 +1175,15 @@ select is((select s.backdated::text || '|' || (s.ended_at is null)::text || '|' 
            || (select count(*) from public.induction_session_expected e where e.application_id = a.id)::text
            from public.induction_sessions s, public.enrollment_applications a where s.id = pg_temp.v('mv3') and a.id = 'b8000000-0000-0000-0000-000000000003'),
   'false|true|true|awaiting_induction|1', 'INDUCTION-MOVE a future date makes a Scheduled session; the student is expected only there; the status stays');
+-- 20270302310000: a session closed before it began is not offered and takes nobody
+select pg_temp.put('mvc', gen_random_uuid()::text);
+insert into public.induction_sessions(id, starts_at, ends_at, ended_at, started_by, started_by_name, name)
+  select pg_temp.v('mvc'), s.starts_at, s.ends_at, now(), 'a8000000-0000-0000-0000-000000000001', 'QB Admin (Admin)', 'ZZ closed early' from public.induction_sessions s where s.id = pg_temp.v('mv3');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select string_agg(x->>'id', ',') from jsonb_array_elements(public.induction_move_options('b8000000-0000-0000-0000-000000000011', public.course_intake_today() + 2)->'onDay') x), pg_temp.v('mv3')::text,
+  'INDUCTION-MOVE a session closed before it began is not offered; the open one at the same hour is');
+select is(pg_temp.probe(format($$select public.induction_student_move('b8000000-0000-0000-0000-000000000003', '%s', '%s', null, null, null, 'ZZ')$$, pg_temp.v('mv3'), pg_temp.v('mvc'))),
+  'refused: This induction session was closed before it started. Choose another session, or a new one.', 'INDUCTION-MOVE ...and a move into it is refused');
 -- INDUCTION-SESSIONS-PAGE (20261221110000): LMS › Inductions reads the sessions a page at a time; search and the date range in the database
 select pg_temp.as_postgres();
 insert into public.induction_sessions(starts_at, ends_at, ended_at, started_by, started_by_name, name)

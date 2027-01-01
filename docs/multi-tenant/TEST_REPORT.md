@@ -3,7 +3,7 @@
 One line per test. PASS means the result itself was checked, not that a page opened. MOCKED means an outside service was replaced by a stand-in.
 Check again: docs/multi-tenant/TEST_PROGRESS.md says how each step is run. The list of everything in the app is TEST_CHECKLIST.md.
 
-Totals: 120 tests: 117 passed, 3 failed, 0 blocked, 0 not run; 1 of them mocked.
+Totals: 121 tests: 118 passed, 3 failed, 0 blocked, 0 not run; 1 of them mocked.
 
 ## Automatic tests
 | RTO | Role | Test | Result | Evidence |
@@ -89,6 +89,7 @@ Totals: 120 tests: 117 passed, 3 failed, 0 blocked, 0 not run; 1 of them mocked.
 | RTO | Role | Test | Result | Evidence |
 |---|---|---|---|---|
 | lab | system | continuous_enrolment on the quicker placement (20270302110000) | PASS | 837/837, run 3 times so far |
+| all | - | After migration 20270302310000: all 34 database suites on fresh copies | PASS | 2,500+ cases; only the known case 117 of phase2_authorization_red differs, as on main |
 
 ## At once
 | RTO | Role | Test | Result | Evidence |
@@ -329,3 +330,4 @@ Tests whose expected answer was changed, with the owner's decision that asked fo
 | Two template editors showed SLIT's address, phone, numbers and legal name as sample values to every organisation | yes | no |
 | A student under 18 who had signed was still told to sign, and not where to name their parent | yes | yes |
 | An organisation that had not set a logo and web address in the invitation rule could not send the student invitation or the parent's link | yes | no |
+| Add to session could put a student into an induction session that had been closed before it began, so they stayed Not in a session | yes | yes |

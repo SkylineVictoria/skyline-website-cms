@@ -465,7 +465,7 @@ const routes: RouteObject[] = [
           // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Menu › Document Studio, Admins only; no configurable value.
           { path: "studio", element: <RequireAdmin><StudioPage /></RequireAdmin> },
           { path: "finance/payments", element: <FinancePaymentsPage /> },
-          { path: "finance/invoices", element: <FinanceInvoicesPage /> },
+          { path: "finance/invoices", element: <RequireAdmin><FinanceInvoicesPage /></RequireAdmin> },
           // ACM (client 2026-12-10): Finance › Commissions (like Payments: any CMS user opens it, the finance roles act; the database checks every action).
           { path: "finance/commissions", element: <FinanceCommissionsPage /> },
           // PAYMENT-PLANS (owner 2026-12-07): Finance › Payment plans (admins).

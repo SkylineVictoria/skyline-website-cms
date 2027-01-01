@@ -43,16 +43,19 @@ export default function EventRecipients({ tenantId }: { tenantId: string | null 
   }, [tenantId]);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
+  const may = !!state; // the two below are asked only by somebody the section opens for
   useEffect(() => {
+    if (!may) return;
     void supabase.rpc("notification_attachment_state", { p_tenant: tenantId }).then(({ data }) => {
       const mode = (data as { submissionPdf?: string } | null)?.submissionPdf;
       if (mode === "attach" || mode === "link") setPdfMode(mode);
     });
-  }, [tenantId]);
+  }, [tenantId, may]);
 
   useEffect(() => {
+    if (!may) return;
     void supabase.rpc("notification_invalid_recipients", { p_tenant: tenantId }).then(({ data }) => { if (Array.isArray(data)) setInvalid(data as typeof invalid); });
-  }, [tenantId]);
+  }, [tenantId, may]);
 
   const savePdfMode = async (mode: "attach" | "link") => {
     setBusy("pdf"); setPdfError("");

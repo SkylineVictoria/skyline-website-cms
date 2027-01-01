@@ -440,12 +440,17 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
         adminSignature: method === "saved" ? { kind: "saved" } : method === "drawn" ? { kind: "drawn", png: png ?? "", save } : { kind: "typed", name: adminName.trim() } };
       if (approve || combined) {
         const r = await approveAgency(input);
+        // an agency that was switched off stays off until somebody presses Activate & invite: say that, not that it is active
+        // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): an agency switched off stays off until Activate & invite, as the database decides; no value of its own.
+        const now = r.agencyStatus === "Active" ? `${agencyName} is active` : `${agencyName} is ready: press Activate & invite to make it active`;
         if (r.combined) {
           const issued = r.issued;
-          await onSent(r.warning ?? (issued?.issued ? `Approved: ${agencyName} is active. The agreement ${row.agent.name} signed is countersigned and issued${issued.emailed ? `; the completed copy was emailed to ${issued.to ?? row.agent.email}` : ""}${issued.invitations.length ? `; sign-in emails sent to ${issued.invitations.join(", ")}` : ""}.` : "Approved."));
+          // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the message after approving; no value of its own.
+          await onSent(r.warning ?? (issued?.issued ? `Approved: ${now}. The agreement ${row.agent.name} signed is countersigned and issued${issued.emailed ? `; the completed copy was emailed to ${issued.to ?? row.agent.email}` : ""}${issued.invitations.length ? `; sign-in emails sent to ${issued.invitations.join(", ")}` : ""}.` : "Approved."));
           return;
         }
-        await onSent(r.warning ?? (r.agreement?.sent ? `Approved: ${agencyName} is active. Agent agreement sent to ${row.agent.email} (${r.agreement.reference}); sign-in emails go out when it is signed.` : r.agreement?.warning ?? "Approved; the agreement was created but not emailed."));
+        // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the message after approving, as the agency's state is; no value of its own.
+        await onSent(r.warning ?? (r.agreement?.sent ? `Approved: ${now}. Agent agreement sent to ${row.agent.email} (${r.agreement.reference}); sign-in emails go out when it is signed.` : r.agreement?.warning ?? "Approved; the agreement was created but not emailed."));
         return;
       }
       const r = await sendAgentAgreement(input);

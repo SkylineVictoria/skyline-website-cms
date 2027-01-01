@@ -22,9 +22,14 @@ export function approvalGist(summary: string | null | undefined): ApprovalGist {
   let who: string | null = null; let course: string | null = null; let change = "";
   const plan = /^Library plan "(.+?)" v\d+: ([A-Z]{2,}[A-Z0-9]*\d[A-Z0-9]*)/.exec(full);
   const move = /^Move (.+?) \(([^)]*)\) from (.+?) to (.+?)\.(?:\s|$)/.exec(full);
-  const forWhom = /\bfor (.+?) \(([^)]*)\)/.exec(full);
+  const forWhom = /\bfor ([^:]+?) \(([^)]*)\)/.exec(full);
+  const single = /^(?:Credit note|Write off|Reverse|Bring a friend credit|Custom fee to charge|Waiver of|Reversal of|Commission change|Charge)\b[^:]*? for ([^:()]+?): /.exec(full)
+    ?? /^Refund \S+: -?\$[\d,.]+ to (.+?)\. /.exec(full) ?? /^Refund exception: (.+?)(?: · |\. )/.exec(full) ?? /^Refer (.+?)'s debt to an external agency: /.exec(full);
   if (plan) { who = plan[1]; course = plan[2]; }
   else if (move) { who = move[1]; change = `${move[3]} → ${move[4]}`; }
+  // a credit note, write-off, fee, refund or debt names the person without a course
+  else if (single) { who = single[1].trim(); const sum = new RegExp(MONEY).exec(full.slice(0, single.index + single[0].length)); const why = full.slice(single.index + single[0].length).trim();
+    change = [sum ? dollars(cents(sum[0])) : "", why].filter(Boolean).join(" · "); if (change.length > 90) change = `${change.slice(0, 89).trimEnd()}…`; }
   else if (forWhom) { who = forWhom[1]; course = forWhom[2].split(",").pop()!.trim() || null; }
 
   if (!change) {

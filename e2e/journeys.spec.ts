@@ -164,6 +164,58 @@ test.describe("Journeys from start to finish", () => {
     } finally { if (noLogo) sql(`update public.cms_settings set logo = '' where tenant_id = '${rtoOf()}'`); }
   });
 
+  test("credit note: drafted by an Admin, approved by the CEO, then the invoice asks for less and the number is this organisation's own", async ({ page }) => {
+    test.setTimeout(240_000); const admin = await createAdmin("credit-journey"), pupil = await enrolled("credit-journey"), n = String(Date.now()).slice(-7), box = () => page.getByRole("dialog").last();
+    sql(`insert into public.cms_permissions(user_id, permission, granted_by) values ('${admin.id}', 'finance.ceo', '${admin.id}') on conflict do nothing`);
+    sql(`set session_replication_role = replica; insert into public.student_invoices(student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind, tenant_id)
+      select student_id, id, course_id, 'ZZC-${n}', current_date, current_date + 14, 'aud', 50000, 0, 50000, 'manual', 'tuition', tenant_id from public.intake_enrolments where student_id = '${pupil.student}';
+      insert into public.student_invoice_items(invoice_id, description, unit_cents, total_cents) select id, 'Made-up tuition', 50000, 50000 from public.student_invoices where invoice_number = 'ZZC-${n}'`);
+    await signInAsAdmin(page, admin.email); await page.goto("/admin/finance/payments?view=credit_notes"); await page.getByTestId("credit-note-new").click({ timeout: 45_000 });
+    await box().getByPlaceholder("Find a student").or(box().getByLabel("Find a student")).first().fill(pupil.name); await box().getByRole("button").filter({ hasText: pupil.name }).first().click(); await box().getByTestId("picker-choice").first().click();
+    await box().getByTestId("credit-note-invoice").selectOption({ index: 1 }); await box().getByTestId("credit-note-amount").fill("200"); await box().locator("textarea").first().fill("Made-up: charged too much"); await box().getByTestId("credit-note-save-submit").click();
+    const note = (col: string) => sql(`select ${col} from public.finance_credit_notes where student_id = '${pupil.student}'`); await expect.poll(() => note("status"), { timeout: 30_000 }).toBe("pending"); expect(sql(`select balance_cents from public.student_invoices where invoice_number = 'ZZC-${n}'`)).toBe("50000");
+    await page.goto("/admin/finance/payments?view=approvals"); await expect(page.getByTestId("approval-row").filter({ hasText: pupil.name }).first()).toContainText("$200"); await page.getByTestId("approval-row").filter({ hasText: pupil.name }).first().click({ timeout: 30_000 }); await box().getByTestId("approval-approve").click();
+    await expect.poll(() => sql(`select credited_cents || ' ' || balance_cents from public.student_invoices where invoice_number = 'ZZC-${n}'`), { timeout: 30_000 }).toBe("20000 30000"); expect(note("status")).toBe("applied");
+    if (words("SLIT") !== "SLIT") expect(note("number")).not.toMatch(/^SLIT|^SL-/); await page.goto("/admin/finance/payments?view=credit_notes"); await expect(page.getByTestId("credit-notes-table")).toContainText(note("number"), { timeout: 30_000 }); await snap(page, "journey-credit-note");
+  });
+
+  test("RTO Manager: every page of the menu opens with its own content, no error, no other organisation's name", async ({ page }) => {
+    test.setTimeout(420_000); const links = new Set<string>(), who = await createAdmin("manager-walk"); sql(`update public.cms_users set role = 'Editor', rto_manager = true where auth_user_id = '${who.id}'`);
+    const bad: string[] = []; page.on("response", (r) => { if (r.status() >= 400 && /\/rest\/v1\/|\/functions\/v1\//.test(r.url())) bad.push(`${new URL(page.url()).pathname} ${r.status()} ${r.url().split("/v1/")[1].slice(0, 90)}`); }); page.on("pageerror", (e) => bad.push(`${page.url()} ${e.message.slice(0, 120)}`));
+    await signInAsAdmin(page, who.email); await page.goto("/admin"); await expect(page.locator("aside a, nav a").first()).toBeVisible({ timeout: 45_000 });
+    // one group is open at a time: open each and read its links
+    const groups = page.locator("aside button[aria-expanded]"), read = async () => { for (const a of await page.locator("aside a[href^='/admin']").all()) links.add((await a.getAttribute("href"))!); }; await read();
+    for (let i = 0; i < await groups.count(); i++) { if ((await groups.nth(i).getAttribute("aria-expanded")) === "false") { await groups.nth(i).click(); await page.waitForTimeout(250); } await read(); }
+    expect(links.size).toBeGreaterThan(20); const empty: string[] = [];
+    for (const href of links) {
+      await page.goto(href); await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined); const text = await page.locator("main").innerText({ timeout: 30_000 }).catch(() => "");
+      if (text.trim().length < 20 || /Something went wrong|could not be loaded|not available to you/i.test(text)) empty.push(`${href}: ${text.slice(0, 80)}`); if (words("SLIT") !== "SLIT" && /\bSLIT\b|Skyline Institute/.test(text)) empty.push(`${href}: names SLIT`);
+    }
+    expect(empty).toEqual([]); expect(bad).toEqual([]);
+  });
+
+  test("certificate: issued when every unit is done, its PDF signed and stored, seen by the student, checked by a visitor at this address and at no other", async ({ page, browser }) => {
+    test.setTimeout(240_000); const admin = await createAdmin("cert-journey"), pupil = await enrolled("cert-journey"), n = String(Date.now()).slice(-6);
+    sql(`update public.cms_users set rto_manager = true where auth_user_id = '${admin.id}'; update public.cms_certificate_templates set signer_name = coalesce(signer_name, 'Made-up Principal') where is_default and tenant_id = '${rtoOf()}'`);
+    sql(`set session_replication_role = replica; update public.enrollment_students set details = details || '{"usi_exemption":"INTOFF"}'::jsonb where id = '${pupil.student}';
+      insert into public.cms_course_units(id, course_id, code, name) select 'zzk-${n}', course_id, 'ZZK${n}', 'Made-up finished unit' from public.intake_enrolments where student_id = '${pupil.student}';
+      insert into public.intake_units(intake_id, unit_id, start_date, end_date) select intake_id, 'zzk-${n}', current_date - 20, current_date - 5 from public.intake_enrolments where student_id = '${pupil.student}'`);
+    const done = () => sql(`set session_replication_role = replica; insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, actual_start_date, actual_end_date, outcome_code, tenant_id) select intake_id, 'zzk-${n}', student_id, course_id, current_date - 20, current_date - 5, '20', tenant_id from public.intake_enrolments where student_id = '${pupil.student}'`);
+    await signInAsAdmin(page, admin.email); await page.goto("/admin/lms/completion"); await expect(page.getByTestId("certificates-screen")).toBeVisible({ timeout: 45_000 });
+    await page.getByTestId("certificates-search").fill(pupil.name); await expect(page.getByText("Nobody").first()).toBeVisible({ timeout: 30_000 }); await expect(page.getByTestId("ready-row")).toHaveCount(0); // not before the unit is done
+    done(); await page.goto("/admin/lms/completion"); await page.getByTestId("certificates-search").fill(pupil.name); await page.getByTestId("ready-row").filter({ hasText: pupil.name }).getByTestId("issue-certificate").click({ timeout: 45_000 });
+    const drawer = page.getByTestId("issue-certificate-drawer"); await expect(drawer.getByTestId("certificate-preview-download")).toBeVisible({ timeout: 60_000 }); await snap(page, "journey-certificate-preview"); await drawer.getByRole("button", { name: /^Issue/ }).click();
+    const cert = (col: string) => sql(`select ${col} from public.course_completions where student_id = '${pupil.student}'`); await expect.poll(() => cert("kind"), { timeout: 30_000 }).toBe("certificate");
+    await expect.poll(() => sql(`select count(*) from public.course_completion_files f join public.course_completions c on c.id = f.completion_id where c.student_id = '${pupil.student}'`), { timeout: 60_000 }).toBe("1");
+    const number = cert("certificate_no"), code = cert("verify_code"); if (words("SLIT") !== "SLIT") expect(number).not.toMatch(/^SLIT|^SL-/);
+    await page.goto("/admin/lms/completion?tab=issued"); await page.getByTestId("certificates-search").fill(pupil.name); await expect(page.getByTestId("issued-row").filter({ hasText: number })).toBeVisible({ timeout: 30_000 }); await snap(page, "journey-certificate-issued");
+    const student = await (await browser.newContext()).newPage(); await signInThroughTheForm(student, pupil.email); await readNotice(student); await student.goto("/agency/certificates"); await expect(student.locator("main")).toContainText(cert("course_code"), { timeout: 30_000 }); await student.getByTestId("certificate-view").first().click(); await expect(student.locator("body")).toContainText(number, { timeout: 60_000 });
+    const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await visitor.goto(`/verify/${code}`); await expect(visitor.getByTestId("verify-result")).toContainText(number, { timeout: 30_000 }); await snap(visitor, "journey-certificate-check");
+    if (words("SLIT") !== "SLIT") await expect(visitor.locator("body")).not.toContainText(/\bSLIT\b|Skyline/);
+    await visitor.goto("/verify/ABCD-EFGH-JKLM"); await expect(visitor.getByTestId("verify-not-found")).toBeVisible({ timeout: 30_000 });
+    await student.context().close(); await visitor.context().close();
+  });
+
   test("classes: a trainer finishes yesterday's and today's register on a phone; the student sees the marks and the next class; staff see the same day", async ({ page, browser }) => {
     test.setTimeout(240_000); const admin = await createAdmin("class-journey"), pupil = await enrolled("class-journey"), n = String(Date.now()).slice(-6), trainer = `zz.class.${n}@example.test`, login = await createAuthUser(trainer);
     sql(`set session_replication_role = replica; insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${login}', 'Zz', 'Classtrainer', '${trainer}', 'active');

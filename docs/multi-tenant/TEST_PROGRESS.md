@@ -1,13 +1,17 @@
-# Test progress (started 31 December 2026)
+# Test progress (31 December 2026 to 1 January 2027)
 
 Resume here after an interruption: do the first step that is not DONE; do not repeat what TEST_REPORT.md already lists as PASS.
 
 | Step | State | Notes |
 |---|---|---|
 | 0 Prepare | DONE | Restore point outside the repo: `C:\Users\goura\Skyline-Backups\multi-tenant-20261231c` |
-| 1 Automatic tests | DONE once | the chatbot acceptance test and the order test are left; everything runs once more in step 6 |
-| 2 Browser tests and the 11 journeys | IN PROGRESS | SLIT done in the lab; left: Harbour and Outback, the screens of employee, agency, student, guardian and platform |
-| 3 Security between RTOs | DONE once | left: changed web addresses through the screens; runs once more in step 6 |
+| 1 Automatic tests | DONE | one known case: phase2_authorization_red 117, the same on main |
+| 2 Browser tests and the 11 journeys | DONE | SLIT, Harbour and Outback in the lab; every screen of every role on the BRANCH |
+| 3 Security between RTOs | DONE | three rounds |
 | 4 Speed and simultaneous use | DONE | |
-| 5 Desktop app | IN PROGRESS | cargo test done; left: the live checks with the lab build |
-| 6 Fix and retest | IN PROGRESS | faults are fixed as they are found; the full second run is left |
+| 5 Desktop app | DONE | not tried: updating from 1.0.6 to a signed 1.1.0 |
+| 6 Fix and retest | IN PROGRESS | all faults that were found are fixed; the last complete run is going on |
+
+How to run each step again: `supabase/tests` on a fresh lab; `npx playwright test` with `E2E_RTO=slit`, `harbour` or `outback` after `scripts/multi-tenant/lab-rto.sql`; `node scripts/multi-tenant/isolation-check.mjs`, `desktop-check.mjs`, `connections-mock.ts`, `check-merge-order.mjs`, `order-test.mjs`.
+
+What is mocked, and what is still between this and real organisations: TEST_REPORT.md ("MOCKED") and CUTOVER_AND_ROLLBACK.md.

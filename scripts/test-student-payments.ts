@@ -187,6 +187,15 @@ test("approval rows: student, course and the change in one line", async () => {
   assert.deepEqual([lib.who, lib.course, lib.change], ["monthly", "AUR40226", "5 × $2,000 monthly"]);
   const move = g.approvalGist("Move ZZ STUDENT (SLIT-2026-0286) from ZZ TEST Agency (ACM) to PURVA. Reason: asked");
   assert.deepEqual([move.who, move.change], ["ZZ STUDENT", "ZZ TEST Agency (ACM) → PURVA"]);
+  // MULTI-TENANT: the approver sees whose money it is and how much, also without a course
+  const said = (t: string) => { const x = g.approvalGist(t); return `${x.who}|${x.course}|${x.change}`; };
+  assert.equal(said("Credit note (correction) $200.00 on invoice ZZC-1 for Zz Credit: charged too much"), "Zz Credit|null|$200 · charged too much");
+  assert.equal(said("Credit note (conditional waiver) $50.50 on invoice ZZC-1 for Zz Credit: waived for hardship (proof seen)"), "Zz Credit|null|$50.50 · waived for hardship (proof seen)");
+  assert.equal(said("Write off $300.00 for Zz Debt: cannot be found"), "Zz Debt|null|$300 · cannot be found");
+  assert.equal(said("Waiver of Replacement card $20.00 for Zz Fee: lost in the post"), "Zz Fee|null|$20 · lost in the post");
+  assert.equal(said("Refund OBT-RF-000001: $600.00 to Zz Finance. Rule followed"), "Zz Finance|null|$600 · Rule followed");
+  assert.equal(said("Refund exception: Zz Started · ZJ1. Student has started (induction completed). family reasons").split("|")[0], "Zz Started");
+  assert.equal(said("Refer Zz Debt's debt to an external agency: third reminder"), "Zz Debt|null|third reminder");
   assert.equal(g.approvalGist(null).change, "—");
   assert.equal(g.melbourneDay("2026-12-21T14:30:00Z"), "2026-12-22");
 });

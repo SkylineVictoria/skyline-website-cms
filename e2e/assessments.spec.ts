@@ -711,6 +711,20 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
   await expect(page.getByTestId("overall-outcome")).toHaveText("Not Yet Competent", { timeout: 30_000 });
   await page.getByTestId("show-workbook").click();
   await expect(page.getByTestId("stamped-workbook").locator("[data-pdf-page='17']")).toBeAttached({ timeout: 60_000 });
+
+  // MULTI-TENANT: an Admin does the office use through the screen; only then is the result final for the student, with its own stored copy
+  sql(`set session_replication_role = replica; update public.cms_course_units set slit_hours = coalesce(slit_hours, 20), field_of_education_code = coalesce(field_of_education_code, '040301'), vet_flag = coalesce(vet_flag, true) where id = (select unit_id from public.asm_office_use where student_id = '${studentOf2}' and status = 'awaiting')`); // as onboarding the unit asks for
+  sql(`insert into public.locations(name, address, tenant_id) select 'Made-up campus', '12 Hunter Street, Newcastle NSW 2300', '${rtoOf()}' where not exists (select 1 from public.locations where tenant_id = '${rtoOf()}' and is_active)`);
+  const office = await createAdmin("office-use"); await signInStaff(page, office.email, "/admin/assessments?tab=office-use");
+  await page.getByTestId("office-use-q").fill(student.email); await page.getByTestId("office-use-row").first().getByTestId("office-use-open").click({ timeout: 30_000 });
+  const box = page.getByTestId("office-use-dialog"); await expect(page.getByTestId("office-use-submit")).toBeDisabled();
+  await box.getByTestId("office-initials").fill("EA"); await box.getByTestId("office-in-person").check(); await chooseDraw(box); await drawSignature(page, box);
+  const place = box.getByTestId("office-unit-location"); if (await place.count() && !(await place.inputValue())) await place.selectOption({ index: 1 });
+  await expect(page.getByTestId("office-use-submit")).toBeEnabled({ timeout: 10_000 }); await shot(page, "office-use"); await page.getByTestId("office-use-submit").click();
+  await expect.poll(() => sql(`select string_agg(status, ',') from public.asm_office_use where student_id = '${studentOf2}' and status <> 'superseded'`), { timeout: 30_000 }).toBe("done");
+  await expect.poll(() => sql(`select string_agg(kind, ',' order by kind) from public.asm_attempt_outputs where attempt_id = '${attempt2}'`), { timeout: 90_000 }).toBe("final,office_use");
+  expect(sql(`select pdf_sha256 from public.asm_attempt_outputs where attempt_id = '${attempt2}' and kind = 'final'`)).toBe(createHash("sha256").update(bytes).digest("hex"));
+  await signInStaff(page, student.email, base); await expect(page.getByTestId("overall-outcome")).toHaveText("Competent", { timeout: 30_000 }); await expect(page.getByTestId("result-finalising")).toHaveCount(0);
 });
 
 // ASM-THREE-ATTEMPTS (owner 2026-11-30): CPCCPD2012 (course CPC30620) assigned to a unit batch whose trainer is a non-aXcelerate staff member with

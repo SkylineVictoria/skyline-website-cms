@@ -179,7 +179,7 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
             {act.needsStart ? <Field label="Unit start date" required hint={`Not after the first attempt date${firstOnScreen ? ` (${dayText(firstOnScreen)})` : ""}; not in a term break.`}>
               <TextInput type="date" value={startDate} max={firstOnScreen || undefined} onChange={(e) => setStartDate(e.target.value)} data-testid="office-unit-start" /></Field> : null}
             {/* // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own. */}
-            {act.needsLocation ? <Field label="Delivery location" required hint="Suggested: the course's campus.">
+            {act.needsLocation ? <Field label="Delivery location" required hint={act.locations.length ? "Suggested: the course's campus." : "There is no delivery location yet. Add one in Learning Management System › Resources › Rooms, then open this again."}>
               <Select value={locationId} onChange={(e) => setLocationId(e.target.value)} data-testid="office-unit-location"><option value="">Choose…</option>
                 {act.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field> : null}
           </div> : null}
@@ -198,11 +198,11 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
             <input type="checkbox" className="mt-0.5" checked={inPerson} onChange={(e) => setInPerson(e.target.checked)} data-testid="office-in-person" />
             <span>I confirm the student was shown their result and advised of their appeal rights in person.</span></label>
           {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-          <Field label="Your signature" required><SignatureInput testId="office-signature" onChange={(v) => setSignature(v?.png ?? null)} /></Field>
+          <div><p className="mb-1.5 text-label font-medium text-foreground-800">Your signature<span className="ml-0.5 text-primary-600">*</span></p><SignatureInput testId="office-signature" onChange={(v) => setSignature(v?.png ?? null)} /></div>
           <Field label="Note (optional)"><TextArea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
         </> : null}
-        {error ? <p className="text-primary-700" role="alert">{error}</p> : null}
+        {error ? <p className="text-primary-700" role="alert" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>{error}</p> : null}
       </div>
     </Modal>
   );

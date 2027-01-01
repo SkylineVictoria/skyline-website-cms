@@ -697,11 +697,31 @@ test.describe("Fields of a document", () => {
 
     // a referee answers the new question on the ordinary signing page
     await expect.poll(() => sql(`select count(*) from public.agency_onboarding_referees where onboarding_id = '${onboarding}'`), { timeout: 60_000 }).toBe("2");
-    if (!sql(`select coalesce(string_agg(request_id::text, ','), '') from public.agency_onboarding_referees where onboarding_id = '${onboarding}' and position = 1`)) await call({ action: "agent_onboarding_send_referees", onboardingId: onboarding });
+    // the system sends the referee checks by itself after the signature; a lab without background calls is asked
+    const asked = () => sql(`select coalesce(string_agg(request_id::text, ','), '') from public.agency_onboarding_referees where onboarding_id = '${onboarding}' and position = 1`);
+    for (let i = 0; i < 20 && !asked(); i++) await page.waitForTimeout(1_000);
+    if (!asked()) await call({ action: "agent_onboarding_send_referees", onboardingId: onboarding });
     const refRequest = sql(`select request_id from public.agency_onboarding_referees where onboarding_id = '${onboarding}' and position = 1`);
     await p.goto("about:blank"); await p.goto(`/sign#t=${link(refRequest)}`);
     await expect(p.getByTestId("signer-added")).toContainText("Would you work with them again?", { timeout: 60_000 }); await expect(p.getByTestId("added-missing")).toBeVisible();
     await p.getByTestId("signer-added").getByLabel("Yes").check(); await expect(p.getByTestId("added-missing")).toHaveCount(0); await snap(p, "dynamic-referee-phone");
+    // MULTI-TENANT: the referee answers the rest of the form and signs it
+    for (const box of await p.locator("input[type=text][data-field]:visible").all()) if (!(await box.inputValue())) await box.fill("Made-up");
+    for (const box of await p.locator("label[data-field]:visible input[type=checkbox]").all()) if (!(await box.isChecked())) await box.check({ force: true });
+    const named = p.getByLabel("Your full name"); if (!(await named.inputValue())) await named.fill("Zz Referee 1"); await p.getByTestId("consent").check();
+    await p.getByRole("button", { name: "Sign document" }).last().click({ timeout: 30_000 });
+    await expect.poll(() => sql(`select status from public.agency_onboarding_referees where onboarding_id = '${onboarding}' and position = 1`), { timeout: 90_000 }).toBe("received"); await snap(p, "referee-signed");
+
+    // MULTI-TENANT: staff read the application and approve it: the agency is active with its countersigned agreement, both contacts can be invited
+    await page.goto(`/admin/agencies/${agency}?tab=onboarding`); await page.getByTestId("review-application").click({ timeout: 45_000 });
+    const approve = page.getByTestId("f04-review-approve");
+    await approve.click({ timeout: 30_000 }); await expect(page.getByTestId("approve-referees-warning")).toBeVisible({ timeout: 30_000 }); await snap(page, "agency-approve"); 
+    sql(`update public.agencies set status = 'Onboarding' where id = '${agency}'`); // as an agency added on the Agencies page is
+    await page.getByTestId("approve-agency-confirm").click({ timeout: 30_000 });
+    await expect.poll(() => sql(`select status from public.agencies where id = '${agency}'`), { timeout: 90_000 }).toBe("Active");
+    await expect(page.getByText(/is active/).first()).toBeVisible({ timeout: 90_000 }); await snap(page, "agency-approved");
+    await page.goto(`/admin/agencies/${agency}?tab=onboarding`); await expect(page.getByTestId("onboarding-status-line")).toContainText("Agreement signed", { timeout: 45_000 });
+    if (words("SLIT") !== "SLIT") await expect(page.locator("main")).not.toContainText(/\bSLIT\b/);
     reset();
   });
 });

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
@@ -12,7 +13,7 @@ type Conv = { id: string; kind: Kind; name: string; lastMessageAt: string | null
 type Person = { kind: Kind; ref: string; name: string; email: string | null; phone: string | null; detail: string; conversationId: string | null };
 const KIND: Record<Kind, string> = { student: "Student", agent: "Consultant", staff: "Staff", applicant: "Applicant", agency: "Agency", other: "Other" };
 const ICON: Record<string, string> = { email: "ri-mail-line", sms: "ri-message-2-line", whatsapp: "ri-whatsapp-line", note: "ri-sticky-note-line", teams: "ri-team-line" };
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "");
 
 /**
  * The one place to communicate: a chat button on every admin page opens a small panel with Conversations (everyone you have

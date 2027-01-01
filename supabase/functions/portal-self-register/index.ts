@@ -203,7 +203,7 @@ Deno.serve(forTenant(async (req) => {
       // The mobile matched the record (portal_self_register refuses otherwise). The code lands on a sign-in for this
       // email, made here without a password when there is none yet; the page sets the password once the code is right.
       if (!hasSignIn) {
-        const { error: createErr } = await admin.auth.admin.createUser({ email: email.value, email_confirm: true, user_metadata: { name: String(data?.name ?? displayName) } });
+        const { error: createErr } = await admin.auth.admin.createUser({ email: email.value, email_confirm: true, app_metadata: { password_pending: true }, user_metadata: { name: String(data?.name ?? displayName) } });
         if (createErr) return json({ error: "We could not prepare your account. Please try again shortly." }, 503);
       }
       const anon = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });

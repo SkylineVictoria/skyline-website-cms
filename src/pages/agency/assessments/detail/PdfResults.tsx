@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PdfPages from "@/components/signing/PdfPages";
@@ -61,10 +62,10 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
           : <p className={`mt-1 font-heading text-2xl font-bold ${competent ? "text-green-700" : "text-amber-800"}`} data-testid="overall-outcome">{competent ? "Competent" : "Not Yet Competent"}</p>}
         {finalising ? <p className="mt-1 text-sm text-foreground-700">Your trainer has finished marking. The office is checking it; your result appears here once that is done.</p> : null}
         {a.overallFeedback ? <p className="mt-1 whitespace-pre-wrap text-sm text-foreground-800">{a.overallFeedback}</p> : null}
-        {a.signoff ? <p className="mt-2 text-xs text-foreground-500">Signed off by {a.signoff.signerName} on {new Date(a.signoff.signedAt).toLocaleDateString("en-AU")}</p> : null}
+        {a.signoff ? <p className="mt-2 text-xs text-foreground-500">Signed off by {a.signoff.signerName} on {new Date(a.signoff.signedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</p> : null}
         {a.state === "returned" && nextOpen ? <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="resubmit">
           Your trainer has returned this attempt for resubmission. Attempt {a.attemptNo + 1} is open with your answers filled in. <Link to="?" className="font-semibold underline">Open attempt {a.attemptNo + 1}</Link></div> : null}
-      </> : <p className="mt-1 text-sm text-foreground-800" data-testid="submitted"><i className="ri-time-line mr-1 text-primary-600" aria-hidden="true" />Submitted{a.submittedAt ? ` on ${new Date(a.submittedAt).toLocaleDateString("en-AU")}` : ""}{receipt ? ` · receipt ${receipt}` : ""}. Your trainer is marking it.</p>}
+      </> : <p className="mt-1 text-sm text-foreground-800" data-testid="submitted"><i className="ri-time-line mr-1 text-primary-600" aria-hidden="true" />Submitted{a.submittedAt ? ` on ${new Date(a.submittedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}{receipt ? ` · receipt ${receipt}` : ""}. Your trainer is marking it.</p>}
       {a.snapshot ? <p className="mt-2 font-mono text-2xs text-foreground-400">Submission snapshot SHA-256 {a.snapshot.hash}</p> : null}
     </div>
 
@@ -113,7 +114,7 @@ function ResultNotice({ state, notifiedAt, finalising, legacy }: { state: string
   if (!line && !legacy) return null;
   return <div className={`${CARD} space-y-2`} data-testid="result-notice">
     {line ? <p className="text-sm text-foreground-800" data-testid={notifiedAt ? "result-notified" : "result-notice-pending"}><i className={`${notifiedAt ? "ri-mail-check-line" : "ri-time-line"} mr-1 text-primary-600`} aria-hidden="true" />{line}</p> : null}
-    {legacy ? <div className="rounded-xl border border-green-200 bg-green-50 p-3" data-testid="acknowledged"><p className="text-sm font-semibold text-green-800">Acknowledged by {legacy.signerName} on {new Date(legacy.signedAt).toLocaleDateString("en-AU")}</p>
+    {legacy ? <div className="rounded-xl border border-green-200 bg-green-50 p-3" data-testid="acknowledged"><p className="text-sm font-semibold text-green-800">Acknowledged by {legacy.signerName} on {new Date(legacy.signedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</p>
       <SignatureImage png={legacy.signaturePng} name={legacy.signerName} className="mt-1" /><p className="mt-1 text-xs text-green-800">Printed on the summary sheet for this attempt.</p></div> : null}
   </div>;
 }

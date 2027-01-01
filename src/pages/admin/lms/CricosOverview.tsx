@@ -3,13 +3,14 @@
 // (cms_courses.cricos_snapshot) the first time it is read and shown from the database after that. The register is called again only by
 // "Refresh from CRICOS"; if it does not answer, the stored copy stays. A course without a CRICOS code shows no CRICOS section.
 // rule-policy: technical course-register-once 2026-12-04 owner (COURSE-REGISTER-ONCE): register data read once and stored on the course; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, display, lookupCricos, type CricosFields, type CricosLocation, type CricosSnapshot } from "@/pages/admin/lib/cricos";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { saveRegisterSnapshot } from "@/pages/admin/lib/tga";
 
 type Entry = { fields: CricosFields; locations: CricosLocation[] };
-const savedOn = (at: string) => new Date(at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+const savedOn = (at: string) => new Date(at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 
 export default function CricosOverview({ courseId, cricosCode }: { courseId: string; cricosCode: string }) {
   const code = cricosCode.trim().toUpperCase();

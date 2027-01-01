@@ -84,12 +84,12 @@ export function toLocalInput(iso: string | null | undefined): string {
 }
 export function fromLocalInput(local: string): string | null {
   if (!local) return null;
-  // Melbourne offset for that wall time (AEST +10 / AEDT +11), found by probing.
+  // The organisation's own offset for that wall time ("GMT+11", "GMT+8", "GMT+9:30"), found by probing.
   const guess = new Date(`${local}:00+10:00`);
   const parts = new Intl.DateTimeFormat("en-AU", { timeZone: institutionTimeZone(), timeZoneName: "shortOffset" }).formatToParts(guess);
   const off = parts.find((p) => p.type === "timeZoneName")?.value ?? "GMT+10";
-  const m = off.match(/([+-]\d+)/); const hours = m ? Number(m[1]) : 10;
-  return new Date(`${local}:00${hours >= 0 ? "+" : "-"}${String(Math.abs(hours)).padStart(2, "0")}:00`).toISOString();
+  const m = off.match(/([+-])(\d+)(?::(\d\d))?/);
+  return new Date(`${local}:00${m ? `${m[1]}${m[2].padStart(2, "0")}:${m[3] ?? "00"}` : "+10:00"}`).toISOString();
 }
 export const STATE_LABEL: Record<string, string> = { draft: "In progress", submitted: "Submitted", marking: "Being marked", returned: "Returned", final: "Final", void: "Void" };
 export const OUTCOME_LABEL: Record<string, string> = { S: "Satisfactory", NYS: "Not Yet Satisfactory", C: "Competent", NYC: "Not Yet Competent" };

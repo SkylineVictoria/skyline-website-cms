@@ -4,6 +4,7 @@
 // After a change the running classes move, as on the old Term breaks screen.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): holidays and term breaks from the existing tables; no configurable value.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { inVictoria } from "@/lib/rto";
 import { useDataChanged } from "@/lib/liveData";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -184,7 +185,8 @@ export default function ResourcesHolidaysPage() {
       subtitle={loading ? "Loading…" : `${holidays.length} public holidays · ${shownBreaks.length} term breaks (${breakDays} days) in ${year}. No classes are held on these days.`}
       actions={canEdit ? <>
         {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-        <button type="button" className={ghostBtn} onClick={() => setVic(true)}><i className="ri-sparkling-2-line" aria-hidden="true" />Victorian school holidays</button>
+        {/* // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the Victorian school calendar is offered only to an organisation in Victoria. */}
+        {inVictoria() ? <button type="button" className={ghostBtn} onClick={() => setVic(true)}><i className="ri-sparkling-2-line" aria-hidden="true" />Victorian school holidays</button> : null}
         <button type="button" className={primaryBtn} onClick={() => newBreak()}><i className="ri-add-line" aria-hidden="true" />Add break</button></> : null} />
 
     <div className={`${surface} flex flex-wrap items-center gap-2 p-2`}>

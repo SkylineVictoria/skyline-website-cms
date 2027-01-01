@@ -3,6 +3,7 @@
 // MC-6: a course added with Add another course also says who added it, and an Admin / RTO Manager can cancel it when it was added by
 // mistake (Tentative, nothing paid, a reason).
 // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
+import { melDay } from "@/lib/annualReports";
 import { useCallback, useEffect, useState } from "react";
 import { cancelAddedCourse, formatQualificationDate, getQualification, type QualificationDetail } from "@/lib/qualification";
 import { useDataChanged } from "@/lib/liveData";
@@ -34,7 +35,7 @@ export default function CourseWaitingLine({ enrolmentId, onChanged }: { enrolmen
     {message ? <p className="flex items-start gap-2"><i className="ri-time-line mt-0.5" aria-hidden="true" /><span><b>Waiting:</b> {message}</span></p> : null}
     {added ? <div className="flex flex-wrap items-center justify-between gap-2 text-xs" data-testid="course-added">
       {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value. */}
-      <span>Added by {added.addedByName} on {formatQualificationDate(added.addedAt.slice(0, 10))}{added.note ? `: ${added.note}` : ""}. Its material fee waits for the signed offer (no link, email or reminder).</span>
+      <span>Added by {added.addedByName} on {formatQualificationDate(melDay(added.addedAt))}{added.note ? `: ${added.note}` : ""}. Its material fee waits for the signed offer (no link, email or reminder).</span>
       {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): a course added by mistake is cancelled only while Tentative and unpaid, with a reason; no configurable value. */}
       <Button size="sm" variant="outline" disabled={!added.canCancel} title={added.canCancel ? undefined : "Only a Tentative course with nothing paid, by an Admin or RTO Manager"}
         onClick={() => setCancelling(true)} data-testid="course-added-cancel">Cancel (added by mistake)</Button>

@@ -1,6 +1,7 @@
 // CAREER-WRITER (owner 2026-12-23: "allow student to select templates ... and download"): the resume PDF, built in the browser
 // from the career profile and the SLIT courses. Never prints date of birth, visa, passport, USI, gender or nationality (the profile never holds them).
 import { brandText } from "./brandText";
+import { nameAndTown } from "@/lib/rto";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import type { CareerProfile, SkylineFacts } from "./careerProfile";
 import { contactLines, shownCourses } from "./careerLines";
@@ -42,7 +43,7 @@ export function resumeBlocks(p: CareerProfile, s: SkylineFacts): { name: string;
     ...courses.map((k) => ({
       title: `${k.code} ${k.name}`,
       // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): resume wording; no configurable value.
-      sub: brandText(`Skyline Institute of Technology, Melbourne · ${k.status === "completed" ? `Completed ${year(k.end)}` : `Currently studying${k.end ? `, finishing ${year(k.end)}` : ""}`}`),
+      sub: `${nameAndTown()} · ${k.status === "completed" ? `Completed ${year(k.end)}` : `Currently studying${k.end ? `, finishing ${year(k.end)}` : ""}`}`,
       text: k.finishedUnits.length ? `Units completed include: ${k.finishedUnits.slice(0, 6).map((u) => u.name).join("; ")}.` : undefined,
     })),
     ...(p.education ?? []).filter((e) => e.title).map((e) => ({ title: e.title, sub: [e.place, e.years].filter(Boolean).join(" · "), text: e.note })),

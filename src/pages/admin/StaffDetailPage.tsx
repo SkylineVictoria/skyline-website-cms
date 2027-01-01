@@ -1,5 +1,5 @@
 import { moduleOn } from "@/lib/modules";
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { showName } from "@/lib/personName";
 import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
@@ -32,7 +32,7 @@ import { StaffStatusChange } from "@/pages/admin/components/hrms/StaffStatusPick
 
 const fullName = (e: EmployeeDetail) => showName([e.firstName, e.lastName].filter(Boolean).join(" ")) || e.email;
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
-const date = (value: string) => new Date(value).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+const date = (value: string) => new Date(value).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 
 /**
  * HRMS > Employees > one person. Someone still in onboarding (applied, document link sent, documents submitted, offer sent or signed)

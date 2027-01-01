@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usePortalAuth } from "../lib/portalAuthContext";
@@ -34,6 +35,6 @@ export default function ApplicationMessages({ applicationId }: { applicationId: 
     {role === "slit_admin" ? <label className="flex gap-2"><input type="checkbox" checked={internal} onChange={e => setInternal(e.target.checked)} />Internal reviewer note</label> : null}
     <button className="rounded border px-4 py-2" disabled={busy || !body.trim()} onClick={() => void send()}>Send message</button>
     {!loaded && !error ? <LoadingState variant="list" rows={2} label="Loading messages" /> : null}
-    <ul className="divide-y">{items.map(item => <li key={item.id} className="py-3"><p className="text-xs">{item.author_name} · {item.visibility === "internal" ? "Internal reviewer note" : "Agency message"} · {new Date(item.created_at).toLocaleString()}</p><p className="whitespace-pre-wrap">{item.body}</p></li>)}</ul>
+    <ul className="divide-y">{items.map(item => <li key={item.id} className="py-3"><p className="text-xs">{item.author_name} · {item.visibility === "internal" ? "Internal reviewer note" : "Agency message"} · {new Date(item.created_at).toLocaleString("en-AU", { timeZone: rtoZone() })}</p><p className="whitespace-pre-wrap">{item.body}</p></li>)}</ul>
   </section>;
 }

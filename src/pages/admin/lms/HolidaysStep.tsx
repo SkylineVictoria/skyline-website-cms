@@ -5,6 +5,7 @@
 // the same table as the Holidays page; the calendars are rebuilt around them when the step is finished.
 // rule-policy: technical holidays-step 2026-12-08 owner (HOLIDAYS-STEP): term breaks of the course; no configurable value.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { inVictoria } from "@/lib/rto";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { listHolidays, saveHoliday, deleteHoliday } from "@/lib/hrmsApi";
@@ -84,7 +85,8 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
     finally { setVicBusy(false); }
   };
   useEffect(() => {
-    if (rows === null || !from || autoTried.current === `${courseId}:${from}:${fillTo}`) return;
+    // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the Victorian school calendar is offered only to an organisation in Victoria.
+    if (!inVictoria() || rows === null || !from || autoTried.current === `${courseId}:${from}:${fillTo}`) return;
     autoTried.current = `${courseId}:${from}:${fillTo}`;
     // None of its own yet, or its own stop more than six months before the plan does: fill the rest (a break already there is kept).
     const own = rows.filter((r) => r.courseId === courseId).map((r) => r.endDate).sort();
@@ -156,7 +158,8 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
       <header className="flex items-center justify-between gap-2 border-b border-background-200 px-4 py-3">
         <h3 className="font-semibold text-foreground-950">Holidays and term breaks</h3>
         <span className="flex flex-wrap gap-2">
-        {from ? <button type="button" onClick={() => void fetchVic(rows ?? [])} disabled={busy || vicBusy || rows === null}
+        {/* // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the Victorian school calendar is offered only to an organisation in Victoria. */}
+        {from && inVictoria() ? <button type="button" onClick={() => void fetchVic(rows ?? [])} disabled={busy || vicBusy || rows === null}
           className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-700 hover:bg-background-100 disabled:opacity-50" data-testid="holiday-vic">
           <i className="ri-download-cloud-2-line" aria-hidden="true" />{vicBusy ? "Reading Victoria…" : "Get Victorian school holidays"}</button> : null}
         {!adding ? <button type="button" onClick={() => { setAdding(true); setError(""); }} disabled={busy}
@@ -185,7 +188,7 @@ export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, 
 
       {/* // rule-policy: technical holidays-from-victoria 2026-12-09 owner (HOLIDAYS-FROM-VICTORIA): wording only, no configurable value. */}
       {rows === null || (vicBusy && !shown.length) ? <p className="px-4 py-6 text-sm text-foreground-500">{rows === null ? "Reading the holidays…" : "Reading the Victorian school holidays…"}</p>
-        : !shown.length ? <p className="px-4 py-6 text-center text-sm text-foreground-500">No holidays yet. Classes run every week of the year.</p>
+        : !shown.length ? <p className="px-4 py-6 text-center text-sm text-foreground-500">No holidays yet. Classes run every week of the year.{inVictoria() ? "" : " Add your state's school holidays here if classes stop then."}</p>
         : <ul className="divide-y divide-background-100">
           {shown.map((r) => editing?.id === r.id ? <li key={r.id} className="grid gap-3 bg-primary-50/40 px-4 py-3 sm:grid-cols-[1fr_10rem_10rem]" data-testid="holiday-edit">
             <label className="text-xs font-semibold text-foreground-700">Name

@@ -573,7 +573,7 @@ reset role; update public.social_settings set ask_reviews_since = now() - interv
 alter table public.course_completions disable trigger user;
 insert into public.enrollment_students(id, agency_id, full_name, email) select ('5c000000-0000-0000-0000-000000000c0' || i)::uuid, (select id from public.agencies order by id limit 1), 'Zz Done ' || i, case when i <> 3 then 'zzdone' || i || '@example.invalid' end from generate_series(1, 4) i;
 set local session_replication_role = replica;
-insert into public.course_completions(student_id, enrolment_id, course_id, kind, certificate_no, student_name, course_name, issued_at) select ('5c000000-0000-0000-0000-000000000c0' || v.i)::uuid, gen_random_uuid(), (select id from public.cms_courses where tenant_id = current_setting('zz.slit')::uuid limit 1), v.k, 'ZZC' || v.i || v.k, 'x', 'Zz Course', now() - v.d
+insert into public.course_completions(tenant_id, student_id, enrolment_id, course_id, kind, certificate_no, student_name, course_name, issued_at) select current_setting('zz.slit')::uuid, ('5c000000-0000-0000-0000-000000000c0' || v.i)::uuid, gen_random_uuid(), (select id from public.cms_courses where tenant_id = current_setting('zz.slit')::uuid limit 1), v.k, 'ZZC' || v.i || v.k, 'x', 'Zz Course', now() - v.d
   from (values (1, 'certificate', interval '2 days'), (1, 'statement', interval '3 days'), (2, 'statement', interval '2 days'), (3, 'certificate', interval '2 days'), (4, 'certificate', interval '1 hour')) v(i, k, d);
 set local session_replication_role = origin; alter table public.course_completions enable trigger user;
 insert into public.social_stops(tenant_id, contact_hash) values (null, skyline_private.social_hash('zzdone2@example.invalid')) on conflict do nothing;

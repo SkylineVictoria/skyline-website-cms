@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -66,7 +67,7 @@ export default function PresetsManager({ onClose, inline = false }: { onClose?: 
           <tbody>{parts.map((p) => <tr key={p.id} className="border-t border-background-200 align-top" data-testid="preset-row">
             <td className="py-2 pr-3 font-medium">{p.name}</td><td className="pr-3 capitalize">{p.kind}</td>
             <td className="max-w-xs pr-3 text-xs text-foreground-600"><span className="line-clamp-2">{richPlainText(p.html).trim() || (/<img\b/i.test(p.html) ? "(picture)" : "(empty)")}</span></td>
-            <td className="pr-3 text-xs text-foreground-500">{new Date(p.updated_at).toLocaleDateString()}</td>
+            <td className="pr-3 text-xs text-foreground-500">{new Date(p.updated_at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</td>
             <td className="py-2 text-right"><div className="flex justify-end gap-2">
               <Button size="sm" variant="outline" disabled={busy} onClick={() => setDraft({ id: p.id, kind: p.kind, name: p.name, html: p.html })} data-testid="preset-edit">Edit</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove(p)} data-testid="preset-delete">Delete</Button>

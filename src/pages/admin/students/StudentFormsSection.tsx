@@ -2,6 +2,7 @@
 // Enrollment Form (the signed application PDF, View / Download, with its signing date) and, once the induction is done, the stored
 // induction forms (signed / completed in person, with their dates; they open in the record drawer over this screen).
 // rule-policy: technical induction-completes 2026-12-16 owner (INDUCTION-COMPLETES): a read-only list; the database decides what is listed.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
@@ -11,7 +12,7 @@ import type { ApplicationDetail } from "@/pages/agency/lib/portalApplications";
 import SignedApplicationCard from "@/pages/agency/components/SignedApplicationCard";
 import { openQualificationDocument } from "@/lib/qualification";
 
-const day = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
+const day = (v: string | null | undefined) => (v ? new Date(v).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "—");
 
 export default function StudentFormsSection({ studentId }: { studentId: string }) {
   const [data, setData] = useState<StudentFormDocuments | null>(null);

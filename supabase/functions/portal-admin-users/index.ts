@@ -110,7 +110,7 @@ async function deliverInvite(admin: any, anon: any, email: string, name: string,
   if (!(await sendAllowed("email", email, "auth_invite"))) return { error: heldBackMessage(email) }; // COMMS-TESTING-MODE
   const { error: inviteErr } = await admin.auth.admin.inviteUserByEmail(email, { data: { name }, redirectTo });
   if (!inviteErr) return { emailSent: true, existingIdentity: false, inviteLink: null as string | null };
-  const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name } });
+  const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, app_metadata: { password_pending: true }, user_metadata: { name } });
   if (createErr) return { error: createErr.message || inviteErr.message };
   const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: "recovery", email, options: redirectTo ? { redirectTo } : undefined });
   if (linkErr) return { error: linkErr.message };

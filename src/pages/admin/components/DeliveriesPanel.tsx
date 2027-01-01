@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { ruleNumber } from "@/lib/businessRules";
@@ -119,7 +120,7 @@ export default function DeliveriesPanel({ tenantId }: { tenantId: string }) {
           <ul className="divide-y divide-background-200">
             {data.recent.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                <span>{EVENT_LABEL[d.event] ?? d.event} · {d.recipient} · {new Date(d.at).toLocaleString()}</span>
+                <span>{EVENT_LABEL[d.event] ?? d.event} · {d.recipient} · {new Date(d.at).toLocaleString("en-AU", { timeZone: rtoZone() })}</span>
                 <Badge tone={STATE_TONE[d.state ?? ""] ?? "muted"}>{d.state}{d.errorCode ? ` (${d.errorCode})` : ""}</Badge>
               </li>
             ))}

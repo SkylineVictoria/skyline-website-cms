@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -102,7 +103,7 @@ export default function ConfigurationPanel({ tenantId }: { tenantId: string }) {
           <ul className="divide-y divide-background-200">
             {state.history.map((h) => (
               <li key={h.version} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
-                <span>v{h.version} <Badge tone={h.state === "published" ? "success" : "muted"}>{h.state === "published" ? "Current" : "Superseded"}</Badge> · {new Date(h.publishedAt).toLocaleString()} · {h.publishedBy ?? "system"}</span>
+                <span>v{h.version} <Badge tone={h.state === "published" ? "success" : "muted"}>{h.state === "published" ? "Current" : "Superseded"}</Badge> · {new Date(h.publishedAt).toLocaleString("en-AU", { timeZone: rtoZone() })} · {h.publishedBy ?? "system"}</span>
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void call("tenant_config_restore", { p_version: h.version }, `Version ${h.version} loaded as a draft`)}>Restore as draft</Button>
               </li>
             ))}

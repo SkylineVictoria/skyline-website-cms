@@ -122,7 +122,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
             <p className="text-sm font-medium text-foreground-900">{title} ({list.length})</p>
             <p className="text-xs text-foreground-500">{hint}</p>
             {list.length ? <ul className="mt-2 divide-y divide-background-200">{list.map((d) => <li key={`${d.row.id}:${d.kind}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
-              <span className="min-w-0 flex-1 truncate"><i className="ri-file-pdf-2-line mr-1 text-red-600" aria-hidden="true" />{d.label}<span className="text-xs text-foreground-500"> · {new Date(d.when).toLocaleDateString("en-AU")}</span></span>
+              <span className="min-w-0 flex-1 truncate"><i className="ri-file-pdf-2-line mr-1 text-red-600" aria-hidden="true" />{d.label}<span className="text-xs text-foreground-500"> · {new Date(d.when).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</span></span>
               <span className="flex shrink-0 gap-1">
                 {/* View opens the PDF in a new tab (inline); agency_onboarding_file checks the caller and never returns a certificate. */}
                 <Button size="sm" variant="ghost" icon="ri-eye-line" onClick={() => void onboardingFileUrl(d.row.id, d.kind).then((f) => setViewing({ url: f.url, name: f.name || `${d.label}.pdf`, revoke: true })).catch((e: Error) => push(e.message, "error"))} data-testid={`view-${d.kind}`}>View</Button>
@@ -155,7 +155,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
       {draft ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="onboarding-draft">
         <p className="font-medium">Not sent yet: nothing has been emailed to {draft.agent.name} ({draft.agent.email}).</p>
         <p className="mt-1">{brandText("Prepare the application: check and fill in the agency details, set the agreement's terms and, if you like, add the SLIT witness (the agency admin adds their own witness when signing). Then send it to the point of contact to sign once (application form and agreement together).")}
-          {draft.presendSavedAt ? ` Draft saved ${new Date(draft.presendSavedAt).toLocaleString()}.` : ""}</p>
+          {draft.presendSavedAt ? ` Draft saved ${new Date(draft.presendSavedAt).toLocaleString("en-AU", { timeZone: rtoZone() })}.` : ""}</p>
       </div> : null}
       {current?.stage === "application_sent" ? <OnboardingVersionMove key={current.id} onboardingId={current.id} onMoved={(m) => { push(m); void refresh(); }} /> : null}
       {current && !draft ? <StagedOnboarding row={current} busy={busy} onOpen={setOpenId} onRemind={remind} onDownload={download} onSendAgreement={() => setDialog("agreement")} onReview={() => setDialog("review")} onDecline={() => setDialog("decline")}
@@ -171,7 +171,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
       {latest && latest.events.length ? <div className="mt-4">
         <button type="button" className="text-sm font-medium text-primary-700 underline-offset-2 hover:underline" onClick={() => setHistory((h) => !h)} data-testid="onboarding-history">{history ? "Hide history" : `History (${latest.events.length})`}</button>
         {history ? <ol className="mt-2 space-y-1 text-xs text-foreground-700" data-testid="onboarding-events">{[...latest.events].reverse().map((e) => <li key={e.id}>
-          <span className="tabular-nums text-foreground-500">{new Date(e.at).toLocaleString()}</span> · <span className="font-medium">{EVENT_LABEL[e.event] ?? e.event.replaceAll("_", " ")}</span>
+          <span className="tabular-nums text-foreground-500">{new Date(e.at).toLocaleString("en-AU", { timeZone: rtoZone() })}</span> · <span className="font-medium">{EVENT_LABEL[e.event] ?? e.event.replaceAll("_", " ")}</span>
           {e.actor ? ` · ${e.actor}` : ""}{detailWords(e.event, e.detail)}</li>)}</ol> : null}
       </div> : null}
     </Card>
@@ -216,7 +216,7 @@ function statusWords(row: OnboardingRow): string {
   const received = row.referees.filter((r) => r.status === "received").length, total = row.referees.length || ruleNumber("agents.activation_reference_minimum", 2);
   const open = row.corrections?.find((c) => c.status === "open");
   switch (row.stage) {
-    case "application_sent": return `Application sent to ${row.agent.name} (${row.agent.email})${row.application?.sentAt ? ` on ${new Date(row.application.sentAt).toLocaleDateString()}` : ""}: waiting for them to sign.`;
+    case "application_sent": return `Application sent to ${row.agent.name} (${row.agent.email})${row.application?.sentAt ? ` on ${new Date(row.application.sentAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}: waiting for them to sign.`;
     case "application_signed": case "references_pending": return row.combined ? `Ready for review: the application form and the agreement are signed. Referees: ${received} of ${total} replied (you do not need to wait). Choose Review application.` : `Awaiting referees: ${received} of ${total} replied. You can review now; the review shows each referee's status.`;
     case "references_received": return "Ready for review: both referees have replied. Choose Review application.";
     case "correction_requested": return `Correction requested${open ? ` (round ${open.round})` : ""}: waiting for ${row.agent.name} to correct and sign again.`;
@@ -255,7 +255,7 @@ function RequestLine({ request, who, busy, onOpen, onRemind, remindLabel = "Send
   return <span className="flex flex-wrap items-center gap-2 text-xs">
     <button type="button" className="font-medium text-primary-700 underline-offset-2 hover:underline" onClick={() => onOpen(request.id)}>{request.reference}</button>
     <Badge tone={s.tone}>{s.label}</Badge>
-    {request.reminderCount ? <span className="text-foreground-500">{request.reminderCount} reminder{request.reminderCount === 1 ? "" : "s"}{request.lastNotifiedAt ? `, last ${new Date(request.lastNotifiedAt).toLocaleDateString()}` : ""}</span> : null}
+    {request.reminderCount ? <span className="text-foreground-500">{request.reminderCount} reminder{request.reminderCount === 1 ? "" : "s"}{request.lastNotifiedAt ? `, last ${new Date(request.lastNotifiedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}</span> : null}
     {openRequest(request) ? <Button size="sm" variant="outline" disabled={busy === `remind:${request.id}`} onClick={() => onRemind(request, who)} data-testid={remindLabel === "Send reminder" ? undefined : "resend-application"}>{remindLabel}</Button> : null}
   </span>;
 }
@@ -284,7 +284,7 @@ function StagedOnboarding({ row, busy, compact = false, onOpen, onRemind, onDown
     <div className="space-y-1 rounded-lg border border-background-200 p-3">
       <p className="text-sm font-medium text-foreground-900">1. Agent Application Form (F04){row.combined ? " and Agent Agreement (P06), signed once" : ""}</p>
       <RequestLine request={row.application} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} remindLabel="Resend link" />
-      {row.applicationSignedAt ? <p className="text-xs text-foreground-600">Signed {new Date(row.applicationSignedAt).toLocaleDateString()} by {row.signerName ?? row.agent.name}.</p> : null}
+      {row.applicationSignedAt ? <p className="text-xs text-foreground-600">Signed {new Date(row.applicationSignedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })} by {row.signerName ?? row.agent.name}.</p> : null}
       <div className="flex flex-wrap gap-1.5">{row.files.form ? dl("form", ONBOARDING_FILE_LABEL.form) : null}</div>
       {compact ? null : <ApplicationAttachments onboardingId={row.id} />}
       {!compact && reviewable ? <div className="flex flex-wrap gap-1.5 pt-1">
@@ -300,12 +300,12 @@ function StagedOnboarding({ row, busy, compact = false, onOpen, onRemind, onDown
           {!compact && pendingSend ? <Button size="sm" variant="outline" disabled={busy === "referees"} onClick={onSendReferees} data-testid="send-referees">Send referee checks</Button> : null}
         </span>
       </div>
-      {row.approval ? <p className="text-xs text-emerald-800" data-testid="approval-note">References approved{row.approval.by ? ` by ${row.approval.by}` : ""} on {new Date(row.approval.at).toLocaleDateString()}.</p> : null}
-      {row.decline ? <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="decline-note">Declined{row.decline.by ? ` by ${row.decline.by}` : ""} on {new Date(row.decline.at).toLocaleDateString()} (reason kept for staff): “{row.decline.reason}”. The consultant was told politely, without the reason; you can start the onboarding again later.</p> : null}
+      {row.approval ? <p className="text-xs text-emerald-800" data-testid="approval-note">References approved{row.approval.by ? ` by ${row.approval.by}` : ""} on {new Date(row.approval.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}.</p> : null}
+      {row.decline ? <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="decline-note">Declined{row.decline.by ? ` by ${row.decline.by}` : ""} on {new Date(row.decline.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })} (reason kept for staff): “{row.decline.reason}”. The consultant was told politely, without the reason; you can start the onboarding again later.</p> : null}
       {!row.referees.length ? <p className="text-xs text-foreground-500">The referees come from the signed application form.</p> : row.referees.map((ref) => <div key={ref.id} className="rounded-md bg-background-50 p-2" data-testid={`referee-${ref.position}`} data-status={ref.status}>
         <p className="text-sm"><span className="font-medium">Reference {ref.position}: {ref.name || "—"}</span>{ref.organisation ? `, ${ref.organisation}` : ""}{ref.positionTitle ? ` (${ref.positionTitle})` : ""} · {ref.email}
           {ref.domainWarning ? <span className="ml-2 rounded border border-amber-300 bg-amber-50 px-1.5 text-2xs font-medium text-amber-900" title="The referee's email address shares the agency's own domain">Same domain as the agency</span> : null}</p>
-        <p className="text-xs text-foreground-600">{ref.status === "received" ? `Received ${ref.receivedAt ? new Date(ref.receivedAt).toLocaleDateString() : ""} (${ref.receivedVia === "upload" ? `uploaded${ref.fileName ? `: ${ref.fileName}` : ""}` : "signed online"})`
+        <p className="text-xs text-foreground-600">{ref.status === "received" ? `Received ${ref.receivedAt ? new Date(ref.receivedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : ""} (${ref.receivedVia === "upload" ? `uploaded${ref.fileName ? `: ${ref.fileName}` : ""}` : "signed online"})`
           : ref.status === "cancelled" ? "Cancelled" : ref.status === "sent" ? "Waiting for the referee" : "Not sent yet"}</p>
         {ref.request ? <RequestLine request={ref.request} who={ref.email} busy={busy} onOpen={onOpen} onRemind={onRemind} remindLabel="Resend to referee" /> : null}
         {ref.status === "received" && Object.keys(ref.answers ?? {}).length ? <dl className="mt-1 grid grid-cols-1 gap-x-4 text-xs sm:grid-cols-2">{REFEREE_LABELS.filter(([k]) => ref.answers[k]).map(([k, label]) => <div key={k} className="flex gap-1"><dt className="text-foreground-500">{label}:</dt><dd className="min-w-0 break-words">{ref.answers[k]}</dd></div>)}</dl> : null}
@@ -326,16 +326,16 @@ function StagedOnboarding({ row, busy, compact = false, onOpen, onRemind, onDown
       </div>
       {row.combined ? <div className="space-y-0.5 text-xs text-foreground-700" data-testid="agreement-combined">
         <p>Commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}</p>
-        {row.signatureEvent ? <p data-testid="signature-event">Signed once by {row.signatureEvent.signer ?? row.agent.name} on {new Date(row.signatureEvent.at).toLocaleString()} (application form and agreement).</p>
+        {row.signatureEvent ? <p data-testid="signature-event">Signed once by {row.signatureEvent.signer ?? row.agent.name} on {new Date(row.signatureEvent.at).toLocaleString("en-AU", { timeZone: rtoZone() })} (application form and agreement).</p>
           : row.stage === "application_sent" ? <p>Waiting for {row.agent.name} to sign the application form and the agreement (one signature).</p> : null}
         {row.slitWitness ? <p data-testid="slit-witness-note">{brandText("SLIT witness:")} {row.slitWitness.name} (added before sending; drawn signature).</p> : null}
         {row.witness ? <p data-testid="agent-witness-note">Agency's witness: {row.witness.name} (added by the agency admin when signing; drawn signature).</p> : null}
-        {row.agreementIssuedAt ? <p className="text-emerald-800">Countersigned by {row.adminName || brandText("SLIT")} and issued on {new Date(row.agreementIssuedAt).toLocaleDateString()}; the completed copy was emailed to {row.agent.email}.</p> : null}
+        {row.agreementIssuedAt ? <p className="text-emerald-800">Countersigned by {row.adminName || brandText("SLIT")} and issued on {new Date(row.agreementIssuedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}; the completed copy was emailed to {row.agent.email}.</p> : null}
       </div> : <RequestLine request={row.agreement} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} />}
       {!row.activation && row.stage === "agreement_signed" ? <p className="text-xs font-medium text-emerald-800" data-testid="ready-to-activate-note">Signed: the agency is ready to activate. Press Activate at the top of the page; the point of contact and every consultant added meanwhile then get their sign-in email.</p> : null}
-      {row.activation ? <p className="text-xs text-emerald-800" data-testid="activation-note">Agency activated on {new Date(row.activation.at).toLocaleDateString()}{row.activation.invitationId ? `; set-password email sent (${row.activation.invitationStatus === "accepted" ? "password set, signed in" : row.activation.invitationStatus === "pending" ? "waiting for the password" : "invitation withdrawn"})` : "; the consultant already signs in"}.</p> : null}
-      {row.agreement ? <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}{row.signedAt && row.stage === "agreement_signed" ? ` · signed ${new Date(row.signedAt).toLocaleDateString()}` : ""}</p> : null}
-      {row.override ? <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="override-note">Sent before both references were back{row.override.by ? ` by ${row.override.by}` : ""} on {new Date(row.override.at).toLocaleDateString()}: “{row.override.reason}”</p> : null}
+      {row.activation ? <p className="text-xs text-emerald-800" data-testid="activation-note">Agency activated on {new Date(row.activation.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}{row.activation.invitationId ? `; set-password email sent (${row.activation.invitationStatus === "accepted" ? "password set, signed in" : row.activation.invitationStatus === "pending" ? "waiting for the password" : "invitation withdrawn"})` : "; the consultant already signs in"}.</p> : null}
+      {row.agreement ? <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}{row.signedAt && row.stage === "agreement_signed" ? ` · signed ${new Date(row.signedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}</p> : null}
+      {row.override ? <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="override-note">Sent before both references were back{row.override.by ? ` by ${row.override.by}` : ""} on {new Date(row.override.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}: “{row.override.reason}”</p> : null}
       <div className="flex flex-wrap gap-1.5">{row.files.agreement ? dl("agreement", ONBOARDING_FILE_LABEL.agreement) : null}</div>
     </div>
   </div>;
@@ -353,11 +353,11 @@ function UploadButton({ disabled, onFile, position }: { disabled: boolean; onFil
 function LegacyRow({ row, busy, onOpen, onRemind, onDownload }: { row: OnboardingRow; busy: string; onOpen: (id: string) => void; onRemind: (r: RequestSummary, who: string) => void; onDownload: (row: OnboardingRow, kind: OnboardingFileKind, label: string) => void }) {
   return <div className="space-y-1.5" data-testid="onboarding-legacy">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="text-xs text-foreground-500">Sent as one document (application form + agreement) to {row.agent.name} ({row.agent.email}) · {new Date(row.createdAt).toLocaleDateString()} by {row.adminName || brandText("SLIT")}</span>
+      <span className="text-xs text-foreground-500">Sent as one document (application form + agreement) to {row.agent.name} ({row.agent.email}) · {new Date(row.createdAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })} by {row.adminName || brandText("SLIT")}</span>
       <RequestLine request={row.request} who={row.agent.email} busy={busy} onOpen={onOpen} onRemind={onRemind} />
     </div>
     <p className="text-xs text-foreground-600">Commencement {formatAuDate(row.commencementDate)} · expires {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst, row.commissionOn) || "—"}
-      {row.status === "signed" && row.signedAt ? ` · signed ${new Date(row.signedAt).toLocaleDateString()} by ${row.signerName ?? row.agent.name}` : ""}{row.status === "closed" ? ` · closed (${row.closedReason ?? "cancelled"})` : ""}</p>
+      {row.status === "signed" && row.signedAt ? ` · signed ${new Date(row.signedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })} by ${row.signerName ?? row.agent.name}` : ""}{row.status === "closed" ? ` · closed (${row.closedReason ?? "cancelled"})` : ""}</p>
     <div className="flex flex-wrap gap-1.5">{(["form", "agreement"] as const).filter((k) => row.files[k]).map((k) =>
       <Button key={k} size="sm" variant="ghost" icon="ri-file-pdf-2-line" disabled={busy === `${row.id}:${k}`} onClick={() => onDownload(row, k, ONBOARDING_FILE_LABEL[k])} data-testid={`download-${k}`}>{ONBOARDING_FILE_LABEL[k]}</Button>)}</div>
   </div>;
@@ -547,7 +547,7 @@ function CorrectionHistory({ corrections, revisions, onOpen }: { corrections: On
   return <details className="mt-2 rounded-md border border-background-200 px-3 py-2 text-xs" data-testid="correction-history" open={corrections.some((c) => c.status === "open") || undefined}>
     <summary className="cursor-pointer font-medium text-foreground-800">Corrections and revisions ({corrections.length} round{corrections.length === 1 ? "" : "s"}, {revisions.length} revision{revisions.length === 1 ? "" : "s"})</summary>
     {corrections.length ? <ol className="mt-2 space-y-2">{corrections.map((c) => <li key={c.id} className="rounded bg-background-100/70 p-2" data-testid={`correction-round-${c.round}`}>
-      <p className="font-medium text-foreground-900">Round {c.round}: sent back {new Date(c.requestedAt).toLocaleDateString()}{c.by ? ` by ${c.by}` : ""} · {c.status === "open" ? "waiting for the agency" : c.status === "resubmitted" ? `resubmitted ${c.resubmittedAt ? new Date(c.resubmittedAt).toLocaleDateString() : ""}` : `closed (${c.closedReason ?? "unsigned"})`}
+      <p className="font-medium text-foreground-900">Round {c.round}: sent back {new Date(c.requestedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}{c.by ? ` by ${c.by}` : ""} · {c.status === "open" ? "waiting for the agency" : c.status === "resubmitted" ? `resubmitted ${c.resubmittedAt ? new Date(c.resubmittedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : ""}` : `closed (${c.closedReason ?? "unsigned"})`}
         {c.request ? <> · <button type="button" className="font-medium text-primary-700 underline-offset-2 hover:underline" onClick={() => onOpen(c.request!.id)}>{c.request.reference}</button></> : null}</p>
       {c.message ? <p className="mt-0.5 whitespace-pre-line text-foreground-700">“{c.message}”</p> : null}
       <ul className="mt-1 list-disc pl-4 text-foreground-700">{Object.entries(c.flags).map(([k, note]) => <li key={k}><span className="font-medium">{k.replaceAll("_", " ")}</span>{note ? `: ${note}` : ""}</li>)}</ul>
@@ -555,7 +555,7 @@ function CorrectionHistory({ corrections, revisions, onOpen }: { corrections: On
     </li>)}</ol> : null}
     {revisions.length ? <ul className="mt-2 space-y-1">{revisions.map((v) => <li key={v.id} className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="ghost" icon="ri-file-pdf-2-line" disabled={opening === v.id} onClick={() => open(v.id)} data-testid={`revision-${v.revision}`}>Revision {v.revision}</Button>
-      <span className="text-foreground-600">{v.kind === "staff_edit" ? brandText("edited by SLIT staff") : "re-signed after a correction"}{v.by ? ` · ${v.by}` : ""} · {new Date(v.at).toLocaleDateString()}{v.changes?.length ? ` · ${v.changes.length} change${v.changes.length === 1 ? "" : "s"}` : ""}</span>
+      <span className="text-foreground-600">{v.kind === "staff_edit" ? brandText("edited by SLIT staff") : "re-signed after a correction"}{v.by ? ` · ${v.by}` : ""} · {new Date(v.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}{v.changes?.length ? ` · ${v.changes.length} change${v.changes.length === 1 ? "" : "s"}` : ""}</span>
     </li>)}</ul> : null}
     {problem ? <p className="mt-1 text-red-700">{problem}</p> : null}
   </details>;

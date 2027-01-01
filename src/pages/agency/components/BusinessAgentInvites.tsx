@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -101,7 +102,7 @@ export default function BusinessAgentInvites({ onSent }: { onSent?: (message: st
                     : a.branchAdmin ? <span className="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-800" data-testid={`branch-admin-${a.id}`}>Branch Admin</span>
                     : <span className="ml-2 text-xs font-normal text-foreground-500">Consultant</span>}</p>
                   <p className="break-all text-sm text-foreground-600">{a.email || "No email"}</p>
-                  {a.invitation?.status === "pending" ? <p className="text-xs text-foreground-500">Last sent {new Date(a.invitation.lastSentAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p> : null}
+                  {a.invitation?.status === "pending" ? <p className="text-xs text-foreground-500">Last sent {new Date(a.invitation.lastSentAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() })}</p> : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {isGlobalAdmin && branches?.length ? (

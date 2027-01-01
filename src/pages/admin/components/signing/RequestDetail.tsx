@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Modal, TextInput } from "../ui";
@@ -7,7 +8,7 @@ import { SIGN_CATEGORIES } from "../../../../../supabase/functions/_shared/signi
 import { signingEventLabel } from "./labels";
 import { PaymentPanel, RequestPaymentPanel } from "./PaymentForm";
 
-const time = (value: string | null) => value ? new Date(value).toLocaleString() : "";
+const time = (value: string | null) => value ? new Date(value).toLocaleString("en-AU", { timeZone: rtoZone() }) : "";
 type Check = { ok: boolean; chainOk: boolean; files: Array<{ name: string; ok: boolean; sha256: string }> };
 
 /** One request: its recipients and where each is up to, the document, the fields (while it is a draft), send / resend / void, the integrity check and the full history. */

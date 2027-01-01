@@ -490,7 +490,7 @@ export function BatchDrawerBody({ batchId, initialTab = "overview", focusClass }
       {!history ? <LoadingState variant="table" rows={3} columns={2} label="Loading the history" /> : !history.length ? <p className="text-sm text-foreground-500">No changes logged yet.</p>
         : <ul className="divide-y divide-background-100 rounded-lg border border-background-200 bg-white text-sm">{history.map((h) => <li key={h.id} className="px-3 py-2" data-testid="bd-history-row">
           <p className="flex flex-wrap items-center gap-x-2"><b>{h.action.replace(/_/g, " ")}</b>{h.override ? <span className="rounded-full bg-orange-100 px-1.5 text-[11px] font-semibold text-orange-900">Override</span> : null}
-            <span className="text-xs text-foreground-500">{new Date(h.at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })} · {h.who ?? "System"}{h.after && typeof h.after.scope === "string" ? ` · ${h.after.scope}` : ""}</span></p>
+            <span className="text-xs text-foreground-500">{new Date(h.at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() })} · {h.who ?? "System"}{h.after && typeof h.after.scope === "string" ? ` · ${h.after.scope}` : ""}</span></p>
           {h.reason ? <p className="break-words text-xs text-foreground-700">Reason: {h.reason}</p> : null}
           {h.before || h.after ? <p className="break-words text-xs text-foreground-500">{changeText(h)}</p> : null}
         </li>)}</ul>}

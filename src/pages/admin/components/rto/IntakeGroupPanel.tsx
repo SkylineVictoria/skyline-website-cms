@@ -1,6 +1,6 @@
 // The intake's communication group (INTAKE-GROUPS): Microsoft 365 email group, WhatsApp group link and text list. Students join
 // and leave with the intake; Admins / RTO Managers manage trainers and settings; the group's trainers may also send.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -11,7 +11,7 @@ import { useToast } from "@/pages/admin/components/toastContext";
 import { rto, type StaffOption } from "@/pages/admin/lib/rto";
 import { diagnoseMicrosoft, intakeGroup, syncMicrosoftGroup, type GroupDetail, type GroupMember } from "@/pages/admin/lib/intakeGroups";
 
-const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 const key = (m: GroupMember) => `${m.kind}:${m.id}`;
 const M365_TEXT: Record<GroupMember["m365Status"], string> = { member: "In group", pending: "Adding…", no_account: brandText("No SLIT email yet"), removed: "Removed", failed: "Failed" };
 

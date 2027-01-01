@@ -10,6 +10,7 @@
  * Changes made while a save runs are saved right after it, in order. `flush` saves now and says whether everything is saved
  * (submit waits for it).
  */
+import { rtoZone } from "../brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type SaveState = "idle" | "saving" | "saved" | "retrying" | "offline" | "expired";
@@ -169,7 +170,7 @@ export function saveLabel(s: SaveStatus, idle: string, now = Date.now()): string
   if (s.state === "expired") return "Session expired, sign in again";
   if (s.state === "retrying") return "Not saved, retrying…";
   if (s.state === "saving") return "Saving…";
-  if (s.state === "saved" && s.savedAt) return now - s.savedAt < 60_000 ? "✓ Saved just now" : `✓ Saved ${new Date(s.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  if (s.state === "saved" && s.savedAt) return now - s.savedAt < 60_000 ? "✓ Saved just now" : `✓ Saved ${new Date(s.savedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit", timeZone: rtoZone() })}`;
   return idle;
 }
 

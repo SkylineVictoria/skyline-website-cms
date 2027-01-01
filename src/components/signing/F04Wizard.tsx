@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { passwordProblem as sharedPasswordProblem } from "@/lib/passwords";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardNotice } from "@/components/shared/wizard/WizardShell";
@@ -361,7 +361,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "sign">("");
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | "error">(view.application?.savedAt ? "saved" : "idle");
-  const [notice, setNotice] = useState<{ tone: "info" | "error" | "warn"; text: string } | null>(view.application?.savedAt ? { tone: "info", text: `Welcome back. Your answers saved on ${new Date(view.application.savedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })} are filled in.` } : null);
+  const [notice, setNotice] = useState<{ tone: "info" | "error" | "warn"; text: string } | null>(view.application?.savedAt ? { tone: "info", text: `Welcome back. Your answers saved on ${new Date(view.application.savedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() })} are filled in.` } : null);
   const top = useRef<HTMLDivElement>(null);
   // Staff search with their own session (the address box's default); the link holder searches through document-signing with the token.
   const search = useMemo(() => (staff ? undefined : searchFor(token)), [staff, token]);

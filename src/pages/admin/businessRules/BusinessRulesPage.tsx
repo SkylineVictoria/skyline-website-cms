@@ -48,7 +48,7 @@ function RuleWorkspace() {
   const [menu, setMenu] = useState<AdminMenuItem[]>([]);
   // A page-specific Manage rules link opens Advanced with its menu filter.
   // MFA-SETTING-VISIBLE (2026-12-22): ?q= opens All rules filtered (e.g. the Two-step sign-in link on Users & Permissions).
-  const [tab, setTab] = useState(scope ? "rules" : "all"); // RULES-OVERVIEW: All rules opens first
+  const [tab, setTab] = useState(scope ? "rules" : params.get("area") === "avetmiss" ? "settings" : "all"); // RULES-OVERVIEW: All rules opens first
   const [search, setSearch] = useState(() => params.get("q") ?? "");
   // Owner (2026-11-22): system rules (sizes, formats, workflow steps, wording) are hidden until asked for.
   const [showSystem, setShowSystem] = useState(false);
@@ -165,7 +165,7 @@ function RuleWorkspace() {
       {tab === "rules" && <span className="rounded-lg bg-primary-50 px-3 py-2 text-sm font-medium text-primary-800">Advanced rules</span>}
     </div>}
     {ready && tab === "all" && <RulesOverview snapshot={snapshot} today={today} onOpen={id => setSelected(id)} initialQuery={params.get("q") ?? ""} />}
-    {ready && tab === "settings" && <SimpleSettings snapshot={snapshot} publish={publishSetting} busy={busy} showAdvanced={() => setTab("rules")} />}
+    {ready && tab === "settings" && <SimpleSettings initialArea={params.get("area") ?? ""} snapshot={snapshot} publish={publishSetting} busy={busy} showAdvanced={() => setTab("rules")} />}
     {ready && tab === "wizard" && <StudentWizardRules snapshot={snapshot} publish={publishSetting} busy={busy} showAdvanced={() => setTab("rules")} />}
     {ready && tab === "employee-wizard" && <EmployeeWizardRules snapshot={snapshot} publish={publishSetting} busy={busy} showAdvanced={() => setTab("rules")} />}
     {ready && tab !== "all" && tab !== "settings" && tab !== "wizard" && tab !== "employee-wizard" && <div className="space-y-4">

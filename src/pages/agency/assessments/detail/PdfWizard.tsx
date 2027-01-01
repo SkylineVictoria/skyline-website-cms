@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import SignatureField, { SignatureImage, type SignatureValue } from "@/components/assessment/SignatureField";
@@ -108,7 +109,7 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
   const setChoice = (group: string, option: string) => { if (!lockedField(template.fields.find((f) => f.group === group && f.role === "student"))) set({ pdfChoice: { ...(a.pdfChoice ?? {}), [group]: option } }); };
   const recordValue = (f: TemplateField): string => {
     const k = f.dataKey as AutoKey | undefined;
-    const today = new Date().toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
+    const today = new Date().toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric", timeZone: rtoZone() });
     const v: Partial<Record<AutoKey, string>> = { student_name: record.studentName, student_id: record.studentRef, student_email: record.studentEmail, trainer_name: record.trainer,
       unit_code: record.unitCode, unit_name: record.unitName, unit_code_name: `${record.unitCode} ${record.unitName}`.trim(), qualification_code: record.qualificationCode,
       qualification_name: record.qualificationName, submission_date: "Added when you submit", today, submission_method: f.option === "lms" ? "✓ Online via LMS" : "" };
@@ -439,7 +440,7 @@ function ReadOnly({ label, value }: { label: string; value: string }) {
   return <div><p className="text-xs font-medium text-foreground-500">{label}</p><p className="mt-0.5 rounded-lg bg-background-100 px-3 py-2 text-sm text-foreground-900" data-testid="record-value">{value || "—"}</p></div>;
 }
 
-const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
+const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric", timeZone: rtoZone() });
 
 /**
  * One declaration's signature: signed (who, when); else one tap with the student's saved signature; the first time, drawn once

@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
@@ -48,7 +48,7 @@ export default function CareerDetailPage() {
                   <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Salary</dt><dd className="text-foreground-900">{job.salary || "Not stated"}</dd></div>
                   {job.department ? <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Department</dt><dd className="text-foreground-900">{job.department}</dd></div> : null}
                   {job.vacancies ? <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Vacancies</dt><dd className="text-foreground-900">{job.vacancies}</dd></div> : null}
-                  <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Posted</dt><dd className="text-foreground-900">{new Date(job.postedAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</dd></div>
+                  <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Posted</dt><dd className="text-foreground-900">{new Date(job.postedAt).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() })}</dd></div>
                 </dl>
                 {job.status === "open" ? (
                   <Link to={jobApplyPath(job.id)} className="mt-5 block rounded-md bg-primary-500 px-4 py-2.5 text-center text-sm font-semibold text-background-50 hover:bg-primary-600" data-testid="job-apply">Apply now</Link>

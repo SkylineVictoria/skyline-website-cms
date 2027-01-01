@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { signingMine, signingStatus, type MySigningDocument } from "@/lib/signingApi";
 
@@ -20,7 +21,7 @@ export default function MySigningDocuments({ className = "" }: { className?: str
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     <ul className="mt-2 divide-y divide-background-200 text-sm">{documents.map((d) => { const waiting = d.my_state !== "signed" && d.status !== "signed";
       return <li key={d.recipient_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-        <span><span className="font-medium">{d.title}</span><span className="block text-xs text-foreground-500">{d.reference} · {d.status === "signed" ? "Completed" : d.my_state === "signed" ? "You signed; waiting for others" : `Waiting for your signature${d.expires_at ? ` until ${new Date(d.expires_at).toLocaleDateString()}` : ""}`}</span></span>
+        <span><span className="font-medium">{d.title}</span><span className="block text-xs text-foreground-500">{d.reference} · {d.status === "signed" ? "Completed" : d.my_state === "signed" ? "You signed; waiting for others" : `Waiting for your signature${d.expires_at ? ` until ${new Date(d.expires_at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}`}</span></span>
         <button type="button" disabled={busy === d.recipient_id} onClick={() => void open(d)} className={`rounded-md px-3 py-1.5 text-sm font-medium ${waiting ? "bg-primary-500 text-background-50" : "border border-background-300"}`}>
           {busy === d.recipient_id ? "Opening…" : waiting ? "Review and sign" : d.status === "signed" ? "Open signed copy" : signingStatus(d.status).label}</button></li>; })}</ul>
   </section>;

@@ -1,3 +1,5 @@
+import { rtoZone } from "@/lib/brandText";
+import { melDay } from "@/lib/annualReports";
 import { useEffect, useState } from "react";
 import RuleGate from "@/components/compliance/RuleGate";
 import { ruleLets, useRuleCheck } from "@/lib/complianceRules";
@@ -33,7 +35,7 @@ export function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onCl
             {t.prismsReference ? <span className="block text-xs text-foreground-600">PRISMS reference {t.prismsReference}</span> : null}
             {t.kind === "prisms_report" ? <VisaChangeSteps taskId={t.id} /> : null}
           </span>
-          {t.status === "open" ? <Button size="sm" variant="outline" onClick={() => onClose(t)}>Close task</Button> : <span className="text-xs text-green-800">Done {t.closedAt ? new Date(t.closedAt).toLocaleDateString("en-AU") : ""}</span>}
+          {t.status === "open" ? <Button size="sm" variant="outline" onClick={() => onClose(t)}>Close task</Button> : <span className="text-xs text-green-800">Done {t.closedAt ? new Date(t.closedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : ""}</span>}
         </li>))}
       </ul>
     </Card>
@@ -67,7 +69,7 @@ export function QualificationHistory({ q, open }: { q: QualificationDetail; open
       <ol className="divide-y divide-background-100" data-testid="qualification-history">{q.history.map((h) => (
         <li key={h.id} className="px-4 py-2.5 text-sm">
           <p className="text-foreground-900">{h.from ? <>{h.fromLabel} <i className="ri-arrow-right-line" aria-hidden="true" /> </> : null}<b>{h.toLabel}</b>
-            <span className="ml-2 text-xs text-foreground-500">effective {formatQualificationDate(h.effectiveOn)} · {h.by || "System"} · {new Date(h.at).toLocaleString("en-AU")}</span></p>
+            <span className="ml-2 text-xs text-foreground-500">effective {formatQualificationDate(h.effectiveOn)} · {h.by || "System"} · {new Date(h.at).toLocaleString("en-AU", { timeZone: rtoZone() })}</span></p>
           {h.reason ? <p className="text-xs text-foreground-700">{h.reason}</p> : null}
           {h.note ? <p className="whitespace-pre-wrap text-xs text-foreground-600">{h.note}</p> : null}
           {h.evidenceId ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => open(h.evidenceId!)}>Evidence</button> : null}
@@ -164,7 +166,7 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
     <Modal open title={title} onClose={onClose} footer={requests ? footer : undefined}>
       {!requests ? (loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : <p className="text-sm text-foreground-600">Loading…</p>) : pending ? <div className="space-y-3 text-sm">
         <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-testid="deferral-pending">
-          <dt className="text-xs font-semibold">Requested</dt><dd>{formatQualificationDate(pending.requestedAt.slice(0, 10))}{pending.requestedVia === "student" ? " by the student (portal)" : pending.requestedBy ? ` by ${pending.requestedBy}` : ""}</dd>
+          <dt className="text-xs font-semibold">Requested</dt><dd>{formatQualificationDate(melDay(pending.requestedAt))}{pending.requestedVia === "student" ? " by the student (portal)" : pending.requestedBy ? ` by ${pending.requestedBy}` : ""}</dd>
           <dt className="text-xs font-semibold">Deferred from</dt><dd>{formatQualificationDate(pending.effectiveOn)}</dd>
           <dt className="text-xs font-semibold">Back on</dt><dd>{formatQualificationDate(pending.resumeDate)}</dd>
           <dt className="text-xs font-semibold">Reason</dt><dd>{pending.reason}</dd>
@@ -201,7 +203,7 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
           <textarea id="deferral-request-note" className={INPUT} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         <div><label className={LABEL} htmlFor="deferral-evidence">Evidence (optional, staff only)</label>
           <input id="deferral-evidence" type="file" className="text-sm" onChange={(e) => setEvidence(e.target.files?.[0] ?? null)} /></div>
-        {lastRejected ? <p className="text-xs text-foreground-500">Last request rejected {formatQualificationDate(lastRejected.decidedAt?.slice(0, 10) ?? "")}{lastRejected.decisionNote ? `: ${lastRejected.decisionNote}` : ""}</p> : null}
+        {lastRejected ? <p className="text-xs text-foreground-500">Last request rejected {formatQualificationDate(melDay(lastRejected.decidedAt))}{lastRejected.decisionNote ? `: ${lastRejected.decisionNote}` : ""}</p> : null}
         {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
       </div>}
     </Modal>
@@ -422,7 +424,7 @@ export function CoeDialog({ q, onClose, onDone }: { q: QualificationDetail; onCl
       <label className={LABEL + " mt-3"} htmlFor="q-coe-file">CoE document (PDF, JPG or PNG, up to 15 MB)</label>
       <input id="q-coe-file" type="file" accept="application/pdf,image/jpeg,image/png" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} data-testid="qualification-coe-file" />
       {q.coeVersions?.length ? <div className="mt-3" data-testid="qualification-coe-versions"><p className={LABEL}>Recorded before (kept)</p><ul className="space-y-1 text-xs text-foreground-700">
-        {q.coeVersions.map((v) => <li key={v.documentId}><button type="button" className="underline" onClick={() => void openQualificationDocument(v.documentId)}>{v.coeNumber}</button> · {formatQualificationDate(v.start)} to {formatQualificationDate(v.end)} · {v.recordedByName}, {formatQualificationDate(v.recordedAt.slice(0, 10))}: {v.reason}</li>)}
+        {q.coeVersions.map((v) => <li key={v.documentId}><button type="button" className="underline" onClick={() => void openQualificationDocument(v.documentId)}>{v.coeNumber}</button> · {formatQualificationDate(v.start)} to {formatQualificationDate(v.end)} · {v.recordedByName}, {formatQualificationDate(melDay(v.recordedAt))}: {v.reason}</li>)}
       </ul></div> : null}
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
     </Modal>

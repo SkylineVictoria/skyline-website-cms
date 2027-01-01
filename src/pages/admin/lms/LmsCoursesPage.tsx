@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import LoadingState, { BrandLoader } from "@/components/ui/LoadingState";
 // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
 import { withoutTentative } from "@/pages/admin/lib/tentative";
@@ -427,7 +427,7 @@ export default function LmsCoursesPage() {
         setDetail(previous => previous ? { ...previous, course: out } : previous);
         setCourses(previous => previous.map(c => c.id === selectedId ? out : c));
       }
-      setSavedAt(new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }));
+      setSavedAt(new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: rtoZone() }));
     } catch (e) { setDetailError(e instanceof Error ? e.message : "Unable to save course."); }
     finally { setSaving(false); }
   }, [canEdit, selectedId, saving]);
@@ -1011,7 +1011,7 @@ export default function LmsCoursesPage() {
             <button type="button" aria-label="Dismiss" onClick={() => setSyncNote([])}><i className="ri-close-line" aria-hidden="true" /></button></div> : null}
           {detailError ? <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{detailError}</div> : null}
           {lockHeld ? <div role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-            The course wizard is open by <b>{lockHeld.by}</b>{lockHeld.since ? ` since ${new Date(lockHeld.since).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })}` : ""}.
+            The course wizard is open by <b>{lockHeld.by}</b>{lockHeld.since ? ` since ${new Date(lockHeld.since).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() })}` : ""}.
             You can view the course but not run its wizard until it is finished or the lock expires (Business Rules › lms.wizard_lock_minutes).</div> : null}
 
           {editing && canEdit && detail ? <div className="mt-5 space-y-5">

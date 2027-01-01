@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -8,7 +9,7 @@ interface Profile { profile: Record<string, unknown>; imported_at: string; sourc
 const words = (k: string) => k.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 const show = (v: unknown) => (v === null || v === undefined ? "" : Array.isArray(v) ? v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ")
   : typeof v === "object" ? JSON.stringify(v) : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v));
-const when = (v: string | null) => (v ? new Date(v).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "");
+const when = (v: string | null) => (v ? new Date(v).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() }) : "");
 
 /**
  * Student › aXcelerate record (AXCELERATE-STUDENT-EXTRAS, owner 2026-11-29: "we can't miss data"): the contact's comment and notes, then

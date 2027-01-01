@@ -444,7 +444,7 @@ function SignOff({ attemptId, signed, onSigned, disabled }: { attemptId: string;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { void mySignature().then((s) => setSaved(s.signaturePng)); }, []);
-  if (signed) return <div className="rounded-lg border border-green-200 bg-green-50 p-2" data-testid="signoff-done"><p className="text-xs font-semibold text-green-800">Signed off by {signed.signerName} on {new Date(signed.signedAt).toLocaleDateString("en-AU")}</p>
+  if (signed) return <div className="rounded-lg border border-green-200 bg-green-50 p-2" data-testid="signoff-done"><p className="text-xs font-semibold text-green-800">Signed off by {signed.signerName} on {new Date(signed.signedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</p>
     <SignatureImage png={signed.signaturePng} name={signed.signerName} className="h-10" /></div>;
   const sign = async (v: SignatureValue | null) => {
     setBusy(true); setErr("");

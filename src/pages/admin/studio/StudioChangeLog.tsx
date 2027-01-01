@@ -3,6 +3,7 @@
 // when; each change of a default; and what still uses an older version. Read from what the system already records (versions, approvals
 // done together, defaults log); nothing is written here.
 // rule-policy: technical change-log 2026-12-26 owner (CHANGE-LOG): the change log and the tree view (fixed rule CHANGE-LOG); display only, no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card } from "@/pages/admin/components/ui";
 import HowTo from "@/components/ui/HowTo";
@@ -13,7 +14,7 @@ import { latestPublished, loadLinks, newest, type StudioLink } from "@/lib/studi
 
 interface ChangeSet { id: string; root_item: string; root_version: string | null; new_default: { level?: string; scope?: string; slot?: string } | null; state: string; note: string; closed_by: string | null; closed_at: string | null }
 interface SetItem { set_id: string; item_id: string; from_version: string | null; to_version: string | null; depth: number }
-const formatDateTime = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const formatDateTime = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 const FIELD = "rounded-md border border-background-300 px-2 py-1.5 text-sm";
 
 interface Entry { key: string; at: string; who: string | null; item: StudioItem; kind: "change" | "first" | "default"; number: string; note: string; versionId: string | null;

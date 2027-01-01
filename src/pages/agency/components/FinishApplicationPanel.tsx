@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { deleteDraftApplication, getWizardSummary, INVITE_SMS_LABEL, sendApplicationInvitation, type WizardSummary } from "@/pages/agency/lib/portalApplications";
@@ -107,7 +108,7 @@ export default function FinishApplicationPanel({ id, email, onContinue, canInvit
         {summary ? (
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md bg-background-100 p-3 sm:grid-cols-4">
             {fact("Status", summary.status)}
-            {fact("Last saved", summary.lastSaved ? new Date(summary.lastSaved).toLocaleString() : "—")}
+            {fact("Last saved", summary.lastSaved ? new Date(summary.lastSaved).toLocaleString("en-AU", { timeZone: rtoZone() }) : "—")}
             {fact(lastStep ? "Last step" : "Updated by", (lastStep || summary.updatedBy) || "—")}
             {canInvite ? fact("Sent to student", sending ? "Sending…" : summary.invitationStatus) : fact("Updated by", summary.updatedBy || "—")}
           </dl>

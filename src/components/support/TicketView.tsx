@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -98,11 +98,11 @@ export default function TicketView({ id, backTo }: { id: string; backTo: string 
       {data.isRequester && t.category === "student_support" ? <MySupport ticket={t.id} /> : null}
       <ol className="space-y-3">
         {data.messages.map((m) => m.kind === "event" ? (
-          <li key={m.id} className="px-2 text-center text-xs text-foreground-500">{m.body} &middot; {m.authorName} &middot; {new Date(m.createdAt).toLocaleString()}</li>
+          <li key={m.id} className="px-2 text-center text-xs text-foreground-500">{m.body} &middot; {m.authorName} &middot; {new Date(m.createdAt).toLocaleString("en-AU", { timeZone: rtoZone() })}</li>
         ) : (
           <li key={m.id} className={`rounded-lg border p-4 ${m.internal ? "border-amber-300 bg-amber-50" : m.fromStaff ? "border-primary-200 bg-primary-50" : "border-background-200 bg-background-50"}`}>
             <p className="text-xs text-foreground-600">
-              <strong className="text-foreground-900">{m.authorName}</strong>{m.fromStaff ? brandText(" · Skyline support") : ""}{m.internal ? " · Internal note" : ""} · {new Date(m.createdAt).toLocaleString()}
+              <strong className="text-foreground-900">{m.authorName}</strong>{m.fromStaff ? brandText(" · Skyline support") : ""}{m.internal ? " · Internal note" : ""} · {new Date(m.createdAt).toLocaleString("en-AU", { timeZone: rtoZone() })}
             </p>
             <p className="mt-2 whitespace-pre-wrap text-sm text-foreground-900">{m.body}</p>
             {m.attachments.length ? (

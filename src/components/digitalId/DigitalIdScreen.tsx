@@ -1,4 +1,5 @@
 import { brandText } from "@/lib/brandText";
+import { ownColour } from "@/lib/ownColour";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
@@ -15,7 +16,7 @@ export function IdCardView({ state, photo, qr, logo, clock, preview }: { state: 
   const staff = state.kind === "staff";
   return (
     <div className="overflow-hidden rounded-[20px] bg-white shadow-[0_8px_24px_rgba(35,40,45,.12)]" data-testid="id-card">
-      <div className={`flex items-center justify-between px-5 py-3.5 ${staff ? "bg-[#F58220] text-[#23282D]" : "bg-[#3A3D41] text-white"}`}>
+      <div className={`flex items-center justify-between px-5 py-3.5 ${staff ? "" : "bg-[#3A3D41] text-white"}`} style={staff ? { backgroundColor: ownColour().bg, color: ownColour().ink } : undefined}>
         <span className="text-xl font-bold tracking-[.04em]">{staff ? (state.label === "Trainer" ? "TRAINER" : "STAFF") : "STUDENT"}</span>
         <span className="text-sm font-semibold tabular-nums" aria-label={brandText("Melbourne time")} data-testid="id-clock">{clock}</span>
       </div>

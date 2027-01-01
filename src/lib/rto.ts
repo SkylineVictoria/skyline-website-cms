@@ -22,11 +22,14 @@ let current: Rto | null = null;
 const KEPT = "rto-profile:";
 const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string | undefined, key = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string | undefined;
 
+/** The town in the organisation's address ("12 Wharf Road, Newcastle NSW 2300"), or nothing when the address does not say. */
+export const townOf = (r: Pick<Rto, "address">): string => /(?:^|,)\s*([^,\d]+?)\s*,?\s+(?:VIC|NSW|QLD|SA|WA|TAS|NT|ACT)\b[\s,]*\d{4}/.exec(r.address ?? "")?.[1] ?? "";
 const site = (r: Rto) => (typeof window === "undefined" ? r.website : window.location.origin);
-const say = (r: Rto, text: string) => (r.founding ? text : sayBuiltIn(text, { name: r.name, short: r.short, prefix: r.prefix, emailDomain: r.emailDomain, website: r.website, site: site(r), zone: r.timezone }));
+const say = (r: Rto, text: string) => (r.founding ? text : sayBuiltIn(text, { name: r.name, short: r.short, prefix: r.prefix, emailDomain: r.emailDomain, website: r.website, site: site(r), zone: r.timezone, town: townOf(r) }));
 setRtoHook({
   key: () => current?.id ?? "none", env: () => undefined, words: (text) => (current ? say(current, text) : text), builtIn: (text) => (current ? say(current, text) : text),
   short: () => (current && !current.founding ? current.short : "Skyline"), cricos: () => (current && !current.founding ? current.cricos : null),
+  colour: () => (current && !current.founding ? current.primary : undefined),
   off: () => current?.modulesOff ?? [],
   zone: () => (current && !current.founding ? current.timezone : null),
   site: () => (current ? site(current) : null), path: () => (current && !current.founding ? `/rto/${current.id}` : ""),
@@ -72,6 +75,10 @@ export function rto(): Rto {
 }
 /** True for every organisation except the first: no built-in website texts, pictures or addresses of the first one are used for it. */
 export const otherRto = (): boolean => current !== null && !current.founding;
+/** The Victorian school calendar is offered only to an organisation in Victoria; another state's holidays are added by hand. */
+export const inVictoria = (): boolean => (rto().state || "VIC") === "VIC";
+/** The organisation's name and town as a resume says them. */
+export const nameAndTown = (): string => (otherRto() ? [rto().name, townOf(rto())].filter(Boolean).join(", ") : "Skyline Institute of Technology, Melbourne");
 /** The sample value an editor or a preview shows for one of the organisation's own details: its own for every organisation except the first. */
 export function ownSample(key: string, sample: string): string {
   if (!otherRto()) return sample;

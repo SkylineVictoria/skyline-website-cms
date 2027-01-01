@@ -44,6 +44,8 @@ function ownSetting(name: string, rto: Rto, store: Store | undefined): string {
 
 /** The RTO in hand, or null in platform work. */
 export const currentRto = (): Rto | null => scope.getStore()?.rto ?? null;
+/** Where a PDF says it was signed: the first organisation's city stays as it is; another organisation's is its country. */
+export const signedIn = (): string | undefined => (currentRto()?.founding === false ? "Australia" : undefined);
 export const currentTenant = (): string | null => currentRto()?.id ?? null;
 /** Platform work that is not about one RTO: finding which RTO an account belongs to. */
 export const asPlatform = <T>(work: () => Promise<T>): Promise<T> => scope.run({ rto: null, host: null, site: null, platform: true }, work);

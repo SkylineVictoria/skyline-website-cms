@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -45,7 +46,7 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ open: false, type: "catchup" as "prerequisite" | "catchup", start: "", end: "", capacity: "" });
   // CLOSED-DAYS: today (Melbourne date of this browser) and the closed days of the year ahead, for the batch date pickers
-  const todayIso = useMemo(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }, []);
+  const todayIso = useMemo(() => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() }), []);
   const closed = useClosedDays(todayIso, 400, courseId || null);
   const [gen, setGen] = useState({ open: false, calendar: "both" as "voe" | "coe" | "both", months: "12" });
   // BATCH-ADMIN-CONTROL: Admins and RTO Managers edit a batch and place, move or remove students by hand (every change is recorded with its reason).

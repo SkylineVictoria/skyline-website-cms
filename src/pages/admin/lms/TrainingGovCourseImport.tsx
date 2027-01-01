@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { BrandLoader } from "@/components/ui/LoadingState";
@@ -96,7 +97,7 @@ function normalise(data: Review): Review {
 async function loadReview(code: string): Promise<Review> {
   return normalise(await request<Review>({ action: "details", code }));
 }
-const savedOn = (at: string) => new Date(at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+const savedOn = (at: string) => new Date(at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 
 /**
  * Course Overview (owner, 2026-11-30: "display all data, so we don't ask the user to click"; COURSE-REGISTER-ONCE, owner 2026-12-04:

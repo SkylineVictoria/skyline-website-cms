@@ -60,7 +60,7 @@ Deno.serve(forTenant(async (req) => {
     const existing = await findAuthUserByEmail(admin, email);
     if (existing.error) return json({ error: "Your access could not be activated right now. Try the link again in a moment." }, 500);
     if (!existing.user) {
-      const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name: String(data.name ?? "") } });
+      const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, app_metadata: { password_pending: true }, user_metadata: { name: String(data.name ?? "") } });
       if (createErr && !/already|exists/i.test(createErr.message ?? "")) return json({ error: "Your access could not be activated right now. Try the link again in a moment." }, 500);
     } else if (!existing.user.email_confirmed_at) {
       await provenPerson(() => admin.auth.admin.updateUserById(existing.user!.id, { email_confirm: true })).catch(() => undefined);

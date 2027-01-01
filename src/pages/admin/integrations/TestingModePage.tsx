@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -6,7 +6,7 @@ import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput
 import { parseList, saveTestingMode, suppressedMessages, testingModeOverview, type SuppressedMessage, type TestingModeOverview } from "@/lib/testingMode";
 import HeldForReview from "./HeldForReview";
 
-const when = (iso: string) => new Date(iso).toLocaleString();
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { timeZone: rtoZone() });
 
 /**
  * COMMS-TESTING-MODE (owner, 2026-12-01), /admin/integrations/testing-mode, Admins only (the database checks again).

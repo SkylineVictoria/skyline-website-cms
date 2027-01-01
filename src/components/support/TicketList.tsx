@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
@@ -79,7 +80,7 @@ export default function TicketList({ linkTo, handler = false, reloadKey = 0 }: {
                   <div className="flex shrink-0 items-center gap-2 text-xs">
                     {t.priority === "high" || t.priority === "urgent" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">{PRIORITY_LABEL[t.priority]}</span> : null}
                     <span className={`rounded-full px-2 py-0.5 font-semibold ${STATUS_CLASS[t.status]}`}>{STATUS_LABEL[t.status]}</span>
-                    <span className="text-foreground-500">{new Date(t.lastMessageAt).toLocaleDateString()}</span>
+                    <span className="text-foreground-500">{new Date(t.lastMessageAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</span>
                   </div>
                 </Link>
               </li>

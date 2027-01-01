@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import { staffFormAsked, staffFormStep, staffFormValues } from "@/lib/staffForm";
 import { answerProblem, answerText } from "../../../supabase/functions/_shared/document-form";
@@ -132,7 +132,7 @@ export default function StaffOnboardingPage() {
   return (
     <Shell>
       <h1 className="font-heading text-2xl font-bold text-foreground-950">{name ? `Welcome, ${view.profile.first_name}` : "Your staff application"}</h1>
-      <p className="mt-1 text-sm text-foreground-600">{view.readOnly ? "Thank you. This is what you sent us." : `This private link works until ${new Date(view.expiresAt).toLocaleDateString()}.`}</p>
+      <p className="mt-1 text-sm text-foreground-600">{view.readOnly ? "Thank you. This is what you sent us." : `This private link works until ${new Date(view.expiresAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}.`}</p>
       {error ? <p role="alert" className={`mt-3 ${ALERT}`}>{error}</p> : null}
       <div className="mt-4"><EmailCodeGate token={token} /></div>
       <div className="mt-6">
@@ -1047,7 +1047,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     <div ref={top}>
       <WizardShell variant="page" icon="ri-shield-user-line"
         title={name ? `Welcome, ${name}` : "Your staff onboarding"}
-        subtitle={`This private link works until ${new Date(view.expiresAt).toLocaleDateString()}. Your changes save as you go.`}
+        subtitle={`This private link works until ${new Date(view.expiresAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}. Your changes save as you go.`}
         stepper={<div data-testid="staff-stepper"><WizardStepper items={steps.map((s) => ({ id: s.id, short: s.short, icon: s.icon, done: s.id === "sign" ? signReady : stepComplete(s.id, problems) }))} current={step} onSelect={(index) => void goTo(index)} /></div>}
         footerStart={
           <>

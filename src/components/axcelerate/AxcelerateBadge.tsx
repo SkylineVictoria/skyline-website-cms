@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Badge } from "@/pages/admin/components/ui";
 import { recordBadge } from "@/lib/axcelerateImport";
@@ -11,6 +11,6 @@ export default function AxcelerateBadge({ table, id }: { table: string; id: stri
   const [info, setInfo] = useState<{ importedAt: string; editedInSkylineAt: string | null } | null>(null);
   useEffect(() => { let live = true; if (id) void recordBadge(table, id).then((v) => { if (live) setInfo(v); }); return () => { live = false; }; }, [table, id]);
   if (!info) return null;
-  const title = `Imported from aXcelerate on ${new Date(info.importedAt).toLocaleDateString()}${info.editedInSkylineAt ? brandText(`; changed in Skyline on ${new Date(info.editedInSkylineAt).toLocaleDateString()}`) : ""}`;
-  return <span title={title} data-testid="axcelerate-badge"><Badge tone="secondary">Imported from aXcelerate {new Date(info.importedAt).toLocaleDateString()}</Badge></span>;
+  const title = `Imported from aXcelerate on ${new Date(info.importedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}${info.editedInSkylineAt ? brandText(`; changed in Skyline on ${new Date(info.editedInSkylineAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}`) : ""}`;
+  return <span title={title} data-testid="axcelerate-badge"><Badge tone="secondary">Imported from aXcelerate {new Date(info.importedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</Badge></span>;
 }

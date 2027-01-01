@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, Modal } from '@/pages/admin/components/ui';
@@ -386,7 +386,7 @@ export default function AxcelerateStudentsOverview() {
         {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): aXcelerate list status, import progress and delete-all handling; no configurable value. */}
         {job.total ? <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-200"><div className="h-full bg-primary-600 transition-all" style={{ width: `${Math.round((job.done / job.total) * 100)}%` }} /></div> : null}
         <p className="mt-1 text-xs text-foreground-500">Not finished yet: the buttons come back when it is done. Keep this screen open and the phone unlocked while it runs; you can use other tabs of the Import centre. Nothing is sent to aXcelerate and no emails go out.</p>
-      </div> : <p className="text-xs text-foreground-500">{listedAt ? `aXcelerate list read ${new Date(listedAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}.` : 'aXcelerate\'s student list has not been read yet: Get latest list from aXcelerate shows the students not imported.'} Students are imported one at a time.</p>}
+      </div> : <p className="text-xs text-foreground-500">{listedAt ? `aXcelerate list read ${new Date(listedAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: rtoZone() })}.` : 'aXcelerate\'s student list has not been read yet: Get latest list from aXcelerate shows the students not imported.'} Students are imported one at a time.</p>}
       {/* // rule-policy: technical axcelerate-students-sync 2026-12-19 owner (AXCELERATE-STUDENTS-SYNC): display of aXcelerate's course, status and sync messages; no configurable value. */}
       {notice ? <p role="status" className="rounded border border-green-300 p-2 text-sm">{notice}</p> : null}
       {error ? <p role="alert" className="rounded border border-red-300 p-2 text-sm text-red-700">{error}</p> : null}
@@ -465,7 +465,7 @@ function StudentDrawer({ row: r, sync, busy, onImport, onClose, onRefreshed }: {
       {sync && sync.state !== 'new' ? <p><Badge tone={SYNC_TONE[sync.state]}>{SYNC_LABEL[sync.state]}</Badge>{sync.note ? <span className="ml-2 text-red-700">{sync.note}</span> : null}</p> : null}
       {sync?.state === 'skipped' ? <p className="text-foreground-600">{brandText("This student was deleted in Skyline; restore them on the Skipped tab to import them again.")}</p> : null}
     </div> : <div className="space-y-4">
-      <p className="text-xs text-foreground-500">aXcelerate contact {r.contactId}{r.lastImported ? ` · last imported ${new Date(r.lastImported).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</p>
+      <p className="text-xs text-foreground-500">aXcelerate contact {r.contactId}{r.lastImported ? ` · last imported ${new Date(r.lastImported).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: rtoZone() })}` : ''}</p>
       <Section title="Open import problems" count={r.problems.length}>
         {!r.problems.length ? <p className="text-sm text-foreground-600">No open import problems.</p> : <ul className="space-y-2">{r.problems.map((p) =>
           <li key={p.id} className="rounded-lg border-l-4 border-red-500 bg-red-50 px-3 py-2 text-sm">

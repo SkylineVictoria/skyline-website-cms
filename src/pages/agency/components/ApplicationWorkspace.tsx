@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { titleFromGender } from "@/pages/agency/lib/wizardFinish";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { inSwitchView } from "@/lib/viewAs";
@@ -1699,7 +1699,7 @@ export default function ApplicationWorkspace({
       );
     }
     if (saveState === "saved" && lastSavedAt) {
-      return <span aria-live="polite">Saved {new Date(lastSavedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}</span>;
+      return <span aria-live="polite">Saved {new Date(lastSavedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit", timeZone: rtoZone() })}</span>;
     }
     if (saveState === "error") {
       return (
@@ -1761,7 +1761,7 @@ export default function ApplicationWorkspace({
       return (
         <div key={field.name} className="sm:col-span-2" data-testid="one-page-signer">
           <input type="hidden" name={field.name} defaultValue={signer} />
-          <p className="text-sm text-foreground-700">Signing as <strong className="font-medium text-foreground-950">{signer || "the applicant"}</strong> on {new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}. Draw your signature below.</p>
+          <p className="text-sm text-foreground-700">Signing as <strong className="font-medium text-foreground-950">{signer || "the applicant"}</strong> on {new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: rtoZone() })}. Draw your signature below.</p>
         </div>
       );
     }

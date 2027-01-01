@@ -1432,7 +1432,10 @@ export async function approveAndActivate(ctx: OnboardingContext): Promise<Json> 
   if (ctx.ports.serviceRpc) {
     const split = await ctx.ports.serviceRpc("agency_onboarding_split_source", { p_onboarding: onboardingId }).catch(() => null) as { pending?: boolean; state?: string } | null;
     if (split?.pending && split.state === "signed") {
-      await ctx.ports.serviceRpc("agency_onboarding_followup_queue", { p_onboarding: onboardingId, p_step: "split" }).catch(() => undefined);
+      await ctx.ports.serviceRpc("agency_onboarding_followup_queue", { p_onboarding: onboardingId, p_step: "split" }).catch((error) => {
+        // Nobody will ever prepare them: waiting a minute does not help.
+        if (/not configured/.test(String((error as Error)?.message ?? ""))) throw new SigningError("The signed application and agreement cannot be prepared: background calls are not set up on this system. Tell your system administrator.", 503);
+      });
       throw new SigningError("The signed application and agreement are still being prepared. Try Approve again in a minute.", 409);
     }
   }

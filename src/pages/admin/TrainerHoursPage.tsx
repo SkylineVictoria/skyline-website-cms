@@ -3,6 +3,7 @@
 // RTO Manager signs off each ended week with every class delivered; a later change shows as an Adjustment (re-sign or dismiss with a reason).
 // Punches, days worked and leave are not part of trainer hours (subcontractor trainers do not use HRMS).
 // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display and calls; the rules live in the database and fixedRules.ts; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -27,7 +28,7 @@ const BAR = "w-full rounded-md border border-background-300 bg-background-50 px-
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const day = (s: string) => new Date(`${s}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
-const when = (s: string) => new Date(s).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+const when = (s: string) => new Date(s).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
 const hrs = (n: number | null | undefined) => `${Number(n ?? 0).toLocaleString("en-AU", { maximumFractionDigits: 2 })} h`;
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : "±"}${hrs(Math.abs(n))}`;
@@ -111,7 +112,7 @@ export function TrainerHoursReport() {
       const rows = await trainerWeekSignoffsList(data?.from ?? from, data?.to ?? to);
       // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
       download(`trainer-hours-signed-off-${data?.from ?? from}-to-${data?.to ?? to}.csv`, [["Trainer", "Week (Monday)", "Billable hours", "Non-billable hours", "Total hours", "Signed off by", "Signed off at", "Note"],
-        ...rows.map((r) => [r.trainer, r.week, r.billable, r.nonBillable, r.total, r.signedBy, new Date(r.signedAt).toLocaleString("en-AU"), r.note])]);
+        ...rows.map((r) => [r.trainer, r.week, r.billable, r.nonBillable, r.total, r.signedBy, new Date(r.signedAt).toLocaleString("en-AU", { timeZone: rtoZone() }), r.note])]);
     // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
     } catch (e) { setError(e instanceof Error ? e.message : "The signed-off weeks could not be exported."); }
   };

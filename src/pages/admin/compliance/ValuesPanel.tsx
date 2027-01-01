@@ -4,6 +4,7 @@
  * opens its record in Compliance › Policies. Edit and Delete open in a drawer (?open=value:<key> / value-delete:<key>). Admin only.
  */
 // rule-policy: technical compliance-values 2026-12-31 owner (COMPLIANCE-VALUES): display and steps; the database checks who may change a value and the legal limit (fixed rules COMPLIANCE-VALUES); no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
@@ -156,7 +157,7 @@ function ValueDrawer({ v, all, canChange, why, onClose, onSaved, onPolicy }: { v
           <dt className="text-foreground-600">Your value</dt><dd className="font-semibold text-foreground-950" data-testid="value-current">{valueText(v, v.value)}</dd>
           <dt className="text-foreground-600">What the law allows</dt><dd>{limitText(v) || "The college's own value: the law sets no number."}</dd>
           <dt className="text-foreground-600">Source</dt><dd>{v.source_url ? <a className="text-primary-700 underline" href={v.source_url} target="_blank" rel="noreferrer">{v.source}</a> : v.source ?? "Not recorded"}</dd>
-          <dt className="text-foreground-600">Checked</dt><dd>{v.needs_verification ? "To verify: nobody at the college has confirmed this against the current law yet." : `Verified${v.verified_at ? ` on ${new Date(v.verified_at).toLocaleDateString("en-AU")}` : ""}`}</dd>
+          <dt className="text-foreground-600">Checked</dt><dd>{v.needs_verification ? "To verify: nobody at the college has confirmed this against the current law yet." : `Verified${v.verified_at ? ` on ${new Date(v.verified_at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}`}</dd>
           <dt className="text-foreground-600">Used by</dt><dd data-testid="value-used">{v.used_by ?? "Nothing yet: changing this value changes no check. It is kept for when the check is built."}</dd>
         </dl>
         {v.help ? <p className="rounded-md border border-background-200 bg-background-50 p-2 text-foreground-700">{v.help}</p> : null}

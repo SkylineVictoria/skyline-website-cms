@@ -29,7 +29,8 @@ export const sourceLabel = (v?: string | null) => PAYMENT_SOURCES.find((f) => f.
 export interface FinanceSummary { collectedCents: number; refundedCents: number; paid: number; pending: number; failed: number; refunded: number; total: number }
 export interface FinanceFilters { from?: string; to?: string; status?: string; courseId?: string; agencyId?: string; q?: string; feeType?: FeeType | "none"; source?: PaymentSource; sort?: "date" | "amount" | "student" | "status"; dir?: "asc" | "desc"; page?: number; pageSize?: number }
 export interface FinancePage { rows: FinancePaymentRow[]; total: number; page: number; pageSize: number; summary: FinanceSummary }
-export interface FinanceOptions { courses: { id: string; code: string; title: string }[]; agencies: { id: string; name: string }[]; statuses: string[] }
+/** `courses` have payments (the page's filter); `allCourses` can be chosen on a new invoice or payment. */
+export interface FinanceOptions { courses: { id: string; code: string; title: string }[]; allCourses?: { id: string; code: string; title: string }[]; agencies: { id: string; name: string }[]; statuses: string[] }
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);

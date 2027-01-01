@@ -1,5 +1,5 @@
 import { brandText } from "@/lib/brandText";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { saveNewPassword } from "@/lib/accountPassword";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -36,7 +36,9 @@ export default function AcceptInvitePage() {
   const [resent, setResent] = useState(false);
   const [resending, setResending] = useState(false);
 
+  const read = useRef(false); // the address is emptied after the first read
   useEffect(() => {
+    if (read.current) return; read.current = true;
     const t = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("t") ?? "";
     if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
     if (!/^[A-Za-z0-9_-]{40,100}$/.test(t)) { setStep("broken"); setMessage("This link is incomplete. Open it again from the email, or ask for a new one below."); return; }

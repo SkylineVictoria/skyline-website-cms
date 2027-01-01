@@ -83,7 +83,7 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
     </div>}>
     <div className="space-y-3" data-testid="course-extras-step">
       <p className="text-xs text-foreground-500"><i className={`${PARTS[at].icon} mr-1 text-primary-600`} aria-hidden="true" />{PARTS[at].hint} It saves on its own; change it later on the course page.</p>
-      {filled ? <p role="status" data-testid="extras-default-fees" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{filled}</p> : null}
+      {filled && part === "fees" ? <p role="status" data-testid="extras-default-fees" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{filled}</p> : null}
       {fillError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{fillError}</p> : null}
       <div>
         {part === "fees" ? (hasFee === false && !filled && !fillError ? <LoadingState variant="spinner" label="Filling in the default fees" tips={["Adding the $10,000 tuition fee…", "Adding the application and material fees…", "Almost there…"]} /> : <CourseFeesPage key={feesKey} courseId={courseId} />)

@@ -1,8 +1,9 @@
+import { rtoZone } from "@/lib/brandText";
 import { useState } from "react";
 import type { OnboardingStep } from "@/lib/staffApi";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
-const full = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
+const full = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 
 /**
  * The nine onboarding stages: one line (where the person is, step N of 9, the date) over a thin progress bar; "Show all steps"

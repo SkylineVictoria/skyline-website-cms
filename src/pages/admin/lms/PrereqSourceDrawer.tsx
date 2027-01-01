@@ -2,6 +2,7 @@
 // the gap properly"): the course's "PreReq for VoE students" choice with the gap tables of both options side by side (next 12 months of
 // VoE unit starts: the PreReq run before each, the gap, term-break days in it and the real wait). CoE students always take the CoE PreReq.
 // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display of course_prereq_gap_report and course_prereq_source_set; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Button } from "@/pages/admin/components/ui";
@@ -83,7 +84,7 @@ export default function PrereqSourceDrawer({ courseId, courseCode, onClose, onSa
       <p className="text-sm text-foreground-700">CoE students always take the CoE PreReq. Choose which PreReq VoE students go through before their VoE units. Their VoE unit dates never move: a student waits between the PreReq and their first VoE unit (term breaks are not counted as waiting).
         {state?.published ? " A change applies to new students only; students already placed keep their run." : " The course is published once this is confirmed."}</p>
       {state ? <p className="text-xs text-foreground-600" data-testid="prereq-source-state">{state.confirmed
-        ? `Chosen: ${PREREQ_SOURCE_LABEL[state.source]}${state.confirmedBy ? ` by ${state.confirmedBy}` : ""}${state.confirmedAt ? ` on ${new Date(state.confirmedAt).toLocaleDateString("en-AU")}` : ""}${state.reason ? ` (${state.reason})` : ""}.`
+        ? `Chosen: ${PREREQ_SOURCE_LABEL[state.source]}${state.confirmedBy ? ` by ${state.confirmedBy}` : ""}${state.confirmedAt ? ` on ${new Date(state.confirmedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}${state.reason ? ` (${state.reason})` : ""}.`
         : `Not confirmed yet. Preselected: ${PREREQ_SOURCE_LABEL[state.source]}.`}</p> : null}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       <div className="grid gap-4 lg:grid-cols-2">

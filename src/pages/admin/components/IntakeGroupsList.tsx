@@ -1,4 +1,5 @@
 // Communication Hub › Groups: every intake's group (INTAKE-GROUPS). Opening one shows its Group panel.
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -6,7 +7,7 @@ import { Badge, Select, TextInput } from "@/pages/admin/components/ui";
 import IntakeGroupPanel from "@/pages/admin/components/rto/IntakeGroupPanel";
 import { intakeGroup, type GroupRow } from "@/pages/admin/lib/intakeGroups";
 
-const date = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const date = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 
 export default function IntakeGroupsList() {
   const [rows, setRows] = useState<GroupRow[] | null>(null);

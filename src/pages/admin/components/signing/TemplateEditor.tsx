@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { ownSample } from "@/lib/rto";
 import { questionVariables } from "../../../../../supabase/functions/_shared/letter-questions";
 import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
@@ -598,7 +598,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       </>}
       {payable && paymentSection(false)}
       {versions && versions.length > 0 && <section><h3 className="mb-2 font-semibold">Versions</h3>
-        <ul className="space-y-1 text-sm">{versions.map((v) => <li key={v.version} className="flex flex-wrap items-center gap-3">Version {v.version} · {new Date(v.created_at).toLocaleString()} · {v.name}
+        <ul className="space-y-1 text-sm">{versions.map((v) => <li key={v.version} className="flex flex-wrap items-center gap-3">Version {v.version} · {new Date(v.created_at).toLocaleString("en-AU", { timeZone: rtoZone() })} · {v.name}
           {v.version !== draft.version && <button type="button" className="text-primary-700 underline" disabled={busy} onClick={() => void run(async () => { await signingAdmin("template_restore", draft.id, { version: v.version }); onSaved(`Version ${v.version} restored as a new version.`); })}>Restore</button>}</li>)}</ul></section>}
     </div>
   </Modal>;

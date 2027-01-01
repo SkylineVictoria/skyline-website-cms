@@ -132,7 +132,9 @@ function staffDocsValue(value: unknown): string[] {
   return [...new Set([...(v.other ?? []), ...(v.citizen ?? [])])];
 }
 
-export default function SimpleSettings({ snapshot, publish, busy, showAdvanced }: {
+export default function SimpleSettings({ snapshot, publish, busy, showAdvanced, initialArea = "" }: {
+  /** "avetmiss" opens the AVETMISS settings (the link of a problem on AVETMISS reports). */
+  initialArea?: string;
   snapshot: Snapshot;
   /** Saves the new value as a draft of the rule and publishes it from today. */
   publish: (rule: Rule, definition: Definition, reason: string) => Promise<boolean>;
@@ -160,7 +162,7 @@ export default function SimpleSettings({ snapshot, publish, busy, showAdvanced }
     if (ok) setSaved(s.id);
   };
 
-  const [area, setArea] = useState(SECTIONS[0].title);
+  const [area, setArea] = useState(initialArea === "avetmiss" ? AVETMISS_AREA : SECTIONS[0].title);
   const section = SECTIONS.find(x => x.title === area) ?? SECTIONS[0];
   const avetmiss = area === AVETMISS_AREA;
 

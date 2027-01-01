@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLogiPlace, useLogiSettingsDesign } from "@/lib/designChat";
 import LogiDesignSign from "@/components/assistant/LogiDesignSign";
@@ -121,7 +122,7 @@ export default function LetterheadDesigner({ onClose, onApplied }: { onClose: ()
         <div className="min-w-0"><p className="font-semibold">{brand.name || "Your organisation"}</p><p className="text-xs text-foreground-600">RTO {brand.rto || "—"} · CRICOS {brand.cricos || "—"}</p></div>
         <div className="flex items-center gap-1" title="Brand colours: from the logo and the website">{[...brand.siteColors, ...brand.logoColors].slice(0, 8).map((c) => <span key={c} className="h-5 w-5 rounded border border-background-300" style={{ backgroundColor: c }} title={c} />)}</div>
         <p className="text-xs text-foreground-600">Fonts: {FONT_FACES.sans} (sans) and {FONT_FACES.serif} (serif){brand.siteFonts.length ? ` · website: ${brand.siteFonts.join(", ")}` : ""}</p>
-        {active ? <p className="w-full text-xs text-foreground-600">In use now: <strong>{active.name}</strong> ({active.designer === "ai" ? "AI" : "built-in"}, {new Date(active.appliedAt).toLocaleDateString()})</p> : null}
+        {active ? <p className="w-full text-xs text-foreground-600">In use now: <strong>{active.name}</strong> ({active.designer === "ai" ? "AI" : "built-in"}, {new Date(active.appliedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })})</p> : null}
         {brand.warnings.map((w) => <p key={w} className="w-full rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">{w}</p>)}
       </section>}
       {error && <p role="alert" className="rounded-md border border-red-300 p-3 text-sm text-red-700">{error}</p>}

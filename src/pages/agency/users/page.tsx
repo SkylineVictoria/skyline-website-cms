@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -269,7 +269,7 @@ function LegacyUsersPage() {
                       <td className="px-4 py-3 text-foreground-950">{inv.email}</td>
                       {isSlit ? <td className="px-4 py-3 text-foreground-600">{inv.agencyName}</td> : null}
                       <td className="px-4 py-3 text-foreground-600">{ROLE_LABELS[inv.role]}</td>
-                      <td className="px-4 py-3 text-xs font-semibold text-foreground-600">{inv.status === "expired" ? "Expired" : `Expires ${new Date(inv.expiresAt).toLocaleDateString()}`}</td>
+                      <td className="px-4 py-3 text-xs font-semibold text-foreground-600">{inv.status === "expired" ? "Expired" : `Expires ${new Date(inv.expiresAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}`}</td>
                       <td className="px-4 py-3">
                         {mine ? (
                           <div className="flex items-center justify-end gap-2">

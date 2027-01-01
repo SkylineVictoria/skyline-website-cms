@@ -2,6 +2,8 @@
 // The database decides who has a card and what the public page may show (business_card_*); the public page reads it through the
 // digital-id-check function ({ card }), which sends only the fields the person turned on.
 import { brandText } from "./brandText";
+import { otherRto } from "@/lib/rto";
+import { ownColour } from "./ownColour";
 import { PDFDocument, StandardFonts, rgb, type PDFImage } from "pdf-lib";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { MM, bytesOf, drawQr, fit, type Institution, type PhotoSource } from "@/lib/digitalId";
@@ -97,12 +99,12 @@ export function cardSignature(c: MyCard, url: string): { html: string; text: str
   const rows: string[] = [];
   if (c.show.office && c.values.office) rows.push(`Phone ${e(c.values.office)}`);
   if (c.show.mobile && c.values.mobile) rows.push(`Mobile ${e(c.values.mobile)}`);
-  if (c.show.email && c.values.email) rows.push(`<a href="mailto:${e(c.values.email)}" style="color:#A8440A">${e(c.values.email)}</a>`);
-  const html = `<table cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;font-size:13px;color:#23282D;border-left:3px solid #F58220;padding-left:10px">`
+  if (c.show.email && c.values.email) rows.push(`<a href="mailto:${e(c.values.email)}" style="color:${ownColour().onWhite}">${e(c.values.email)}</a>`);
+  const html = `<table cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;font-size:13px;color:#23282D;border-left:3px solid ${ownColour().bg};padding-left:10px">`
     + `<tr><td><strong style="font-size:15px">${e(c.name)}</strong><br>${e(c.title)}<br>${e(c.institution.name)}</td></tr>`
     + `<tr><td style="padding-top:4px">${rows.join(" &middot; ")}</td></tr>`
     + (c.institution.address ? `<tr><td style="color:#55595E">${e(c.institution.address)}</td></tr>` : "")
-    + `<tr><td style="padding-top:4px"><a href="${e(url)}" style="color:#A8440A;font-weight:bold">My business card</a>`
+    + `<tr><td style="padding-top:4px"><a href="${e(url)}" style="color:${ownColour().onWhite};font-weight:bold">My business card</a>`
     + (c.institution.rto ? `<span style="color:#55595E"> &middot; RTO ${e(c.institution.rto)}${c.institution.cricos ? ` &middot; CRICOS ${e(c.institution.cricos)}` : ""}</span>` : "") + `</td></tr></table>`;
   const text = [c.name, c.title, c.institution.name, ...rows.map((r) => r.replace(/<[^>]+>/g, "")), url].join("\n");
   return { html, text };
@@ -111,10 +113,12 @@ export function cardSignature(c: MyCard, url: string): { html: string; text: str
 // ------------------------------------------------------------------------------------------------ printed card
 // rule-policy: technical business-card 2026-12-23 owner (BUSINESS-CARD): a printed card is 90 x 55 mm with 3 mm bleed, front and back; no configurable value.
 const BLEED = 3 * MM, W = 90 * MM + 2 * BLEED, H = 55 * MM + 2 * BLEED;
-const ORANGE = rgb(0.96, 0.51, 0.13), INK = rgb(0.14, 0.16, 0.18), GREY = rgb(0.23, 0.24, 0.25);
+const paint = (hex: string) => rgb(...([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]));
+const INK = rgb(0.14, 0.16, 0.18), GREY = rgb(0.23, 0.24, 0.25);
 
 /** Front (logo, name, title, shown phone and email, QR to the card) and back (SLIT name, address, website, RTO and CRICOS from Website Settings). */
 export async function buildBusinessCardPdf(c: MyCard, inst: Institution | null, origin = window.location.origin): Promise<Blob> {
+  const ORANGE = otherRto() ? paint(ownColour().bg) : rgb(0.96, 0.51, 0.13), BACK = otherRto() ? paint(ownColour().ink) : INK;
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Business card ${c.name}`);
   pdf.setProducer(brandText("Skyline"));
@@ -151,13 +155,13 @@ export async function buildBusinessCardPdf(c: MyCard, inst: Institution | null, 
   const name = c.institution.name || inst?.name || "";
   const words = name.split(/\s+/); let l1 = "", l2 = "";
   for (const w of words) { if (!l2 && bold.widthOfTextAtSize(`${l1} ${w}`.trim(), 15) < 70 * MM) l1 = `${l1} ${w}`.trim(); else l2 = `${l2} ${w}`.trim(); }
-  b.drawText(l1, { x: x0, y: top - 6 * MM, size: 15, font: bold, color: INK });
-  if (l2) b.drawText(fit(bold, l2, 15, 78 * MM), { x: x0, y: top - 12 * MM, size: 15, font: bold, color: INK });
+  b.drawText(l1, { x: x0, y: top - 6 * MM, size: 15, font: bold, color: BACK });
+  if (l2) b.drawText(fit(bold, l2, 15, 78 * MM), { x: x0, y: top - 12 * MM, size: 15, font: bold, color: BACK });
   const addr = [...(c.institution.address || inst?.address || "").split(/,\s*/).filter(Boolean).slice(0, 3), (c.institution.website || "").replace(/^https?:\/\//, "").replace(/\/$/, "")].filter(Boolean);
   let ay = BLEED + 5 * MM + (addr.length - 1) * 3.4 * MM;
-  for (const l of addr) { b.drawText(fit(regular, l, 7, 50 * MM), { x: x0, y: ay, size: 7, font: regular, color: INK }); ay -= 3.4 * MM; }
+  for (const l of addr) { b.drawText(fit(regular, l, 7, 50 * MM), { x: x0, y: ay, size: 7, font: regular, color: BACK }); ay -= 3.4 * MM; }
   const right = [c.institution.rto ? `RTO ${c.institution.rto}` : "", c.institution.cricos ? `CRICOS ${c.institution.cricos}` : ""].filter(Boolean);
   let ry = BLEED + 5 * MM + (right.length - 1) * 3.4 * MM;
-  for (const l of right) { b.drawText(l, { x: W - BLEED - 5 * MM - regular.widthOfTextAtSize(l, 7), y: ry, size: 7, font: regular, color: INK }); ry -= 3.4 * MM; }
+  for (const l of right) { b.drawText(l, { x: W - BLEED - 5 * MM - regular.widthOfTextAtSize(l, 7), y: ry, size: 7, font: regular, color: BACK }); ry -= 3.4 * MM; }
   return new Blob([await pdf.save()], { type: "application/pdf" });
 }

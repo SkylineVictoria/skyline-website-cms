@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -47,7 +47,7 @@ function save(name: string, data: string | ArrayBuffer, type: string) {
 /** Where a problem is fixed: the student (opens in the record drawer), the courses, or the AVETMISS settings. */
 function fixLink(nat: string, studentId: string | null): [string, string] | null {
   if (studentId) return [`/admin/students/${studentId}`, "Open student"];
-  if (nat === "NAT00010") return ["/admin/business-rules", "AVETMISS settings"];
+  if (nat === "NAT00010") return ["/admin/business-rules?area=avetmiss", "AVETMISS settings"];
   if (nat === "NAT00020") return ["/admin/lms/locations", "Locations"];
   if (nat === "NAT00030" || nat === "NAT00060") return ["/admin/lms/courses", "Courses"];
   return null;
@@ -249,7 +249,7 @@ export default function AvetmissReportsPage() {
 
       {data.submissions?.length ? <section className="rounded-xl border border-background-200 bg-white px-4 py-3 text-sm">
         <p className="font-semibold text-foreground-950">Periods submitted to NCVER</p>
-        <ul className="mt-1 space-y-0.5 text-xs text-foreground-700">{data.submissions.map((x) => <li key={x.id}>{x.from} to {x.to} · recorded {new Date(x.at).toLocaleString("en-AU")}{x.note ? ` · ${x.note}` : ""}</li>)}</ul>
+        <ul className="mt-1 space-y-0.5 text-xs text-foreground-700">{data.submissions.map((x) => <li key={x.id}>{x.from} to {x.to} · recorded {new Date(x.at).toLocaleString("en-AU", { timeZone: rtoZone() })}{x.note ? ` · ${x.note}` : ""}</li>)}</ul>
       </section> : null}
 
       <section className="rounded-xl border border-background-200 bg-white">
@@ -263,7 +263,7 @@ export default function AvetmissReportsPage() {
             <tbody>{rows.slice(0, 500).map((r, i) => <tr key={i} className="border-t border-background-100">{cols.map((c) => <td key={c} className="whitespace-nowrap p-2">{PHONE_FIELDS[tab]?.includes(c) || /phone|mobile|fax/.test(c) ? natPhone(r[c]) : show(r[c])}</td>)}</tr>)}</tbody>
           </table>{rows.length > 500 ? <p className="p-2 text-xs text-foreground-500">Showing the first 500 of {rows.length} rows; the CSV has them all.</p> : null}</div>}
       </section>
-      <p className="text-xs text-foreground-500">Built {new Date(data.builtAt).toLocaleString("en-AU")} for {data.from} to {data.to}. &ldquo;Download NAT files (.txt)&rdquo; gives the fixed-width files for NCVER&rsquo;s AVETMISS Validation Software (release 8.0 layout).</p>
+      <p className="text-xs text-foreground-500">Built {new Date(data.builtAt).toLocaleString("en-AU", { timeZone: rtoZone() })} for {data.from} to {data.to}. &ldquo;Download NAT files (.txt)&rdquo; gives the fixed-width files for NCVER&rsquo;s AVETMISS Validation Software (release 8.0 layout).</p>
     </>}
   </div>;
 }

@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleNumber } from "@/lib/businessRules";
 import type { AbrConfirmed, AbrDetails } from "../../supabase/functions/_shared/validation/abr";

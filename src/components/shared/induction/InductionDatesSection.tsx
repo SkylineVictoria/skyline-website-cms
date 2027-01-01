@@ -2,6 +2,7 @@
 // induction (induction date, form signed on, health insurance start / expiry). An Admin edits one with the pencil: date, required reason,
 // Save. The database checks the date, saves it on the induction, logs old -> new (who, when, why) and keeps a new stored copy of the form.
 // rule-policy: technical induction-dates 2026-12-16 owner (INDUCTION-DATES): layout only; every check is in induction_date_edit.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { auDate, editInductionDate, inductionDates, type InductionDateField, type InductionDates } from "@/lib/induction";
@@ -73,7 +74,7 @@ export default function InductionDatesSection({ applicationId, defaultOpen }: { 
         {data.log.length ? <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Changes</p>
           <ol className="mt-1 space-y-0.5 text-xs text-foreground-700" data-testid="induction-dates-log">{data.log.map((l, i) => <li key={i}>
-            {new Date(l.at).toLocaleDateString("en-AU")}{l.by ? ` · ${l.by}` : ""} · {labelOf(l.field)}: {l.old ? auDate(l.old) : "not given"} → {auDate(l.new)} · {l.reason}</li>)}</ol>
+            {new Date(l.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}{l.by ? ` · ${l.by}` : ""} · {labelOf(l.field)}: {l.old ? auDate(l.old) : "not given"} → {auDate(l.new)} · {l.reason}</li>)}</ol>
         </div> : null}
       </>}
     </div> : null}

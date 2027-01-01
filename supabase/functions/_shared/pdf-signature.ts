@@ -93,7 +93,7 @@ const find = (b: Bytes, what: string, from = 0): number => {
 };
 
 /** The PDF with SLIT's signature inside. Refuses a file that is not a PDF, is protected, or is already signed. */
-export async function signPdf(input: Bytes, key: { certificate: string; privateKey: string }, about: { name: string; reason: string }, now = new Date()): Promise<Bytes> {
+export async function signPdf(input: Bytes, key: { certificate: string; privateKey: string }, about: { name: string; reason: string; place?: string }, now = new Date()): Promise<Bytes> {
   const doc = await PDFDocument.load(input, { updateMetadata: false });
   const c = doc.context, catalog = doc.catalog, page = doc.getPage(0);
   if (catalog.get(PDFName.of("AcroForm")) || catalog.get(PDFName.of("Perms"))) throw new Error("this PDF already has a form or a signature");
@@ -101,7 +101,7 @@ export async function signPdf(input: Bytes, key: { certificate: string; privateK
   const range = PDFArray.withContext(c); [PDFNumber.of(0), wide, wide, wide].forEach((n) => range.push(n));
   const signature = c.obj({
     Type: "Sig", Filter: "Adobe.PPKLite", SubFilter: "ETSI.CAdES.detached", ByteRange: range, Contents: PDFHexString.of("0".repeat(ROOM * 2)),
-    Name: PDFHexString.fromText(about.name), Reason: PDFHexString.fromText(about.reason), Location: PDFHexString.fromText("Melbourne, Australia"),
+    Name: PDFHexString.fromText(about.name), Reason: PDFHexString.fromText(about.reason), Location: PDFHexString.fromText(about.place ?? "Melbourne, Australia"),
     M: PDFString.of(`D:${now.toISOString().replace(/[-:T]|\.\d+Z/g, "")}Z`),
     Reference: [{ Type: "SigRef", TransformMethod: "DocMDP", TransformParams: { Type: "TransformParams", P: 1, V: PDFName.of("1.2") } }],
   }) as PDFDict;

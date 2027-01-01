@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { formatAuDate, openOnboardingFile, ONBOARDING_FILE_LABEL, type OnboardingFileKind } from "@/pages/admin/lib/agentOnboarding";
@@ -56,7 +57,7 @@ export default function AgencyAgreementCard({ agencyId, className = "" }: { agen
       : !inProgress ? <p className="mt-1 text-sm text-foreground-700">{(latest && stageSentence(latest)) || "Open the onboarding documents under \"Documents to sign\" above."}</p> : null}
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {signed.length > 0 && <ul className="mt-2 divide-y divide-background-200 text-sm">{signed.map((d) => <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-      <span>Signed {d.signedAt ? new Date(d.signedAt).toLocaleDateString() : ""} · {formatAuDate(d.commencementDate)} to {formatAuDate(d.expiryDate)}</span>
+      <span>Signed {d.signedAt ? new Date(d.signedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : ""} · {formatAuDate(d.commencementDate)} to {formatAuDate(d.expiryDate)}</span>
       <span className="flex flex-wrap gap-1.5">{(["form", "agreement"] as const).filter((k) => d.files[k]).map((k: OnboardingFileKind) =>
         <button key={k} type="button" disabled={busy === `${d.id}:${k}`} onClick={() => void open(d.id, k)} className="rounded-md border border-background-300 bg-white px-3 py-1 text-xs font-medium hover:bg-background-100">
           <i className="ri-file-pdf-2-line mr-1" aria-hidden="true" />{ONBOARDING_FILE_LABEL[k]}</button>)}</span>

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/hr/HrDrawer";
 import { fmtDay } from "@/lib/hrTime";
@@ -67,7 +68,7 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
         {esigned.length ? (
           <p className="mt-3 text-sm text-foreground-700" data-testid="staff-esigned-offers">
             <i className="ri-quill-pen-line mr-1 text-foreground-950" aria-hidden="true" />
-            {esigned.map((o) => `${o.filename.replace(/\.pdf$/i, "")}: signed online on ${new Date(o.signedAt!).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`).join("; ")}
+            {esigned.map((o) => `${o.filename.replace(/\.pdf$/i, "")}: signed online on ${new Date(o.signedAt!).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() })}`).join("; ")}
             {onView && esigned[0] ? <button type="button" className="ml-2 font-semibold text-foreground-950 hover:underline" onClick={() => onView(esigned[0])}>View</button> : null}
           </p>
         ) : null}

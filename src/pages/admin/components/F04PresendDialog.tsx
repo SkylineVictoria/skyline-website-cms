@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import F04Wizard, { type F04PrefillControls } from "@/components/signing/F04Wizard";
@@ -78,7 +78,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
         method: useRule || !o.signatory.savedSignature ? "typed" : "saved", png: null, save: true });
       const ruleWitness = ruleText("agents.slit_witness_name", "").trim();
       if (ruleWitness && !o.witness.name && !o.witness.png) setWitness({ name: ruleWitness, png: null });
-      setSavedNote(o.savedAt ? `Draft saved ${new Date(o.savedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })}${o.savedBy ? ` by ${o.savedBy}` : ""}` : null);
+      setSavedNote(o.savedAt ? `Draft saved ${new Date(o.savedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() })}${o.savedBy ? ` by ${o.savedBy}` : ""}` : null);
       setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "The application could not be prepared."); }
   }, [agencyId]);
@@ -124,7 +124,7 @@ export default function F04PresendDialog({ agencyId, agencyName, onClose, onSent
     setBusy("save");
     try {
       const r = await savePresend(agencyId, dataOf(state));
-      setSavedNote(`Draft saved ${new Date(r.savedAt).toLocaleTimeString("en-AU", { timeStyle: "short" })}`);
+      setSavedNote(`Draft saved ${new Date(r.savedAt).toLocaleTimeString("en-AU", { timeStyle: "short", timeZone: rtoZone() })}`);
       push("Draft saved. Nothing has been emailed yet.");
     } catch (e) { const m = e instanceof Error ? e.message : "The draft could not be saved."; setProblem(m); push(m, "error"); }
     finally { setBusy(""); }

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { resourcesConfirmedText, type ResourcesConfirmed } from "@/pages/admin/lib/courseTrainers";
@@ -8,7 +9,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 interface Setting { key: string; label: string; area: string; value_type: "integer" | "number" | "boolean" | "text"; value: unknown; unit: string | null; help: string | null; needs_verification: boolean; verified_at: string | null; updated_at: string }
 interface AuditRow { id: number; at: string; action: string; entity: string; entity_id: string | null; reason: string | null; after?: ResourcesConfirmed | null }
 const input = "rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
-const when = (s: string) => new Date(s).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const when = (s: string) => new Date(s).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: rtoZone() });
 
 /** Setup › Compliance settings (LMS-RESTRUCTURE phase 1): every compliance timeframe, threshold and retention period in one place. Seeded with the
  * owner's defaults marked "verify" until an Admin confirms them. Changes go through compliance_setting_set (Admin only) and the audit log. */

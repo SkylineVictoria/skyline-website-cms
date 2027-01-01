@@ -1,6 +1,6 @@
 // CAREER-GUIDED step 3 (owner 2026-12-23): what a resume or a cover letter says, the same for every design, in PDF and in Word. Only the
 // saved profile and Skyline's facts: finished units are listed as finished units; nothing is added here.
-import { brandText } from "./brandText";
+import { nameAndTown } from "@/lib/rto";
 import type { CareerLetter, CareerProfile, SkylineFacts } from "./careerProfile";
 import { contactLines, shownCourses } from "./careerLines";
 
@@ -32,7 +32,7 @@ export function careerContent(p: CareerProfile, s: SkylineFacts): CareerContent 
     languages: (p.languages ?? []).filter((l) => l.name).map((l) => (l.level ? `${l.name} (${l.level})` : l.name)),
     education: [
       // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.
-      ...courses.map((k) => ({ title: `${k.name} (${k.status === "completed" ? "completed" : "in progress"})`, when: k.status === "completed" ? year(k.end) : k.start ? `${year(k.start)} to now` : "", place: brandText("Skyline Institute of Technology, Melbourne"),
+      ...courses.map((k) => ({ title: `${k.name} (${k.status === "completed" ? "completed" : "in progress"})`, when: k.status === "completed" ? year(k.end) : k.start ? `${year(k.start)} to now` : "", place: nameAndTown(),
         lines: [...k.finishedUnits.slice(0, UNITS_SHOWN).map((u) => `Finished: ${u.name}`), ...(k.finishedUnits.length > UNITS_SHOWN ? [`Finished: ${k.finishedUnits.length - UNITS_SHOWN} more units`] : [])] })),
       ...(p.education ?? []).filter((e) => e.title).map((e) => ({ title: e.title, when: e.years, place: e.place, text: e.note, lines: [] })),
     ],

@@ -116,7 +116,7 @@ Deno.serve(forTenant(async (req) => {
     // An unconfirmed login with no password given (Auth stores a random one nobody knows): it cannot sign in until the person
     // chooses a password through their one-time link, which also confirms the email.
     createLogin: async (email, name) => {
-      const { data, error } = await service.auth.admin.createUser({ email, email_confirm: false, user_metadata: { name, account_type: "staff" } });
+      const { data, error } = await service.auth.admin.createUser({ email, email_confirm: false, app_metadata: { password_pending: true }, user_metadata: { name, account_type: "staff" } });
       return { userId: data?.user?.id ?? null, error: error ? error.message : null };
     },
     deleteLogin: async (userId) => { await service.auth.admin.deleteUser(userId); },

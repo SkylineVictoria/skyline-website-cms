@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { checkedDocumentCategory } from "../../../../supabase/functions/_shared/document-category";
 import { RejectedDocumentError, uploadValidatedDocument } from "@/lib/validatedDocumentUpload";
 import { documentFileProblem, documentLimits, DOCUMENT_LIMITS, type DocumentLimits } from "../../../../supabase/functions/_shared/validation/person";
@@ -921,7 +921,7 @@ export function offerDepositState(payment: OfferPayment | null | undefined): { l
   const cents = payment.status === "paid" && payment.amount_paid_cents != null ? payment.amount_paid_cents : payment.amount_cents ?? payment.requestedAmountCents ?? 0;
   const amount = `${(payment.currency ?? payment.requestedCurrency ?? "aud").toUpperCase()}$${(cents / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const paidOn = payment.depositPaidAt ?? payment.paid_at ?? null;
-  if (paidOn || payment.status === "paid") return { label: `Paid${paidOn ? ` (${new Date(paidOn).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })})` : ""}`, tone: "paid", amount };
+  if (paidOn || payment.status === "paid") return { label: `Paid${paidOn ? ` (${new Date(paidOn).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() })})` : ""}`, tone: "paid", amount };
   if (payment.status === "refunded") return { label: "Refunded", tone: "failed", amount };
   if (payment.status === "failed") return { label: "Payment failed", tone: "failed", amount };
   return { label: "Pending", tone: "pending", amount };

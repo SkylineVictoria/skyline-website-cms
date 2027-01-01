@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -343,7 +344,7 @@ export default function ApplicationStatusesPage() {
                   <li key={h.id} className="rounded-md border border-background-200 px-3 py-2 text-sm">
                     <p className="font-medium text-foreground-900">{h.action === "INSERT" ? "Added" : h.action === "DELETE" ? "Deleted" : "Changed"} <code className="text-xs">{h.rowKey.includes(":") ? h.rowKey.replace(":", " › ") : labelOf.get(h.rowKey) ?? h.rowKey}</code></p>
                     {changes.length ? <p className="text-xs text-foreground-600">{changes.map((k) => `${k}: ${JSON.stringify(h.before![k])} → ${JSON.stringify(h.after![k])}`).join(" · ")}</p> : null}
-                    <p className="text-xs text-foreground-500">{h.by} · {new Date(h.at).toLocaleString()}</p>
+                    <p className="text-xs text-foreground-500">{h.by} · {new Date(h.at).toLocaleString("en-AU", { timeZone: rtoZone() })}</p>
                   </li>
                 );
               })}

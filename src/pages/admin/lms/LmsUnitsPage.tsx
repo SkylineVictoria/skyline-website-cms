@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -379,7 +380,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
               <h3 className="font-heading text-sm font-bold uppercase tracking-wide text-foreground-500">Hours</h3>
               {(() => { const shown = hoursOf(draft); return shown && !shown.confirmed
                 ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Suggested · review and accept</span>
-                : shown?.confirmed ? <span className="text-xs text-foreground-500">Accepted {new Date(hours[draft.id]?.confirmedAt ?? "").toLocaleDateString()}</span> : null; })()}
+                : shown?.confirmed ? <span className="text-xs text-foreground-500">Accepted {new Date(hours[draft.id]?.confirmedAt ?? "").toLocaleDateString("en-AU", { timeZone: rtoZone() })}</span> : null; })()}
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block text-sm font-medium text-foreground-800">Your RTO hours

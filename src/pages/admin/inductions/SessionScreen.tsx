@@ -11,6 +11,7 @@
 // 5 minutes (the database accepts the previous one for 5 minutes more); the header shows the session name; a signed student is confirmed
 // present from the live list while the session runs (witness tick), which completes their induction at once; "Add students" goes back
 // to the list to add more.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import {
@@ -205,7 +206,7 @@ export default function SessionScreen({ sessionId, staffName, onClose, onAddStud
             <label className="flex items-center gap-3 rounded-md bg-white/5 px-3 py-2">
               <input type="checkbox" className="h-5 w-5" checked={ticked.has(s.applicationId)} disabled={busy} data-testid={`session-tick-${s.applicationId}`}
                 onChange={(e) => { const next = new Set(ticked); if (e.target.checked) next.add(s.applicationId); else next.delete(s.applicationId); setTicked(next); }} />
-              <span className="min-w-0 flex-1"><b>{s.name ?? s.reference}</b> <span className="text-sm text-white/70">{s.reference} · signed {new Date(s.signedAt).toLocaleString("en-AU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+              <span className="min-w-0 flex-1"><b>{s.name ?? s.reference}</b> <span className="text-sm text-white/70">{s.reference} · signed {new Date(s.signedAt).toLocaleString("en-AU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: rtoZone() })}
                 {s.origin === "earlier" ? ` · from the session on ${s.sessionDay.split("-").reverse().join("/")}` : ""}</span></span>
             </label>
           </li>)}

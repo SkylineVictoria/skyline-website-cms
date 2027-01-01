@@ -289,7 +289,7 @@ Deno.serve(forTenant(async (request) => {
     if (body.action === "invite_check") return json(found);
     // Never a link-only sign-in to an account that has a password or Google: that person signs in.
     if (found.account !== "new") return json({ error: "This email already has a SLIT account. Sign in to continue." }, 409);
-    const created = await admin.auth.admin.createUser({ email: found.email, email_confirm: true });
+    const created = await admin.auth.admin.createUser({ email: found.email, email_confirm: true, app_metadata: { password_pending: true } });
     if (created.error && !/already|registered|exists/i.test(created.error.message)) {
       return json({ error: "Your application could not be opened. Try again." }, 502);
     }

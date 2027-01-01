@@ -4,6 +4,7 @@
 // (2) students' leave requests (STUDENT-ABSENCE: approved days start the student's register line as Excused). Data:
 // class_reschedule_requests_list / class_reschedule_decide, student_absence_requests_list / student_absence_decide (20261211020000).
 // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): the approval lists; server checks every decision; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
@@ -27,7 +28,7 @@ export interface AbsenceRequest {
 }
 
 const day = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-const at = (t: string) => new Date(t).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const at = (t: string) => new Date(t).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 const btn = "rounded-md px-3 py-1.5 text-sm font-semibold disabled:opacity-50";
 
 /** Reject with a reason: a small drawer (no centred popups). */

@@ -110,6 +110,10 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
     const t = window.setTimeout(() => void saveRef.current(), 800);
     return () => window.clearTimeout(t);
   }, [typed, dirty, valid, busy, canEdit]);
+  // Next, Back or Close pressed straight after typing: what was typed is saved now, not thrown away with the waiting timer.
+  const waiting = useRef(false);
+  waiting.current = dirty && valid && canEdit;
+  useEffect(() => () => { if (waiting.current) void saveRef.current(); }, []);
   const savedTuition = sum(saved, ["tuition"]) ?? 0;
 
   const input = (key: BoxKey, label: string, main = false) => <label key={key} className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}

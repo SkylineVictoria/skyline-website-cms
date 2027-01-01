@@ -1,6 +1,7 @@
 // STUDIO-FORMS (owner 2026-12-28): the questions of a Document Studio form. They are the FormDelta the live form already uses, kept in the Studio
 // version (content.form), so the one question editor, the one renderer and the one PDF serve both. Nothing here changes the live form.
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+import { rtoZone } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { formSpecOf, type FormSpec } from "@/lib/documentForms";
@@ -76,7 +77,7 @@ export async function formPdf(item: StudioItem, c: TemplateContent, versions: St
     const { answersHtml, staffFormPdf } = await import("@/lib/staffFormPdf");
     // the policies, clauses and signature sections it includes, as printed on the letterhead
     const policies = await fillInSections(c, versions);
-    return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers", null, policies.policies, new Date().toLocaleDateString("en-AU"), policies.intro), items ? { items, versions } : undefined, c.title || item.name);
+    return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers", null, policies.policies, new Date().toLocaleDateString("en-AU", { timeZone: rtoZone() }), policies.intro), items ? { items, versions } : undefined, c.title || item.name);
   }
   if (isQuestionForm(kind)) {
     const live = await liveTemplate(kind);

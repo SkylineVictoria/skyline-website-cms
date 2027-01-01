@@ -491,7 +491,7 @@ test.describe("Fields of a document", () => {
     test.setTimeout(120_000);
     const admin = await createAdmin("letter-clean"); await signInAsAdmin(page, admin.email); await page.goto("/admin/staff/templates?module=students");
     await expect(page.locator(`[data-template-id="${FORM}"]`)).toBeVisible({ timeout: 30_000 });
-    const rows = JSON.parse(sql("select json_agg(to_jsonb(t)) from hr.sign_templates t where kind = 'text' and status = 'active' and deleted_at is null"));
+    const rows = JSON.parse(sql("select json_agg(to_jsonb(t)) from hr.sign_templates t where kind = 'text' and status = 'active' and deleted_at is null and name not like 'E2E %'"));
     rows.push({ ...rows.find((r: { category: string }) => r.category === "attendance_letter"), name: "ZZ Letter of Offer", title: "Letter of Offer", category: "student_offer_letter" });
     const made = await page.evaluate(async (list) => {
       const src = "/src/pages/admin/components/signing/standardTemplate.ts"; const m = await import(/* @vite-ignore */ src);

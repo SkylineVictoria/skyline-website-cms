@@ -1,6 +1,7 @@
 // STUDIO-COMPLIANCE (owner 2026-12-26): the compliance matrix of one document: every requirement that applies, the regulation and
 // policy versions behind it, and the reviewer's decision. A document is never called compliant by the system: a person decides each row.
 // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the compliance review screen; display and steps the server enforces.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import HowTo from "@/components/ui/HowTo";
@@ -49,7 +50,7 @@ export default function StudioComplianceTab({ item, people, onChanged, onOpen }:
       <p className="text-xs text-foreground-700"><a href={r.source_url} target="_blank" rel="noopener noreferrer" className="text-primary-700 underline">{r.source_title}</a> · {r.clause_ref} · version {r.source_version_label} ({VERIFY_LABEL[r.source_verification].toLowerCase()})</p>
       <p className="text-xs text-foreground-600">Applies because: {r.reason}.</p>
       <p className="text-xs text-foreground-700">Policy: {r.policies.length ? r.policies.map((p, i) => <span key={p.item}>{i ? ", " : ""}{onOpen ? <button type="button" className="text-primary-700 underline" onClick={() => onOpen(p.item)}>{p.name}</button> : p.name} {p.number ? <span className="font-mono">{p.number}</span> : <span className="text-amber-800">(not published)</span>}</span>) : <span className="text-amber-800">none linked in the register</span>}</p>
-      {r.row ? <p className="text-xs text-foreground-600">{r.stale ? "Earlier decision (now stale): " : "Decision: "}{STATUS_LABEL[r.row.status].label}{r.row.section ? ` · section: ${r.row.section}` : ""}{r.row.decision ? ` · ${r.row.decision}` : ""}{r.row.outstanding ? ` · outstanding: ${r.row.outstanding}` : ""} · {people[r.row.decided_by] ?? "Someone"}, {new Date(r.row.decided_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</p> : null}
+      {r.row ? <p className="text-xs text-foreground-600">{r.stale ? "Earlier decision (now stale): " : "Decision: "}{STATUS_LABEL[r.row.status].label}{r.row.section ? ` · section: ${r.row.section}` : ""}{r.row.decision ? ` · ${r.row.decision}` : ""}{r.row.outstanding ? ` · outstanding: ${r.row.outstanding}` : ""} · {people[r.row.decided_by] ?? "Someone"}, {new Date(r.row.decided_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() })}</p> : null}
       {editing?.row.requirement === r.requirement ? <div className="mt-2 space-y-2 rounded-md border border-primary-200 bg-primary-50 p-3" data-testid="compliance-form">
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs">Decision<select className={FIELD} value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as MatrixStatus })} data-testid="compliance-form-status">{DECISIONS.map((s) => <option key={s} value={s} disabled={s === "verified" && r.source_verification !== "verified"}>{STATUS_LABEL[s].label}{s === "verified" && r.source_verification !== "verified" ? " (verify the source first)" : ""}</option>)}</select></label>

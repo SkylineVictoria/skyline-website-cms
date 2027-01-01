@@ -1,4 +1,5 @@
 import { brandText } from "@/lib/brandText";
+import { ownColour } from "@/lib/ownColour";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -46,7 +47,7 @@ export default function FriendPage() {
   // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
   if (done) return <Shell><div data-testid="friend-done" role="status" className="text-center"><i className="ri-checkbox-circle-fill text-5xl text-[#0F766E]" aria-hidden="true" /><h1 className="m-0 mt-2 font-heading text-2xl font-bold">Thank you</h1><p className="mt-2 text-lg">A person from our team will contact you soon.</p>
     {/* // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value. */}
-    <Link to="/login?mode=enroll" className="mt-5 flex min-h-[52px] items-center justify-center rounded-xl bg-[#F58220] text-lg font-bold text-[#23282D]">Apply now</Link><p className="mt-4"><Link to="/our-courses" className="font-semibold underline">See our courses</Link></p></div></Shell>;
+    <Link to="/login?mode=enroll" className="mt-5 flex min-h-[52px] items-center justify-center rounded-xl text-lg font-bold" style={{ backgroundColor: ownColour().bg, color: ownColour().ink }}>Apply now</Link><p className="mt-4"><Link to="/our-courses" className="font-semibold underline">See our courses</Link></p></div></Shell>;
   return <Shell>
     <h1 className="m-0 font-heading text-2xl font-bold" data-testid="friend-title">{page.firstName} {brandText("invited you to study at SLIT.")}</h1><p className="mt-1">Leave your details. We will contact you.</p>
     <form className="mt-5 space-y-4" noValidate onSubmit={(e) => void send(e)} data-testid="friend-form">
@@ -60,6 +61,6 @@ export default function FriendPage() {
       <p className="m-0 text-sm">How we keep your details safe: <Link to={PRIVACY_PATH} target="_blank" className="font-semibold underline">privacy notice</Link>.</p>
       <StaffCaptcha onToken={setCaptcha} resetKey={again} missing="This form cannot be sent right now. Please call us." />
       <p role="alert" className="m-0 min-h-[24px] font-semibold text-red-700" data-testid="friend-error">{error}</p>
-      <button type="submit" disabled={busy} className="min-h-[52px] w-full rounded-xl bg-[#F58220] text-lg font-bold text-[#23282D] disabled:opacity-60" data-testid="friend-send">{busy ? "Sending…" : "Send"}</button>
+      <button type="submit" disabled={busy} className="min-h-[52px] w-full rounded-xl text-lg font-bold disabled:opacity-60" style={{ backgroundColor: ownColour().bg, color: ownColour().ink }} data-testid="friend-send">{busy ? "Sending…" : "Send"}</button>
     </form></Shell>;
 }

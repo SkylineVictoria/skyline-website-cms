@@ -1,5 +1,6 @@
 // CRICOS register details of a course: fetch by CRICOS course code, review and edit every field, save explicitly.
 // Read-only mode shows the same sections. Training.gov.au data (units, packaging rules) is a separate panel.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDataVersion } from "@/lib/liveData";
 import { Button, Card, TextInput, Toggle } from "@/pages/admin/components/ui";
@@ -13,7 +14,7 @@ import {
 } from "@/pages/admin/lib/cricos";
 
 const blankRecord = (): CricosRecord => ({ fields: emptyFields(), locations: [], snapshot: null, fetchedAt: null, edited: [] });
-const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "";
+const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() }) : "";
 const hasData = (record: CricosRecord) => !!record.fetchedAt || ALL_FIELDS.some(field => record.fields[field.key] !== null) || record.locations.length > 0;
 
 function EditedBadge({ onReset, disabled }: { onReset: () => void; disabled?: boolean }) {
@@ -265,7 +266,7 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
       </div>}
     {!readOnly && courseId && (autoCheck.at || autoCheck.running) ? <p className={`mt-2 flex items-center gap-2 text-xs ${autoCheck.failed ? "text-red-700" : "text-foreground-500"}`} role="status" data-testid="cricos-auto-check">
       {autoCheck.running ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" />Checking CRICOS…</>
-        : <>{autoCheck.failed ? "CRICOS check failed" : "Checked CRICOS"} · {autoCheck.at?.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}
+        : <>{autoCheck.failed ? "CRICOS check failed" : "Checked CRICOS"} · {autoCheck.at?.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: rtoZone() })}
           {autoCheck.failed ? <button type="button" className="font-semibold text-primary-700 hover:underline disabled:opacity-40" disabled={busy} onClick={() => void runCheck()}>Retry</button> : null}</>}</p> : null}
     {lookupError ? <p role="alert" className="mt-2 text-sm text-red-700">{lookupError}</p> : null}
     {warnings.length ? <ul className="mt-2 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{warnings.map(w => <li key={w}>⚠ {w}</li>)}</ul> : null}

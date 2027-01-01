@@ -1,6 +1,7 @@
 // STUDIO-COMPLIANCE (owner 2026-12-26): the Regulatory Register: official sources, their versions (verified by a person against the
 // official page), the requirements taken from them, and the approved policies and clauses that answer each requirement.
 // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the register screen; display and steps the server enforces.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import HowTo from "@/components/ui/HowTo";
@@ -14,7 +15,7 @@ import {
 } from "@/lib/studioCompliance";
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
-const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
+const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "—");
 const TONE = { verified: "bg-green-100 text-green-900", verification_required: "bg-amber-100 text-amber-900", failed: "bg-red-100 text-red-900" } as const;
 const OFFICIAL = /^https:\/\/[a-z0-9.-]+\.(gov\.au|edu\.au)(\/|$)/i;
 

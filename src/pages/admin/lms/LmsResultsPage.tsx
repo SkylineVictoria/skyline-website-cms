@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -202,7 +203,7 @@ export default function LmsResultsPage() {
             return <tr key={k} className="border-t border-background-200 align-top" data-testid="results-row">
               <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.has(k)} onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(k); else n.delete(k); return n; })} /></td>
               <td className="px-3 py-2"><p className="font-medium text-foreground-900">{r.name}</p><p className="text-xs text-foreground-500">{r.studentNumber ?? "No student number"}</p>
-                {r.recordedAt ? <p className="mt-1 text-2xs text-foreground-500">Recorded {new Date(r.recordedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })}{r.recordedBy ? ` by ${r.recordedBy}` : ""}</p> : null}</td>
+                {r.recordedAt ? <p className="mt-1 text-2xs text-foreground-500">Recorded {new Date(r.recordedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() })}{r.recordedBy ? ` by ${r.recordedBy}` : ""}</p> : null}</td>
               <td className="px-3 py-2 whitespace-nowrap text-xs text-foreground-600">{day(r.assignedStart)} – {day(r.assignedEnd)}</td>
               <td className="px-3 py-2"><Select value={outcome ?? ""} onChange={(e) => edit(r, { outcome: e.target.value })} data-testid="results-outcome">
                 <option value="">No outcome yet</option>{outcomeOptions(outcome).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</Select>

@@ -83,3 +83,10 @@
 | 79 | A live reload fills in only the fields nobody changed; unsaved typing stays (one shared helper, useKept, in 15 screens) | Screens bring themselves up to date after any change, and the reload also replaced what somebody was still typing |
 | 80 | A student under 18 who has signed is told to name their parent or guardian, not to sign again | The old line asked for something already done; the order of signing itself is unchanged |
 | 81 | An induction session closed before it began takes no more students | It was picked by itself when its hour was the same; the student then stood in no session |
+| 82 | The Victorian school-holiday calendar is offered only to an organisation in Victoria; every other organisation adds its own state's holidays | Another state's holidays would put wrong breaks in its calendars |
+| 83 | Letter, certificate, credit-note, commission and aXcelerate numbers are unique within one organisation | Two organisations may use the same number; SLIT's numbers stay as they are |
+| 84 | Cards, posters, share pictures, staff IDs and enquiry pages use the organisation's own main colour (dark grey until it chooses one) and its own town | SLIT's orange and Melbourne belong to SLIT. The CMS and portals keep the product's orange |
+| 85 | Days and times are always shown and counted in the organisation's own time zone, wherever the computer is | The same record showed a different day on a computer elsewhere |
+| 86 | An invited person has no password until they choose one; the server marks the account when it makes it | The sign-in service gives such accounts a hidden random password, which looked like a chosen one |
+| 87 | A payment typed on a hand-made invoice stays outside the refund register, as on main | A money rule: the owner decides whether it should count |
+| 88 | The keys for background calls (agency approval, automatic letters, holiday update) are not set on the BRANCH | They would let the BRANCH send by itself; an owner action before a demo of those steps |

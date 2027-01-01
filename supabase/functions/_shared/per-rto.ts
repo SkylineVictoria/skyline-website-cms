@@ -19,6 +19,8 @@ export interface RtoHook {
   path(): string;
   /** The RTO's time zone. */
   zone?(): string | null;
+  /** The RTO's own main colour (#rrggbb); undefined for the first RTO. */
+  colour?(): string | null | undefined;
   /** The parts of Skyline that are switched off for the RTO. */
   off?(): string[];
 }
@@ -61,6 +63,8 @@ export const rtoEnvAll = (missing?: string): Record<string, string> => new Proxy
 export const rtoSite = (): string | null => hook()?.site() ?? null;
 /** The time zone every date of the RTO is said and compared in (its Settings; the first RTO: Melbourne). */
 export const rtoZone = (): string => hook()?.zone?.() || "Australia/Melbourne";
+/** The main colour another RTO chose, null when it has not chosen one; undefined for the first RTO. */
+export const rtoColour = (): string | null | undefined => hook()?.colour?.();
 /** False for a part of Skyline that is switched off for this organisation. */
 export const moduleOn = (key: string): boolean => !hook()?.off?.().includes(key);
 export const rtoPath = (): string => hook()?.path() ?? "";
@@ -79,4 +83,4 @@ export function sayFor(text: string, to: { name: string; short: string; prefix?:
     .replace(/\bSLIT\b/g, to.short);
 }
 /** sayFor for a text written in the code, where "Skyline" alone is the organisation or its system. The desktop app keeps its name, Skyline Desktop. Never used on people's own text: a street may be called Skyline. */
-export const sayBuiltIn = (text: string, to: Parameters<typeof sayFor>[1] & { zone?: string | null }): string => sayFor(text, to).replace(/(?<!\/)\bMelbourne\b(?=[ )]time|\)| business days|$)|(?<=\bin )Melbourne\b/g, to.zone?.split("/").pop()?.replace(/_/g, " ") || "Melbourne").replace(/(?<![\w@.-])Skyline(?![\w-]|\.\w| Desktop| app\b| Backup| Lab)/g, to.short);
+export const sayBuiltIn = (text: string, to: Parameters<typeof sayFor>[1] & { zone?: string | null; town?: string | null }): string => sayFor(text, to).replace(/(?<=\bin )Melbourne\b(?! time)|(?<=, )Melbourne$/g, (said) => to.town || said).replace(/(?<!\/)\bMelbourne\b(?=[ )]time|\)| business days|$)|(?<=\bin )Melbourne\b/g, to.zone?.split("/").pop()?.replace(/_/g, " ") || "Melbourne").replace(/(?<![\w@.-])Skyline(?![\w-]|\.\w| Desktop| app\b| Backup| Lab)/g, to.short);

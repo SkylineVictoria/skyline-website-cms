@@ -6,7 +6,7 @@
 //                                                      completion letter of a valid Certificate, signed with SLIT's document key and stored
 //                                                      on the Qualification (completion_letter_store)
 // Private keys and file contents are never logged or returned.
-import { forTenant } from "../_shared/tenant.ts";
+import { forTenant, signedIn } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -76,7 +76,7 @@ Deno.serve(forTenant(async (request) => {
         // The check address comes from the database (the site's own address), never from the request.
         const stamped = await stampLetter(made.bytes, source.letterNo, source.checkUrl);
         const key = await signingKey(admin, "document");
-        const signed = await signPdf(stamped, key, { name: rtoWords("Skyline Institute of Technology"), reason: rtoWords(`Letter ${source.letterNo} issued by Skyline Institute of Technology`) });
+        const signed = await signPdf(stamped, key, { name: rtoWords("Skyline Institute of Technology"), place: signedIn(), reason: rtoWords(`Letter ${source.letterNo} issued by Skyline Institute of Technology`) });
         const stored = await admin.rpc("student_letter_store", { p_actor: user.id, p_request: requestId, p_content: toBase64(signed), p_sha256: toHex(await sha256(signed)), p_key: key.id });
         if (stored.error) { const r = refusal(stored.error); if (r) return r; throw new Error(`student letter store: ${stored.error.code}`); }
         return reply(stored.data);
@@ -93,7 +93,7 @@ Deno.serve(forTenant(async (request) => {
         const made = await buildStudentLetterPdf(source, await letterImages(admin, studentLetterImages(source)));
         if (made.missing.length || made.unsupported) return reply({ error: made.missing.length ? `Add the missing details first: ${made.missing.join(", ")}.` : "Some characters cannot be printed.", missing: made.missing }, 400);
         const key = await signingKey(admin, "document");
-        const signed = await signPdf(made.bytes, key, { name: rtoWords("Skyline Institute of Technology"), reason: rtoWords("Completion letter issued by Skyline Institute of Technology") });
+        const signed = await signPdf(made.bytes, key, { name: rtoWords("Skyline Institute of Technology"), place: signedIn(), reason: rtoWords("Completion letter issued by Skyline Institute of Technology") });
         const stored = await admin.rpc("completion_letter_store", { p_actor: user.id, p_completion: id, p_content: toBase64(signed), p_sha256: toHex(await sha256(signed)), p_key: key.id,
           p_reason: typeof body.reason === "string" ? body.reason.slice(0, 300) : null });
         if (stored.error) { const r = refusal(stored.error); if (r) return r; throw new Error(`letter store: ${stored.error.code}`); }
@@ -127,7 +127,7 @@ Deno.serve(forTenant(async (request) => {
     const pdf = new Uint8Array(await file.arrayBuffer());
     if (new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-") return reply({ error: "The PDF could not be read." }, 400);
     const key = await signingKey(admin, "document");
-    const signed = await signPdf(pdf, key, { name: rtoWords("Skyline Institute of Technology"), reason: rtoWords("Official document issued by Skyline Institute of Technology") });
+    const signed = await signPdf(pdf, key, { name: rtoWords("Skyline Institute of Technology"), place: signedIn(), reason: rtoWords("Official document issued by Skyline Institute of Technology") });
     const sha = toHex(await sha256(signed)), path = `${id}/${sha}.pdf`;
     const up = await admin.storage.from("certificates").upload(path, signed, { contentType: "application/pdf", upsert: false });
     if (up.error) throw new Error("the signed PDF could not be stored");

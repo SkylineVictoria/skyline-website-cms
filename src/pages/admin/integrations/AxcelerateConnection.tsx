@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { Link } from "react-router-dom";
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
@@ -61,7 +61,7 @@ export default function AxcelerateConnection({ connectionId, ensureConnection, b
   const saved = summary?.saved === true;
   return <div className="space-y-6" data-testid="axcelerate-connection">
     {saved && !editing ? <div className="space-y-3 text-sm">
-      <p>Connected to <span className="font-medium">{summary?.baseUrl}</span> ({summary?.environment === 'staging' ? 'Staging' : 'Live'}). Tokens saved{summary?.savedAt ? ` on ${new Date(summary.savedAt).toLocaleString()}` : ''}{summary?.savedBy ? ` by ${summary.savedBy}` : ''}. Tokens are never shown again.</p>
+      <p>Connected to <span className="font-medium">{summary?.baseUrl}</span> ({summary?.environment === 'staging' ? 'Staging' : 'Live'}). Tokens saved{summary?.savedAt ? ` on ${new Date(summary.savedAt).toLocaleString("en-AU", { timeZone: rtoZone() })}` : ''}{summary?.savedBy ? ` by ${summary.savedBy}` : ''}. Tokens are never shown again.</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={() => void check()} data-testid="axcelerate-check">Check connection</Button>
         <Button variant="outline" disabled={busy} onClick={() => { setEnvironment(summary?.environment ?? 'production'); setSubdomain(summary?.subdomain ?? ''); setEditing(true); }}>Replace details</Button>

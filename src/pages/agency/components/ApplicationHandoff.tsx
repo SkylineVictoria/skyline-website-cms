@@ -17,7 +17,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { applyForm, pinnedForm, type FormDelta } from "../../../../supabase/functions/_shared/document-form";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 
-const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
+const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString("en-AU", { timeZone: rtoZone() }) : "—");
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 
 /**

@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button } from '@/pages/admin/components/ui';
@@ -338,7 +338,7 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
     // rule-policy: technical axcelerate-import-flow 2026-12-10 owner (AXCELERATE-IMPORT-FLOW): the import's steps in the order records depend on each other, each with its state and the drawer that does it; read only, no configurable value.
     { id: 'connect', icon: 'ri-plug-line', title: 'Connection', what: brandText('aXcelerate account linked (Skyline only reads it)'),
       st: saved && conn?.status === 'connected' ? 'done' : saved ? 'warn' : 'todo', count: saved ? (conn?.status === 'connected' ? 'Connected' : 'Not checked') : 'Not set up',
-      detail: conn?.lastSuccessAt ? `Last checked ${new Date(conn.lastSuccessAt).toLocaleString()}` : 'Add the subdomain and the two tokens', action: 'Set up connection',
+      detail: conn?.lastSuccessAt ? `Last checked ${new Date(conn.lastSuccessAt).toLocaleString("en-AU", { timeZone: rtoZone() })}` : 'Add the subdomain and the two tokens', action: 'Set up connection',
       body: <p>Add the aXcelerate subdomain and the two tokens in <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/applications">External Integrations › aXcelerate (Accelerate CRM)</Link>, then <span className="font-medium">Check connection</span>{brandText(". Skyline only reads aXcelerate.")}</p> },
     { id: 'campuses', icon: 'ri-map-pin-line', title: 'Campuses', what: "Every class's campus, with its AVETMISS location ID",
       st: lock(campusesIn > 0 && !campusProblems.length && !campusOut.length ? 'done' : campusesIn ? 'warn' : 'todo'), count: of(campusesIn, locTotal),

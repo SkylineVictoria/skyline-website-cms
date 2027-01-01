@@ -1,3 +1,5 @@
+import { fromLocalInput, toLocalInput } from "@/lib/assessment/api";
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
 import { FEE_TYPES, financePaymentSave, financePaymentStudents, type FeeType, type FinanceOptions, type FinancePaymentRow, type PaymentStudent } from "@/pages/admin/lib/finance";
@@ -7,13 +9,12 @@ import { FEE_TYPES, financePaymentSave, financePaymentStudents, type FeeType, ty
  * external reference. A manual payment (taken outside Stripe) also: what it was for and a refund (amount and date). "Add payment"
  * records a manual payment as paid.
  */
-const pad = (n: number) => String(n).padStart(2, "0");
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 const toCents = (value: string): number | null => { const v = value.replace(/[$,\s]/g, ""); if (!/^\d+(\.\d{1,2})?$/.test(v)) return null; return Math.round(Number(v) * 100); };
 const dollars = (cents: number | null | undefined) => (cents ? (cents / 100).toFixed(2) : "");
-/** A local date as the start of that day in the browser's time zone (sent as an ISO timestamp). */
-const dayStart = (date: string) => new Date(`${date}T00:00:00`).toISOString();
-const dayOf = (iso: string | null | undefined) => { if (!iso) return ""; const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+/** A date as the start of that day where the organisation is, never where the computer is (sent as an ISO timestamp). */
+const dayStart = (date: string) => fromLocalInput(`${date}T00:00`)!;
+const dayOf = (iso: string | null | undefined) => toLocalInput(iso).slice(0, 10);
 
 let studentsCache: Promise<PaymentStudent[]> | null = null;
 function useStudents(): PaymentStudent[] {
@@ -58,7 +59,7 @@ export function PaymentEditFields({ row, options, onSaved }: { row: FinancePayme
     <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Edit payment</p>
     <Field label="Fee type"><Select value={feeType} onChange={(e) => setFeeType(e.target.value)} data-testid="finance-edit-fee-type"><option value="">Not set</option>{FEE_TYPES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</Select></Field>
     <Field label="Student"><Select value={studentId} onChange={(e) => setStudentId(e.target.value)}><option value="">Not linked</option>{students.map((s) => <option key={s.id} value={s.id}>{studentLabel(s)}</option>)}</Select></Field>
-    <Field label="Course"><Select value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">Not linked</option>{options?.courses.map((c) => <option key={c.id} value={c.id}>{c.code} {c.title}</option>)}</Select></Field>
+    <Field label="Course"><Select value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">Not linked</option>{(options?.allCourses ?? options?.courses)?.map((c) => <option key={c.id} value={c.id}>{c.code} {c.title}</option>)}</Select></Field>
     <Field label="External reference" hint="Bank, receipt or Xero reference"><TextInput value={reference} maxLength={200} onChange={(e) => setReference(e.target.value)} /></Field>
     {manual ? <>
       <Field label="What it was for" required><TextInput value={description} maxLength={250} onChange={(e) => setDescription(e.target.value)} /></Field>
@@ -99,7 +100,7 @@ export function AddPaymentModal({ open, options, onClose, onSaved }: { open: boo
     <div className="grid gap-3 sm:grid-cols-2" data-testid="finance-add-form">
       <p className="sm:col-span-2 text-sm text-foreground-600">For a payment taken outside Stripe (bank transfer, cash, card at the desk). It is recorded as paid.</p>
       <div className="sm:col-span-2"><Field label="Student"><Select value={studentId} onChange={(e) => setStudentId(e.target.value)} data-testid="finance-add-student"><option value="">Not linked</option>{students.map((s) => <option key={s.id} value={s.id}>{studentLabel(s)}</option>)}</Select></Field></div>
-      <div className="sm:col-span-2"><Field label="Course"><Select value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">Not linked</option>{options?.courses.map((c) => <option key={c.id} value={c.id}>{c.code} {c.title}</option>)}</Select></Field></div>
+      <div className="sm:col-span-2"><Field label="Course"><Select value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">Not linked</option>{(options?.allCourses ?? options?.courses)?.map((c) => <option key={c.id} value={c.id}>{c.code} {c.title}</option>)}</Select></Field></div>
       <Field label="Fee type" required><Select value={feeType} onChange={(e) => setFeeType(e.target.value)}>{FEE_TYPES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</Select></Field>
       <Field label="Amount paid (AUD)" required><TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" data-testid="finance-add-amount" /></Field>
       <Field label="Date paid" required><TextInput type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>

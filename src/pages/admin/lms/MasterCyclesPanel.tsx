@@ -3,6 +3,7 @@
 // alerted weekly from ALERT_MONTHS before the end; from LOCK_MONTHS before it the course is locked until more is scheduled.
 // FillSchoolBreaksButton adds the Victorian school holidays as term breaks for the years the plan covers.
 import { useEffect, useState } from "react";
+import { inVictoria } from "@/lib/rto";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { VIC_DATES_SOURCE } from "@/pages/admin/lib/schoolTerms";
 import { ALERT_MONTHS, LOCK_MONTHS, MAX_YEARS, cyclesUntil, maxCyclesFor, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
@@ -62,6 +63,8 @@ export function FillSchoolBreaksButton({ courseId, from, to, disabled, filled = 
   const [filling, setFilling] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const fill = () => { if (from && to && !filling) { setNote(null); setFilling(true); } };
+  // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the Victorian school calendar is offered only to an organisation in Victoria.
+  if (!inVictoria()) return null;
   return <span className="inline-flex flex-wrap items-center gap-2">
     <button type="button" disabled={disabled || filled || filling || !from || !to} onClick={() => void fill()} title={filled ? "Term breaks are already filled for this start date. Change the start date to fill them again." : `Source: ${VIC_DATES_SOURCE}; years not yet published are forecast`}
       className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">

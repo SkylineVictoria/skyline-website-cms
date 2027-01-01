@@ -1,5 +1,6 @@
 // "Class can't run" (CLASS-RESCHEDULE): pick a reason, the system tries the admin's rules for it and suggests a new time
 // (Accept / Next option / Reschedule later), or staff pick a time themselves. No class is ever just cancelled.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal, Select, TextInput } from "@/pages/admin/components/ui";
@@ -146,7 +147,7 @@ export default function CantRunDialog({ sessionId, onClose, onDone }: { sessionI
               <span className="font-semibold">{KIND[h.kind]}</span>
               {h.old?.date ? <> {whenText(h.old.date, h.old.start ?? "", h.old.end ?? "")}</> : null}
               {h.new && typeof h.new.date === "string" && h.kind !== "waiting" ? <> → {whenText(h.new.date as string, h.new.start as string, h.new.end as string)}</> : null}
-              <span className="block text-xs text-foreground-500">{[h.reason, h.note, h.by, new Date(h.at).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }), h.notified ? `${h.notified} told` : ""].filter(Boolean).join(" · ")}</span>
+              <span className="block text-xs text-foreground-500">{[h.reason, h.note, h.by, new Date(h.at).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }), h.notified ? `${h.notified} told` : ""].filter(Boolean).join(" · ")}</span>
             </li>)}
           </ul>
         </div> : null}

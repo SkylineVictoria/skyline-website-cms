@@ -1,4 +1,5 @@
 // SCOPE-END (owner 2026-12-18): the course's scope line; the rule and helpers are in lib/courseScope.ts.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataVersion } from "@/lib/liveData";
@@ -16,7 +17,7 @@ export default function CourseScopeStatus({ courseId, className = "" }: { course
   }, [courseId, version]);
   if (!scope) return null;
   const state = scopeState(scope);
-  const checked = scope.checkedAt ? ` · last checked ${new Date(scope.checkedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })}` : "";
+  const checked = scope.checkedAt ? ` · last checked ${new Date(scope.checkedAt).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() })}` : "";
   if (state === "ended") return <div role="alert" className={`rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 ${className}`} data-testid="course-scope-ended">
     <p className="font-semibold"><i className="ri-forbid-line mr-1" aria-hidden="true" />{SCOPE_ENDED_TEXT}</p>
     <p className="text-xs">{scope.endDate ? `On scope until ${scopeDay(scope.endDate)}` : "No longer on the RTO's scope"}{scope.status ? ` · ${scope.status} on Training.gov.au` : ""}{checked}. Students who already hold a Qualification on it carry on.</p>

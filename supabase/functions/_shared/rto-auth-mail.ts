@@ -19,7 +19,7 @@ setAuthMailer(async (c: AuthMail) => {
   try { if (asked && c.hosts.includes(new URL(asked).hostname)) back = asked; } catch { /* the RTO's own page */ }
   let mine = ""; // the login this invitation made
   if (path === "/invite") {
-    const made = await c.send(`${base}/admin/users`, { method: "POST", headers, body: JSON.stringify({ email, email_confirm: true, user_metadata: c.body.data ?? {} }) });
+    const made = await c.send(`${base}/admin/users`, { method: "POST", headers, body: JSON.stringify({ email, email_confirm: true, app_metadata: { password_pending: true }, user_metadata: c.body.data ?? {} }) });
     if (!made.ok) return made;
     mine = ((await made.json().catch(() => ({}))) as { id?: string }).id ?? "";
   }

@@ -3702,7 +3702,7 @@ test("Inductions › Students: earliest first with overdue, Remind (one hub emai
   await rows.nth(1).getByTestId("induction-student-remind").click();
   const remind = page.getByTestId("induction-remind-drawer");
   await expect(remind.getByTestId("induction-remind-subject")).toContainText("Reminder: your induction at");
-  await expect(remind.getByTestId("induction-remind-body")).toContainText("(Melbourne time)");
+  await expect(remind.getByTestId("induction-remind-body")).toContainText(`(${sql(`select replace(split_part(timezone, '/', 2), '_', ' ') from public.cms_settings where tenant_id = '${rtoOf()}'`).trim() || "Melbourne"} time)`);
   await expect(remind.getByTestId("induction-remind-body")).toContainText(`IST${tag} session`);
   await expect(remind.getByTestId("induction-remind-to")).toContainText(`ist${tag}.booked@example.test`);
   await expect(remind.getByTestId("induction-remind-recent")).toHaveCount(0);

@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
@@ -392,7 +392,7 @@ function AgentsSection({ business, onChanged }: { business: { id: string; name: 
                   {/* Owner 2026-11-24: Active only once the agent has created their password; Invited until then; Not invited when none was sent. */}
                   <td><AgentStatusBadge status={signIn(r)} />
                     {signIn(r) === "Invited" ? <p className="mt-1 text-2xs font-medium text-amber-700">Waiting for them to create a password</p> : null}
-                    {!r.profileId && loginOf(r)?.passwordSet ? <p className="mt-1 text-2xs font-medium text-emerald-700" data-testid="agent-password-set">{loginOf(r)?.setAtSigning ? "Password created at signing" : "Password set"}{loginOf(r)?.lastSignInAt ? `, last signed in ${new Date(loginOf(r)!.lastSignInAt!).toLocaleDateString()}` : ", not signed in yet"}</p> : null}
+                    {!r.profileId && loginOf(r)?.passwordSet ? <p className="mt-1 text-2xs font-medium text-emerald-700" data-testid="agent-password-set">{loginOf(r)?.setAtSigning ? "Password created at signing" : "Password set"}{loginOf(r)?.lastSignInAt ? `, last signed in ${new Date(loginOf(r)!.lastSignInAt!).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ", not signed in yet"}</p> : null}
                     {(r.status === "Active" || r.status === "Invited") && r.role === "agency_admin" && refsPending > 0 ? <p className="mt-1 text-2xs font-medium text-sky-800" data-testid="agent-refs-pending">Reference check pending ({refsPending})</p> : null}
                     {r.status === "Onboarding" ? <p className={`mt-1 text-2xs font-medium ${r.onboarding?.ready ? "text-emerald-700" : "text-sky-800"}`} data-testid="agent-onboarding-words">{agentOnboardingWords(r.onboarding)}</p> : null}
                     {r.status === "Declined" ? <p className="mt-1 text-2xs font-medium text-red-700">Rejected; no sign-in</p> : null}</td>

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AppField, AppSection } from "@/data/applicationForms";
 import { ApplicationFieldControl } from "@/components/feature/applicationFieldKit";
@@ -473,10 +474,9 @@ export default function ApplicationForm({
                 {draftStatus === "saving"
                   ? "Saving draft…"
                   : draftSavedAt
-                    ? `Draft saved at ${new Date(draftSavedAt).toLocaleTimeString([], {
+                    ? `Draft saved at ${new Date(draftSavedAt).toLocaleTimeString("en-AU", {
                         hour: "2-digit",
-                        minute: "2-digit",
-                      })}`
+                        minute: "2-digit", timeZone: rtoZone() })}`
                     : "Your progress saves automatically — close the tab anytime and pick up where you left off."}
               </p>
             ) : null}

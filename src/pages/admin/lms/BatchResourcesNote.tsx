@@ -2,6 +2,7 @@
 // batch_resources_confirmed), in words: "Booked when the first student joined: N classes · X rooms moved · Y trainers replaced · Z need a
 // fix", with the date of each class still to fix and a Fix link that opens that class's reschedule popup over this screen.
 // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): display of the audit entry; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
@@ -36,7 +37,7 @@ export default function BatchResourcesNote({ batchId, onFixed }: { batchId: stri
   if (!open.length && !msg) return null;
   return <div className={`rounded-lg border p-2.5 text-xs ${open.length ? "border-amber-200 bg-amber-50 text-amber-950" : "border-green-200 bg-green-50 text-green-900"}`} data-testid="batch-resources-confirmed">
     <p className="font-semibold"><i className={`${open.length ? "ri-alert-line" : "ri-checkbox-circle-line"} mr-1`} aria-hidden="true" />{open.length ? `${open.length} class${open.length === 1 ? " still needs" : "es still need"} a fix (found when the batch was booked)` : resourcesConfirmedText(r)}</p>
-    <p className="mt-0.5 text-[11px] opacity-80">{new Date(entry.at).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</p>
+    <p className="mt-0.5 text-[11px] opacity-80">{new Date(entry.at).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() })}</p>
     {msg ? <p className="mt-1 text-green-800" role="status">{msg}</p> : null}
     {open.length ? <button type="button" onClick={() => setShown((v) => !v)} aria-expanded={shown} className="mt-1 font-semibold underline">{shown ? "Hide" : `Show the ${open.length} class${open.length === 1 ? "" : "es"} to check`}</button> : null}
     {open.length && shown ? <ul className="mt-1.5 space-y-1">{open.map((x, k) => <li key={k} className="flex flex-wrap items-center gap-2">

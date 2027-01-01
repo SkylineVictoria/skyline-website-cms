@@ -1,3 +1,4 @@
+import { melDay } from "@/lib/annualReports";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
@@ -42,7 +43,7 @@ export default function StudentFeesStatusView() {
         for (const r of chunk.rows) rows.push({ student: r.studentName, student_number: r.studentNumber ?? "", email: r.email ?? "", courses: r.courses.join(" "),
           invoices: r.invoices, total: (r.totalCents / 100).toFixed(2), paid: (r.paidCents / 100).toFixed(2), owing: (r.balanceCents / 100).toFixed(2),
           overdue: (r.overdueCents / 100).toFixed(2), next_due: r.nextDueDate ?? "", next_due_amount: r.nextDueCents == null ? "" : (r.nextDueCents / 100).toFixed(2),
-          last_payment: r.lastPaymentAt?.slice(0, 10) ?? "", status: STUDENT_FEES_STATUS[r.status].label });
+          last_payment: melDay(r.lastPaymentAt), status: STUDENT_FEES_STATUS[r.status].label });
         if (chunk.rows.length < 200 || rows.length >= chunk.total) break;
       }
       if (rows.length) downloadCsv(`student-fees-${institutionToday()}.csv`, rows);

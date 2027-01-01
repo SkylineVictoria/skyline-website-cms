@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
 import { ALERT, Badge, NOTICE, PageHeader, Saved } from "@/components/hr/HrUi";
@@ -373,7 +373,7 @@ function StaffOnboardingDetailScreen() {
       files: entry.action === "document_uploaded" ? [file] : undefined });
     return out;
   }, []);
-  const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
+  const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "—");
   type DocLine = { key: string; label: string; type?: string; file: string | null; date: string | null; expiry?: string | null; badge: ReactNode; note?: string; doc?: StaffDocument; open?: () => void; muted?: boolean; required?: boolean };
   const docLines: DocLine[] = [
     ...checklist.flatMap((item): DocLine[] => {

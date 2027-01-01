@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
@@ -6,7 +6,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 
 type Message = { id: string; direction: "in" | "out"; channel: string; subject: string; body: string; at: string; by: string | null };
 const CHANNEL_LABEL: Record<string, string> = { portal: "Message", email: "Email", sms: "Text message", whatsapp: "WhatsApp" };
-const when = (at: string) => new Date(at).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const when = (at: string) => new Date(at).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 
 /**
  * Student portal › Messages (owner, 2026-11-23: a communication hub for students too). The student's conversation with SLIT: what

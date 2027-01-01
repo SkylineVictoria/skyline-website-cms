@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/pages/admin/components/ui";
@@ -22,7 +23,7 @@ const SOURCE: Record<string, { label: string; record: (ref: string) => string | 
 };
 const UUID = /^[0-9a-f-]{36}$/i;
 // rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value.
-const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 
 export default function KeptFiles() {
   const [list, setList] = useState<Kept[] | null>(null);

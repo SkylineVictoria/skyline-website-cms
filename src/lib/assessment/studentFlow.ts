@@ -1,3 +1,4 @@
+import { rtoZone } from "../brandText";
 /**
  * ASM-RESULT-NOTICE (owner 2026-12-02): the student no longer acknowledges a result. They sign once, the declaration at submission; after
  * marking they are sent a notice (portal and email) with the result, the trainer's feedback and their appeal rights, and the date it was
@@ -9,7 +10,7 @@ export const RESULT_NOTICE_TEXT = "Your result, your trainer's feedback and your
 /** What the student's result view says about the notice: when it was sent, or that it follows (a final result waits for office use). */
 export function resultNoticeLine(state: string, notifiedAt: string | null | undefined, finalising: boolean): string | null {
   if (state !== "returned" && state !== "final") return null;
-  if (notifiedAt) return `${RESULT_NOTICE_TEXT} on ${new Date(notifiedAt).toLocaleDateString("en-AU")} (in your portal notifications and by email).`;
+  if (notifiedAt) return `${RESULT_NOTICE_TEXT} on ${new Date(notifiedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })} (in your portal notifications and by email).`;
   return finalising ? "You will be sent your result, your trainer's feedback and your appeal rights once the office has checked it." : null;
 }
 

@@ -8,6 +8,7 @@
  *     one click a row or "Confirm all" for a requirement, never mappings until confirmed; who confirmed is kept.
  *   - The matrix for anything else.
  */
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
@@ -186,7 +187,7 @@ export default function MappingPanel({ assessmentId, questions, unitId, unitCode
                           </button>
                           <span className="min-w-0 flex-1 text-sm">
                             <span className="font-semibold text-foreground-900">{q.number}</span> <span className="text-foreground-800">{q.text.length > 110 ? `${q.text.slice(0, 109)}…` : q.text}</span>
-                            <span className="block text-xs text-foreground-500">{confirmed ? `Confirmed${r.decidedBy ? ` by ${r.decidedBy}` : ""}${r.decidedAt ? ` · ${new Date(r.decidedAt).toLocaleString()}` : ""}` : `${Math.round(r.confidence * 100)}% · ${r.reason}`}</span>
+                            <span className="block text-xs text-foreground-500">{confirmed ? `Confirmed${r.decidedBy ? ` by ${r.decidedBy}` : ""}${r.decidedAt ? ` · ${new Date(r.decidedAt).toLocaleString("en-AU", { timeZone: rtoZone() })}` : ""}` : `${Math.round(r.confidence * 100)}% · ${r.reason}`}</span>
                           </span>
                           {!confirmed && !readOnly ? <button type="button" className="shrink-0 cursor-pointer rounded p-1 text-foreground-400 opacity-0 hover:text-foreground-700 group-hover:opacity-100 [@media(hover:none)]:opacity-100" aria-label="Dismiss this suggestion" title="Dismiss" onClick={() => void decide([r], "dismissed")}><i className="ri-close-line" aria-hidden="true" /></button> : null}
                         </li>

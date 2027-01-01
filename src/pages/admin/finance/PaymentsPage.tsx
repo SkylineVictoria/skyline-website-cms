@@ -42,6 +42,8 @@ function presetRange(preset: Preset, custom: { from: string; to: string }): { fr
   return {};
 }
 const when = (value: string | null) => (value ? new Date(value).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() }) : ""); // MELBOURNE-DATES
+/** A payment typed in by staff has a day, not a time. */
+const paidWhen = (r: { source?: string | null; paid_at: string | null }) => (r.source === "manual" && r.paid_at ? new Date(r.paid_at).toLocaleDateString("en-AU", { dateStyle: "medium", timeZone: rtoZone() }) : when(r.paid_at));
 const TONE = { paid: "success", pending: "warn", failed: "primary", refunded: "muted" } as const;
 
 /** Finance › Payments: the views (tabs), kept in the address (?view=...). STUDENT-PAYMENTS (owner 2026-12-09): payments received, plan
@@ -221,7 +223,7 @@ function PaymentsReceived() {
           <th className="px-3"><button type="button" className="font-semibold" onClick={() => sortBy("status")}>Status {arrow("status")}</button></th>
           <th className="px-3">Stripe</th><th className="px-3">Receipt</th><th className="px-3">Reminders</th></tr></thead>
         <tbody>{data.rows.map((r) => { const s = financeStatus(r.status); const dash = stripeDashboardUrl(r); return <tr key={r.id} className="cursor-pointer border-t border-background-200 hover:bg-background-100" onClick={() => setOpen(r)} data-testid="finance-row">
-          <td className="px-3 py-2 whitespace-nowrap">{r.paid_at ? when(r.paid_at) : <span className="text-foreground-500">not paid · created {when(r.created_at)}</span>}</td>
+          <td className="px-3 py-2 whitespace-nowrap">{r.paid_at ? paidWhen(r) : <span className="text-foreground-500">not paid · created {when(r.created_at)}</span>}</td>
           <td className="px-3"><p className="font-medium text-foreground-900">{r.student_name || "—"}</p><p className="text-xs text-foreground-500">{[r.student_number, r.student_email].filter(Boolean).join(" · ")}</p></td>
           <td className="px-3">{r.application_id ? <Link to={`/admin/applications/${r.application_id}`} onClick={(e) => e.stopPropagation()} className="text-primary-700 hover:underline">{r.application_reference || "Application"}</Link> : <span className="text-foreground-500">{r.request_reference ?? "—"}</span>}</td>
           <td className="px-3">{r.course_code ? <><b className="text-foreground-900">{r.course_code}</b> <span className="text-foreground-700">{r.course_title}</span></> : "—"}</td>
@@ -254,7 +256,7 @@ function PaymentsReceived() {
           ["Application", open.application_id ? <Link to={`/admin/applications/${open.application_id}`} className="text-primary-700 underline">{open.application_reference || "Open the application"}</Link> : "—"],
           ["Course", open.course_code ? `${open.course_code} ${open.course_title ?? ""}` : "—"], ["Agency", open.agency_name ?? "—"],
           ["Amount", `${formatMoney(open.amount_cents, open.currency)}${open.amount_paid_cents != null && open.amount_paid_cents !== open.amount_cents ? ` (paid ${formatMoney(open.amount_paid_cents, open.currency)})` : ""}${open.amount_refunded_cents ? ` · ${formatMoney(open.amount_refunded_cents, open.currency)} refunded` : ""}`],
-          ["Paid", open.paid_at ? when(open.paid_at) : "Not paid"], ["Created", when(open.created_at)], ["Payer email", open.payer_email ?? "—"],
+          ["Paid", open.paid_at ? paidWhen(open) : "Not paid"], ["Created", when(open.created_at)], ["Payer email", open.payer_email ?? "—"],
           ["Signing request", open.request_reference ? `${open.request_reference} · ${open.request_title ?? ""} (${open.request_state ?? ""})` : "—"],
           ["Offer", open.offer_letter_id ? `Offer accepted: ${open.offer_accepted_at ? `Yes (${when(open.offer_accepted_at)})` : "No"} · Deposit: ${open.deposit_paid_at ? `Paid (${when(open.deposit_paid_at)})` : open.status === "paid" ? "Paid" : "Pending"}` : "—"],
           ["Reminders", open.offer_letter_id ? `${open.reminder_count ?? 0} sent${open.last_reminder_at ? ` · last ${when(open.last_reminder_at)}` : ""}${open.deposit_auto_remind ? " · automatic reminders on" : ""}` : "—"],

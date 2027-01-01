@@ -7,7 +7,7 @@ import { rtoZone } from "./brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
-import { announceDataChanged } from "@/lib/liveData";
+import { announceDataChanged, useDataChanged } from "@/lib/liveData";
 
 export type RuleFix = { kind: "link"; to: string } | { kind: "oshc"; applicationId: string } | { kind: "visa_steps"; taskId: string };
 export type RuleItem = { id: string; label: string; ok: boolean; detail: string | null; fix: RuleFix | null };
@@ -99,6 +99,7 @@ export function useRuleCheck(rule: string, record: string | null | undefined, ac
   }, [rule, record, action]);
   useEffect(() => { load(); }, [load]);
   useRecordDrawerClosed(load);
+  useDataChanged(load); // e.g. an agency approved on the same page: its agreement is no longer missing
   return { check, recheck: load };
 }
 

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PdfPages from "@/components/signing/PdfPages";
 import Drawer from "@/components/ui/Drawer";
@@ -66,7 +67,7 @@ export default function CertificateTemplatesCard() {
               <td className="px-3 py-1.5">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label ?? t.layout}</td>
               <td className="px-3 py-1.5">{t.signer_name ? <>{t.signer_name}{t.signer_title ? <span className="block text-xs text-foreground-500">{t.signer_title}</span> : null}</> : <span className="text-red-700">No signatory yet</span>}</td>
               <td className="px-3 py-1.5">{t.signature_image ? "Added" : <span className="text-red-700">Missing</span>}</td>
-              <td className="whitespace-nowrap px-3 py-1.5">{new Date(t.updated_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</td>
+              <td className="whitespace-nowrap px-3 py-1.5">{new Date(t.updated_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() })}</td>
               {/* // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): the default certificate design is the one used when a certificate is issued; display only. */}
               <td className="px-3 py-1.5">{t.is_default ? <Badge tone="success">Default · in use</Badge> : <span className="text-foreground-500">Not in use</span>}</td>
               <td className="whitespace-nowrap px-3 py-1.5">

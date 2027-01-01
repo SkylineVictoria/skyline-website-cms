@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { ruleNumber } from "@/lib/businessRules";
@@ -126,7 +127,7 @@ export default function EventRecipients({ tenantId }: { tenantId: string | null 
           <h4 className="text-sm font-semibold text-primary-900">Not sent: no valid address ({invalid.length})</h4>
           <p className="mt-1 text-xs text-primary-900/80">These people were meant to be emailed but their address is missing or malformed. Fix the address on the application or the user, then resend the update.</p>
           <ul className="mt-2 space-y-1 text-xs text-primary-900">
-            {invalid.slice(0, 10).map((item) => <li key={item.id}>{item.reference} · {item.event.replace(/_/g, " ")} · {item.recipient} · {new Date(item.at).toLocaleDateString()}</li>)}
+            {invalid.slice(0, 10).map((item) => <li key={item.id}>{item.reference} · {item.event.replace(/_/g, " ")} · {item.recipient} · {new Date(item.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</li>)}
           </ul>
         </section>
       ) : null}

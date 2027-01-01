@@ -82,15 +82,15 @@ function ChangeDatesDialog({ item, studentId, studentName, unitStart, unitEnd, o
       title="Write a reason first">Back to the unit dates</Button> : null}<Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button disabled={!ready || busy} onClick={() => void save()} data-testid="assessment-window-save">{busy ? "Saving…" : "Save dates"}</Button></>}>
     <div className="space-y-3 text-sm" data-testid="assessment-window-dialog">
       <p className="font-semibold text-foreground-900">{item.title}</p>
-      <p className="text-foreground-700">{unitStart ? <>Unit dates: <b>{day(`${unitStart}T00:00:00+11:00`)} – {day(`${unitEnd}T00:00:00+11:00`)}</b>. </> : null}
+      <p className="text-foreground-700">{unitStart ? <>Unit dates: <b>{day(`${unitStart}T12:00:00+10:00`)} – {day(`${unitEnd}T12:00:00+10:00`)}</b>. </> : null}
       {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
         {brandText("The assessment opens on the unit's start date and closes at the end of its end date (Melbourne time). The start can't be changed; the end can be extended for this student only.")}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Start date (opens)" hint="The unit's start; can't be changed."><TextInput type="date" value={from} disabled readOnly data-testid="assessment-window-from" /></Field>
         {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
-        <Field label="End date (due, end of day)" hint={minEnd ? `Not before the unit's end, ${day(`${minEnd}T00:00:00+11:00`)}.` : undefined}><TextInput type="date" value={due} min={minEnd || from || undefined} onChange={(e) => setDue(e.target.value)} data-testid="assessment-window-due" /></Field>
+        <Field label="End date (due, end of day)" hint={minEnd ? `Not before the unit's end, ${day(`${minEnd}T12:00:00+10:00`)}.` : undefined}><TextInput type="date" value={due} min={minEnd || from || undefined} onChange={(e) => setDue(e.target.value)} data-testid="assessment-window-due" /></Field>
       </div>
-      {unitEnd && due && due > unitEnd ? <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Extended past the unit end ({day(`${unitEnd}T00:00:00+11:00`)}).</p> : null}
+      {unitEnd && due && due > unitEnd ? <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Extended past the unit end ({day(`${unitEnd}T12:00:00+10:00`)}).</p> : null}
       {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
       <Field label="Reason" required hint="Recorded in the audit with the old and new dates."><TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="assessment-window-reason" /></Field>
       {error ? <p role="alert" className="text-red-700">{error}</p> : null}

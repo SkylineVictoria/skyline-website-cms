@@ -1,4 +1,5 @@
 import { brandText } from "@/lib/brandText";
+import { ownColour } from "@/lib/ownColour";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -65,7 +66,7 @@ export default function EnquirePage() {
       <p className="m-0 text-sm">How we keep your details safe: <Link to={PRIVACY_PATH} target="_blank" className="font-semibold underline">privacy notice</Link>.</p>
       <StaffCaptcha onToken={setCaptcha} resetKey={again} missing="This form cannot be sent right now. Please call us." />
       <p role="alert" className="m-0 min-h-[24px] font-semibold text-red-700" data-testid="enquiry-error">{error}</p>
-      <button type="submit" disabled={busy} className="min-h-[52px] w-full rounded-xl bg-[#F58220] text-lg font-bold text-[#23282D] disabled:opacity-60" data-testid="enquiry-send">{busy ? "Sending…" : "Send"}</button>
+      <button type="submit" disabled={busy} className="min-h-[52px] w-full rounded-xl text-lg font-bold disabled:opacity-60" style={{ backgroundColor: ownColour().bg, color: ownColour().ink }} data-testid="enquiry-send">{busy ? "Sending…" : "Send"}</button>
     </form></Shell>;
 }
 
@@ -76,5 +77,5 @@ export function StopPage() {
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   return <Shell><div className="text-center">{state === "done" ? <div role="status" data-testid="stop-done"><h1 className="m-0 font-heading text-2xl font-bold">Done</h1><p className="mt-2 text-lg">We will not call, text or email you about courses any more.</p></div>
     : <><h1 className="m-0 font-heading text-2xl font-bold">Stop our messages?</h1><p className="mt-2 text-lg">No more calls, texts or emails about courses.</p>{state === "failed" ? <p role="alert" className="font-semibold text-red-700">That did not work. Please try again.</p> : null}
-      <button type="button" onClick={stop} disabled={state === "busy"} className="mt-4 min-h-[52px] w-full rounded-xl bg-[#F58220] text-lg font-bold disabled:opacity-60" data-testid="stop-go">Yes, stop</button></>}</div></Shell>;
+      <button type="button" onClick={stop} disabled={state === "busy"} className="mt-4 min-h-[52px] w-full rounded-xl text-lg font-bold disabled:opacity-60" style={{ backgroundColor: ownColour().bg, color: ownColour().ink }} data-testid="stop-go">Yes, stop</button></>}</div></Shell>;
 }

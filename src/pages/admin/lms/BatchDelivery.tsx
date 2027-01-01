@@ -1,7 +1,7 @@
 // CLASS-DELIVERY (owner, 2026-12-02: "it's the same view as Intake / Cohort: add it to the last screen so the admin can switch view; no need for
 // students; show the classes delivered day by day"). Cohort / Intake › a batch › Classes delivered: each unit with its hours delivered against
 // its RTO hours, and the unit's class days (delivered once they end, CLASS-DELIVERY-AUTOMATIC; the hours come from the timetable, nothing is typed).
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -71,7 +71,7 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
           {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value. */}
           {c.cancelled ? <span className={`${tag} bg-amber-100 text-amber-900`}>Rescheduled · not delivered</span>
             : c.done ? <span className="flex flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400" aria-disabled="true"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
-                <span className="text-xs text-foreground-500">{c.auto ? "before automatic delivery started" : !c.doneBy ? "when it ended" : `${c.doneBy}${c.doneAt ? ` · ${new Date(c.doneAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`}</span>
+                <span className="text-xs text-foreground-500">{c.auto ? "before automatic delivery started" : !c.doneBy ? "when it ended" : `${c.doneBy}${c.doneAt ? ` · ${new Date(c.doneAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: rtoZone() })}` : ""}`}</span>
 </span>
             // CLASS-DELIVERY-AUTOMATIC (owner, 2026-12-03: "No need punch in punch out. If the trainer is off completely the class needs to get
             // rescheduled"): no Punch in; a class is delivered once it ends; a class whose trainer is off, or an upcoming one, is rescheduled.

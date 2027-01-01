@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { qualificationLabel } from "@/lib/qualification";
@@ -184,7 +185,7 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
               <PendingNote text={`From aXcelerate: ${app.values.usi}`} busy={busy === "usi"} onSave={() => void saveUsi(String(app.values.usi))} />) : null}
             {usi?.status ? <span className="ml-2"><Badge tone={usi.status === "valid" ? "success" : usi.status === "stale" ? "muted" : "warn"}>{USI_LABEL[usi.status] ?? usi.status}</Badge></span>
               : usi?.usi || app?.values.usi_number ? <span className="ml-2 text-xs text-foreground-500">not checked yet</span> : null}
-            {usi?.verifiedAt ? <span className="block text-xs text-foreground-500">Checked {new Date(usi.verifiedAt).toLocaleDateString("en-AU")}{usi.environment === "test" ? " (test service)" : ""}</span> : null}
+            {usi?.verifiedAt ? <span className="block text-xs text-foreground-500">Checked {new Date(usi.verifiedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}{usi.environment === "test" ? " (test service)" : ""}</span> : null}
           </dd>
         </div>
         {shown.map((f) => {

@@ -1,11 +1,12 @@
+import { fromLocalInput } from "@/lib/assessment/api";
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
 import { FEE_TYPES, financeOptions, financePaymentStudents, type FeeType, type FinanceOptions, type PaymentStudent } from "@/pages/admin/lib/finance";
 import { financeInvoicePayment, financeInvoiceSave, type Invoice } from "@/pages/admin/lib/invoices";
 import { formatMoney } from "@/lib/signingApi";
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
 const toCents = (value: string): number | null => { const v = value.replace(/[$,\s]/g, ""); if (!/^\d+(\.\d{1,2})?$/.test(v)) return null; return Math.round(Number(v) * 100); };
 type Line = { description: string; feeType: FeeType; quantity: string; amount: string };
 const blank = (): Line => ({ description: "", feeType: "tuition", quantity: "1", amount: "" });
@@ -47,7 +48,7 @@ export function InvoiceEditorModal({ open, invoice, studentId, onClose, onSaved 
     <div className="grid gap-3 sm:grid-cols-2" data-testid="invoice-form">
       <div className="sm:col-span-2"><Field label="Student" required><Select value={student} onChange={(e) => setStudent(e.target.value)} data-testid="invoice-student"><option value="">Choose…</option>
         {students.map((s) => <option key={s.id} value={s.id}>{[s.name, s.studentNumber, s.email].filter(Boolean).join(" · ")}</option>)}</Select></Field></div>
-      <div className="sm:col-span-2"><Field label="Course"><Select value={course} onChange={(e) => setCourse(e.target.value)}><option value="">Not linked</option>{options?.courses.map((c) => <option key={c.id} value={c.id}>{c.code} {c.title}</option>)}</Select></Field></div>
+      <div className="sm:col-span-2"><Field label="Course"><Select value={course} onChange={(e) => setCourse(e.target.value)}><option value="">Not linked</option>{(options?.allCourses ?? options?.courses)?.map((c) => <option key={c.id} value={c.id}>{c.code} {c.title}</option>)}</Select></Field></div>
       <Field label="Invoice number" hint="Blank: the next number (INV-year-00001)"><TextInput value={number} maxLength={60} onChange={(e) => setNumber(e.target.value)} /></Field>
       <Field label="Description"><TextInput value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Tuition instalment 2" /></Field>
       <Field label="Invoice date" required><TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -79,7 +80,7 @@ export function InvoicePaymentModal({ open, invoice, onClose, onSaved }: { open:
     const cents = toCents(amount);
     if (cents === null || cents < 50) { setError("Enter the amount paid in dollars (at least 0.50)."); return; }
     setBusy(true); setError("");
-    try { await financeInvoicePayment(invoice.id, { amountCents: cents, paidAt: new Date(`${paidOn}T00:00:00`).toISOString(), method: method.trim(), reference: reference.trim() }); onSaved(); onClose(); }
+    try { await financeInvoicePayment(invoice.id, { amountCents: cents, paidAt: fromLocalInput(`${paidOn}T00:00`)!, method: method.trim(), reference: reference.trim() }); onSaved(); onClose(); }
     catch (e) { setError(e instanceof Error ? e.message : "The payment could not be recorded."); } finally { setBusy(false); }
   };
   return <Modal open={open} title={`Record payment${invoice?.number ? ` · ${invoice.number}` : ""}`} onClose={onClose}

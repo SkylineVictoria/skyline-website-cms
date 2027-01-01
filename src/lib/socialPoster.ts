@@ -2,13 +2,16 @@
 // and CRICOS always come from Website Settings and are always on it; AI never draws and never writes them.
 import type { Institution } from "./digitalId";
 import { cardLines } from "./certificateShareCore";
+import { ownColour } from "./ownColour";
 
 export type Shape = "4:5" | "1:1" | "9:16" | "16:9";
 export const SHAPES: Record<Shape, { w: number; h: number; label: string }> = { "4:5": { w: 1080, h: 1350, label: "Tall" }, "1:1": { w: 1080, h: 1080, label: "Square" }, "9:16": { w: 1080, h: 1920, label: "Story" }, "16:9": { w: 1600, h: 900, label: "Wide" } };
+// The first colour and the stripes are the organisation's own colour (orange is the first organisation's).
+const OWN = ownColour();
 export const PAINT = {
-  orange: { bg: "#F58220", ink: "#23282D", bar: "#23282D", barInk: "#FFFFFF" }, charcoal: { bg: "#23282D", ink: "#FFFFFF", bar: "#F58220", barInk: "#23282D" },
-  white: { bg: "#FFFFFF", ink: "#23282D", bar: "#F58220", barInk: "#23282D" }, teal: { bg: "#0F766E", ink: "#FFFFFF", bar: "#23282D", barInk: "#FFFFFF" },
-} as const;
+  orange: { bg: OWN.bg, ink: OWN.ink, bar: OWN.light ? "#23282D" : "#FFFFFF", barInk: OWN.light ? "#FFFFFF" : "#23282D" }, charcoal: { bg: "#23282D", ink: "#FFFFFF", bar: OWN.light ? OWN.bg : "#FFFFFF", barInk: "#23282D" },
+  white: { bg: "#FFFFFF", ink: "#23282D", bar: OWN.bg, barInk: OWN.ink }, teal: { bg: "#0F766E", ink: "#FFFFFF", bar: "#23282D", barInk: "#FFFFFF" },
+};
 export type PosterLook = keyof typeof PAINT;
 type Drawable = HTMLImageElement | HTMLCanvasElement | HTMLVideoElement;
 export interface Poster { words: string; detail?: string; next?: string; look: PosterLook; shape: Shape; photo?: HTMLImageElement | HTMLCanvasElement | null }
@@ -46,7 +49,7 @@ export function drawPoster(cv: HTMLCanvasElement, p: Poster, inst: Institution |
     if (p.next) { g.font = `700 ${small}px Sora, Arial, sans-serif`; const nw = Math.min(g.measureText(p.next).width + small * 1.4, area.w), ny = area.y + area.h - small * 1.9; g.fillStyle = c.bar; g.beginPath(); g.roundRect(area.x, Math.max(ny, y + 6), nw, small * 1.9, small * 0.5); g.fill(); g.fillStyle = c.barInk; g.fillText(p.next, area.x + small * 0.7, Math.max(ny, y + 6) + small * 1.3, nw - small * 1.4); }
   }
   // the foot: always white, so the logo and the numbers are always readable
-  g.fillStyle = "#FFFFFF"; g.fillRect(0, top, W, foot); g.fillStyle = "#F58220"; g.fillRect(0, top, W, 6);
+  g.fillStyle = "#FFFFFF"; g.fillRect(0, top, W, foot); g.fillStyle = OWN.bg; g.fillRect(0, top, W, 6);
   let right = pad; if (logo?.width) { const k = Math.min(foot * 0.6 / logo.height, W * 0.42 / logo.width); g.drawImage(logo, pad, top + (foot - logo.height * k) / 2 + 3, logo.width * k, logo.height * k); right += logo.width * k + pad * 0.5; }
   g.fillStyle = "#23282D"; g.textAlign = "right"; const f = Math.round(foot * 0.2);
   if (!logo?.width && inst) { g.textAlign = "left"; g.font = `800 ${f * 1.2}px Sora, Arial, sans-serif`; g.fillText(inst.name, pad, top + foot * 0.62, W * 0.55); g.textAlign = "right"; right = W * 0.6; }

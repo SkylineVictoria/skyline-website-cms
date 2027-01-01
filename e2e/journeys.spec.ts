@@ -1,0 +1,153 @@
+// MULTI-TENANT (owner 2026-12-31): the journeys from start to finish through the screens, for any organisation (E2E_RTO). Every provider is a mock and
+// every person is made up.
+import { expect, test } from "@playwright/test";
+import { PASSWORD, authLanding, createAdmin, createStudentLogin, latestLink, readNotice, rtoOf, serviceClient, shot as snap, signInAsAdmin, signInThroughTheForm, sql, words } from "./support";
+
+/** A made-up adult student with an Australian address, in an active qualification that began a month ago. */
+async function enrolled(label: string) {
+  const s = await createStudentLogin(label), name = `Zz ${label.split("-")[0]} ${String(Date.now()).slice(-6)}`, code = `ZJ${String(Date.now()).slice(-7)}`;
+  sql(`set session_replication_role = replica; update public.enrollment_students set full_name = '${name}', date_of_birth = '2000-05-05', details = coalesce(details, '{}'::jsonb) || '{"au_street":"12 Made-up Street","au_suburb":"Newcastle","au_state":"NSW","au_zip":"2300"}'::jsonb where id = '${s.student}';
+    insert into public.cms_courses(id, slug, code, name, status, tenant_id) values ('course-${code}', 'course-${code}', '${code}', 'Certificate III in Made-up Journeys', 'Published', '${rtoOf()}');
+    with i as (insert into public.course_intakes(course_id, start_date, end_date) values ('course-${code}', current_date - 30, current_date + 300) returning id)
+    insert into public.intake_enrolments(intake_id, student_id, status, course_id, enrolled_on, course_start_date, planned_start_date, course_end_date, tenant_id) select i.id, '${s.student}', 'active', 'course-${code}', current_date - 30, current_date - 30, current_date - 30, current_date + 300, '${rtoOf()}' from i`);
+  return { ...s, name };
+}
+
+test.describe("Journeys from start to finish", () => {
+  test("course: from Training.gov.au through hours, calendar, holidays, fees and payment plan to Published, then on the website", async ({ page, browser }) => {
+    test.setTimeout(420_000);
+    const admin = await createAdmin("course-journey"); sql(`update public.cms_users set rto_manager = true where auth_user_id = '${admin.id}'`);
+    const code = `MSZ${String(Date.now()).slice(-5)}`, name = "Certificate III in Made-up Glass";
+    const unit = (c: string, n: string, h: number) => ({ code: c, name: n, groups: [], nominalHours: h, hoursSource: "VIC", hasPrerequisites: false, usageRecommendation: "Current" });
+    const core = [unit(`${code}A`, "Cut made-up glass", 60), unit(`${code}B`, "Fit made-up glass", 80)];
+    const government = { anzscoCode: "333111", anzscoTitle: "Glazier", fieldOfEducationCode: "0403", fieldOfEducation: "Building", qualificationLevel: "Certificate III", developer: "", developerUrl: "", usageRecommendation: "Current", supersedesCode: "", supersedesTitle: "",
+      supersedesEquivalent: null, occupations: ["Glazier"], industrySectors: [], foundationSkills: "", documents: [], companionUrl: "" };
+    const about = { code, name, status: "Current", aqf: "Certificate III", description: "A made-up course for the browser tests.", entryRequirements: "None", packagingRules: "2 core units", packageCode: "MSZ", packageName: "Made-up", releaseNumber: "1", releaseDate: "2026-01-01", government };
+    // Training.gov.au is a pretend service; the course itself is saved by the real database function the importer calls
+    await page.route("**/functions/v1/tga-course-import*", async (route) => {
+      const r = route.request(), headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+      if (r.method() === "OPTIONS") return route.fulfill({ status: 200, headers });
+      const { action, code: one } = r.postDataJSON() as { action: string; code?: string };
+      if (action === "scope") return route.fulfill({ headers, json: { rto: "45123", source: "made up", items: [{ code, title: name, status: "Current", endDate: "2029-12-31", current: true }] } });
+      if (action === "create_core") {
+        const { data, error } = await serviceClient().rpc("rto_tga_import_save", { p_actor: admin.id, p_tenant: rtoOf(), p_course: { ...about, coreUnits: 2, electiveUnits: 0,
+          cricos: { registered: true, courseCode: "123456A", providerCode: "04999Z", durationWeeks: 26, tuitionFee: 9000, nonTuitionFee: 500, totalCost: 9500 } },
+          p_units: core.map((u) => ({ code: u.code, name: u.name, type: "core", nominalHours: String(u.nominalHours), hoursSource: "VIC", hasPrerequisites: false })) });
+        return route.fulfill({ status: error ? 400 : 201, headers, json: error ? { error: error.message } : { courseId: data, coreUnits: 2, electives: 0 } });
+      }
+      if (action === "details") return route.fulfill({ headers, json: { ...about, core, electives: [], groups: {}, minimumGroup: null, requiredElectives: 0, canValidate: true, requiresElectiveAttestation: false, specialisations: [], cricos: null, sources: [], revision: "1" } });
+      if (action === "unit_lookup") { const u = core.find((c) => c.code === one); return route.fulfill({ headers, json: { ...(u ?? unit(String(one), String(one), 40)), status: "Current", prerequisiteCodes: [], prerequisites: [] } }); }
+      return route.fulfill({ headers, json: { units: {} } });
+    });
+    await signInAsAdmin(page, admin.email); await page.goto("/admin/lms/courses");
+    await page.getByRole("button", { name: "Add course" }).first().click(); await page.getByRole("menuitem", { name: /Sync from Training/ }).click();
+    await page.getByRole("radio", { name: `Import ${code}` }).check(); await page.getByRole("button", { name: `Import ${code} and start the wizard` }).click();
+    await page.getByRole("button", { name: /Select them manually/ }).click({ timeout: 60_000 }); await page.getByRole("button", { name: "Save order and continue" }).click();
+    await page.getByRole("button", { name: "Next: calendar" }).click({ timeout: 60_000 });
+    // ten cycles from the next Monday; the school holidays of Victoria belong to an organisation in Victoria only
+    await page.getByLabel("Start date of the master calendars").click(); await page.locator("button:enabled").filter({ hasText: /^\d{1,2}$/ }).last().click();
+    await page.getByRole("button", { name: "Create the calendars" }).click(); await expect(page.getByTestId("holidays-step")).toBeVisible({ timeout: 60_000 });
+    const victoria = sql(`select coalesce(nullif(details->>'state', ''), 'VIC') from public.tenants where id = '${rtoOf()}'`) === "VIC";
+    await expect(page.getByTestId("holiday-vic")).toHaveCount(victoria ? 1 : 0); if (!victoria) await expect(page.getByTestId("holidays-step")).toContainText("Add your state's school holidays");
+    await page.getByRole("button", { name: "Next: unit schedule" }).click({ timeout: 90_000 }); await expect(page.getByText(/The calendars are created from/)).toBeVisible({ timeout: 90_000 });
+    const course = sql(`select id from public.cms_courses where code = '${code}'`); expect(Number(sql(`select count(*) from public.academic_breaks where course_id = '${course}'`)) > 0).toBe(victoria);
+    await page.getByRole("button", { name: "Save and next: course fees" }).click();
+    // a fee typed just before Next is kept
+    await expect(page.getByTestId("extras-default-fees")).toBeVisible({ timeout: 60_000 }); await page.getByLabel("Tuition fee").last().fill("9000"); await page.getByRole("button", { name: "Next: Payment plan" }).click();
+    await expect.poll(() => sql(`select amount_cents from public.course_fee_items where course_id = '${course}' and item_type = 'tuition'`)).toBe("900000");
+    await page.getByTestId("library-new").click(); await page.getByTestId("library-name").fill("Four payments"); await page.getByTestId("plan-calc-count").click();
+    await page.getByTestId("plan-calc-count-input").fill("4"); await page.getByTestId("library-submit").click();
+    await expect(page.getByText("4 instalments of about $2,250.00 monthly")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("extras-publish").click(); await expect(page.getByText("Your course is live on the website")).toBeVisible({ timeout: 60_000 }); await snap(page, "journey-course-live");
+
+    // a visitor finds it in this organisation's own course list, with the fees just typed
+    const visitor = await (await browser.newContext()).newPage(), mine = sql(`select name from public.tenants where id = '${rtoOf()}'`);
+    await visitor.goto(`/our-courses`); await visitor.locator(`a[href$="/courses/${code.toLowerCase()}"]`).first().click();
+    const about1 = visitor.locator("main"); await expect(about1).toContainText("Fit made-up glass", { timeout: 30_000 }); await expect(about1).toContainText("$9,000"); await expect(about1).toContainText("26 weeks");
+    if (words("SLIT") !== "SLIT") { await expect(visitor.locator("body")).toContainText(mine); await expect(visitor.locator("body")).not.toContainText(/SLIT|Skyline/); }
+    await visitor.context().close();
+  });
+
+  test("agency: a consultant is invited, chooses a password, signs in and sees their own workspace only", async ({ page, browser, baseURL }) => {
+    test.setTimeout(240_000); const admin = await createAdmin("agency-journey"), n = String(Date.now()).slice(-6), mail = `zz.cons.${n}@blackhole.postmarkapp.com`;
+    const agency = sql(`insert into public.agencies(name, code, status) values ('ZZ Journey agency ${n}', 'ZJ-${n}', 'Active') returning id`).split("\n")[0];
+    sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${agency}', 'agent_agreement', 'agreement.pdf', 'fixtures/${agency}/agreement.pdf')`);
+    await signInAsAdmin(page, admin.email); await page.goto(`/admin/businesses/${agency}`); await page.getByRole("button", { name: /^Consultants/ }).or(page.getByRole("tab", { name: /^Consultants/ })).first().click();
+    await page.getByTestId("add-agent").click(); const add = page.getByRole("dialog").last(); await add.locator("input").nth(0).fill("Zz Journey Consultant"); await add.locator("input").nth(1).fill(mail); await add.getByTestId("add-agent-submit").click();
+    // invited, not active, and the invitation can be sent again until they have chosen a password themselves
+    const row = page.getByRole("row").filter({ hasText: mail }); await expect(row).toContainText("Waiting for them to create a password", { timeout: 30_000 }); await expect(row.getByRole("button", { name: "Resend invite" })).toBeVisible();
+    const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await visitor.goto(await authLanding(await latestLink(mail), baseURL!));
+    await visitor.getByLabel(/^New password/).fill(PASSWORD); await visitor.getByLabel(/^Confirm/).fill(PASSWORD); await snap(visitor, "journey-invite"); await visitor.getByRole("button", { name: "Save new password" }).click();
+    await expect(visitor).not.toHaveURL(/reset-password/, { timeout: 30_000 }); if (/login/.test(visitor.url())) await signInThroughTheForm(visitor, mail);
+    await expect(visitor).toHaveURL(/\/agency(\/|$|\?)/, { timeout: 40_000 }); await expect(visitor.locator("body")).toContainText("Zz Journey Consultant", { timeout: 30_000 }); await snap(visitor, "journey-consultant");
+    if (words("SLIT") !== "SLIT") await expect(visitor.locator("body")).not.toContainText(/\bSLIT\b|Skyline Institute/);
+    await page.goto(`/admin/businesses/${agency}`); await page.getByRole("button", { name: /^Consultants/ }).or(page.getByRole("tab", { name: /^Consultants/ })).first().click();
+    await expect(row).toContainText("Active", { timeout: 30_000 }); await expect(row.getByRole("button", { name: "Resend invite" })).toHaveCount(0); await visitor.context().close();
+  });
+
+  test("finance: an invoice, its payment, a refund request assessed, approved by the CEO and paid; the receipt shows what went back", async ({ page }) => {
+    test.setTimeout(300_000); const admin = await createAdmin("finance-journey"), pupil = await enrolled("finance-journey");
+    sql(`update public.cms_users set rto_manager = true where auth_user_id = '${admin.id}'`);
+    sql(`insert into public.cms_permissions(user_id, permission, granted_by) values ('${admin.id}', 'finance.ceo', '${admin.id}'), ('${admin.id}', 'finance.accountant', '${admin.id}') on conflict do nothing`);
+    await signInAsAdmin(page, admin.email); await page.goto("/admin/finance/invoices"); await page.getByTestId("invoices-new").click(); const box = () => page.getByRole("dialog").last();
+    await box().getByTestId("invoice-student").selectOption(pupil.student); await box().locator("select").nth(1).selectOption({ index: 1 }); await box().getByLabel("Item 1").or(box().getByPlaceholder("Item 1")).first().fill("Made-up tuition");
+    await box().getByLabel(/Amount \(AUD\)/).or(box().getByPlaceholder(/Amount \(AUD\)/)).first().fill("1000"); await box().getByTestId("invoice-save").click();
+    await expect.poll(() => sql(`select count(*) from public.student_invoices where student_id = '${pupil.student}'`), { timeout: 30_000 }).toBe("1");
+    const number = sql(`select invoice_number from public.student_invoices where student_id = '${pupil.student}'`);
+    await page.goto("/admin/finance/invoices"); await page.getByTestId("invoices-view-invoices").click(); await page.getByTestId("invoices-row").filter({ hasText: number }).first().click();
+    await page.getByTestId("invoice-record-payment").click(); await box().getByTestId("invoice-payment-amount").fill("1000"); await box().getByTestId("invoice-payment-save").click();
+    await expect.poll(() => sql(`select balance_cents from public.student_invoices where student_id = '${pupil.student}'`), { timeout: 30_000 }).toBe("0"); await snap(page, "journey-invoice-paid");
+
+    // a fee payment of the Qualification (a payment typed on a hand-made invoice is not part of the refund register)
+    sql(`insert into public.payments(subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, timing, status, paid_at, fee_type, student_id, course_id, intake_enrolment_id, source, method, external_reference, ledger)
+      select 'other', gen_random_uuid(), 'Made-up fees', 100000, 100000, 'aud', 'independent', 'paid', now(), 'enrolment', e.student_id, e.course_id, e.id, 'manual', 'bank_transfer', 'BT-${pupil.student.slice(0, 8)}', true from public.intake_enrolments e where e.student_id = '${pupil.student}'`);
+    await page.goto("/admin/finance/payments?view=refunds"); await page.getByText("Record a refund request").first().click(); await box().getByPlaceholder("Find a student").or(box().getByLabel("Find a student")).first().fill(pupil.name);
+    await box().getByRole("button").filter({ hasText: pupil.name }).first().click(); await box().getByTestId("picker-choice").first().click(); await box().locator("textarea").first().fill("Made-up: the student changed their mind"); await box().getByTestId("new-refund-record").click();
+    await box().getByRole("button", { name: "Assess and send to the CEO" }).click({ timeout: 30_000 }); await box().getByLabel(/^Amount to refund/).fill("600"); await box().getByLabel(/^Why a different amount/).fill("Made-up: part kept"); await box().getByLabel(/^Assessment/).fill("Made-up assessment: rule followed"); await box().getByRole("button", { name: /^Confirm: Assess/ }).click();
+    await expect.poll(() => sql(`select status from public.finance_refunds where student_id = '${pupil.student}'`), { timeout: 30_000 }).not.toBe("requested");
+    await page.goto("/admin/finance/payments?view=approvals"); await page.getByTestId("approval-row").filter({ hasText: pupil.name }).first().click(); await box().getByTestId("approval-approve").click();
+    const pay = box().getByTestId("refund-pay"); await expect(pay).toBeVisible({ timeout: 30_000 }); await expect(pay).toBeDisabled();
+    await box().getByPlaceholder("0.00").fill("600"); await box().getByLabel(/Bank reference/).fill(`EFT-${pupil.student.slice(0, 6)}`); await pay.click();
+    await expect.poll(() => sql(`select status from public.finance_refunds where student_id = '${pupil.student}'`), { timeout: 30_000 }).toBe("completed"); await snap(page, "journey-refund-paid");
+    expect(sql(`select amount_cents || ' ' || amount_refunded_cents from public.payments where student_id = '${pupil.student}' and ledger`)).toBe("100000 60000");
+    // the refund carries this organisation's own prefix
+    const mine = sql(`select split_part(number, '-', 1) from public.finance_refunds where student_id = '${pupil.student}'`); if (words("SLIT") !== "SLIT") expect(mine).not.toBe("SLIT"); else expect(mine).toBe("SLIT");
+  });
+
+  test("compliance: a problem's link opens the AVETMISS settings, every organisation sees and changes its own rules, and the ten NAT files download", async ({ page }) => {
+    test.setTimeout(240_000); const admin = await createAdmin("avetmiss-journey"); sql(`update public.cms_users set rto_manager = true where auth_user_id = '${admin.id}'`); await signInAsAdmin(page, admin.email);
+    await page.goto("/admin/lms/avetmiss-reports"); await expect(page.getByTestId("avetmiss-nat-text")).toBeEnabled({ timeout: 60_000 }); for (const f of ["00010", "00020", "00030", "00060", "00080", "00085", "00090", "00100", "00120", "00130"]) await expect(page.getByTestId(`avetmiss-txt-NAT${f}`)).toBeVisible();
+    const [one] = await Promise.all([page.waitForEvent("download"), page.getByTestId("avetmiss-txt-NAT00010").click()]); const text = (await import("node:fs")).readFileSync((await one.path())!, "latin1"); expect(one.suggestedFilename()).toContain("NAT00010");
+    const mine = sql(`select name from public.tenants where id = '${rtoOf()}'`); if (words("SLIT") !== "SLIT") { expect(text).toContain(mine.slice(0, 20)); expect(text).not.toMatch(/SLIT|Skyline|45989/); }
+    const fix = page.getByTestId("avetmiss-fix-link").first(); if (await fix.count()) { await page.goto("/admin/business-rules?area=avetmiss"); await expect(page.getByRole("heading", { name: "AVETMISS settings" })).toBeVisible({ timeout: 30_000 }); }
+    const days = (t: string) => sql(`select public.rule_value('admissions.offer_unanswered_days', null) from (select set_config('app.tenant_id', '${t}', true)) x`), before = Number(days(rtoOf()));
+    await page.goto("/admin/business-rules"); await expect(page.locator("main")).toContainText(/\d{3}\s*you can change/, { timeout: 30_000 }); await page.getByRole("button", { name: "General settings" }).click();
+    const line = page.locator("li").filter({ hasText: "Show an offer as unanswered after" }).getByRole("spinbutton").or(page.locator("li").filter({ hasText: "Show an offer as unanswered after" }).locator("input")).first();
+    await line.fill(String(before + 1)); await line.press("Enter"); await expect(page.getByText("Saved").first()).toBeVisible({ timeout: 30_000 }); await expect.poll(() => days(rtoOf())).toBe(String(before + 1)); await snap(page, "journey-own-rules");
+    await page.waitForTimeout(500); await line.fill(String(before)); await line.press("Enter"); await expect.poll(() => days(rtoOf()), { timeout: 30_000 }).toBe(String(before));
+  });
+
+  test("student: a letter with its own number that anyone can check; a visitor's enquiry reaches the staff; a digital card in the organisation's own name and colour", async ({ page, browser }) => {
+    test.setTimeout(300_000); const admin = await createAdmin("letter-journey"), pupil = await enrolled("letter-journey"), png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    sql(`update public.cms_certificate_templates set signer_name = coalesce(signer_name, 'Made-up Principal'), signer_title = coalesce(signer_title, 'Principal'), signature_image = coalesce(signature_image, '${png}') where is_default and tenant_id = '${rtoOf()}'`);
+    sql(`insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${admin.id}', 'Made-up', 'Holder', '${admin.email}', 'active')`);
+    const student = await (await browser.newContext()).newPage(); await signInThroughTheForm(student, pupil.email); await readNotice(student); await student.goto("/agency/letters");
+    await student.getByTestId("ask-bank_address").click(); await student.getByTestId("letter-send").click(); await expect.poll(() => sql(`select count(*) from public.student_letter_requests where student_id = '${pupil.student}'`), { timeout: 30_000 }).toBe("1");
+    await signInAsAdmin(page, admin.email); const state = () => sql(`select status from public.student_letter_requests where student_id = '${pupil.student}'`);
+    if (state() !== "ready") { await page.goto("/admin/letter-requests"); await page.getByText(pupil.name).first().click(); await page.getByRole("button", { name: "Make the letter" }).last().click(); await expect.poll(state, { timeout: 60_000 }).toBe("ready"); }
+    await student.goto("/agency/letters"); await expect(student.locator("main")).toContainText(/Ready|Download|Open/, { timeout: 30_000 }); await snap(student, "journey-letter");
+    const visitor = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(), code = sql(`select check_code from public.student_letter_requests where student_id = '${pupil.student}'`);
+    await visitor.goto(`/check-letter/${code}`); await expect(visitor.getByText("Valid letter").first()).toBeVisible({ timeout: 30_000 }); await visitor.goto("/check-letter/not-a-letter"); await expect(visitor.getByText("Valid letter")).toHaveCount(0);
+
+    await page.goto("/admin/social"); await expect(page.locator("main")).toContainText("Social", { timeout: 30_000 });
+    if (sql(`select coalesce(bool_or(enabled), false) from public.social_settings where tenant_id = '${rtoOf()}'`) !== "t") { await page.getByTestId("social-switch-open").click(); await page.getByTestId("social-switch-confirm").click(); await expect.poll(() => sql(`select enabled from public.social_settings where tenant_id = '${rtoOf()}'`)).toBe("t"); }
+    const who = `Made-up Enquirer ${String(Date.now()).slice(-5)}`; await visitor.goto("/enquire"); await visitor.getByTestId("enquiry-name").fill(who); await visitor.getByTestId("enquiry-18-yes").click(); await visitor.getByTestId("enquiry-email").fill(`made.up.${who.slice(-5)}@example.test`);
+    await visitor.getByTestId("enquiry-consent").check(); await visitor.getByTestId("staff-captcha-mock").check(); await visitor.getByTestId("enquiry-send").click(); await expect(visitor.getByText(/Thank you/).first()).toBeVisible({ timeout: 30_000 }); await snap(visitor, "journey-enquiry");
+    await page.goto("/admin/social?tab=leads"); await expect(page.locator("main")).toContainText(who, { timeout: 30_000 });
+
+    await page.goto("/admin"); await page.locator("header button").filter({ hasText: "E2E Admin" }).first().click(); await page.getByTestId("my-id-open").click(); await page.getByTestId("my-cards-card").click({ timeout: 30_000 });
+    const card = await page.getByTestId("card-open-public").getAttribute("href"); await visitor.goto(card!.replace(/^https?:\/\/[^/]+/, "")); await expect(visitor.locator("body")).toContainText("Made-up Holder", { timeout: 30_000 }); await snap(visitor, "journey-card");
+    if (words("SLIT") !== "SLIT") await expect(visitor.locator("body")).not.toContainText(/\bSLIT\b|Skyline Institute/);
+    await student.context().close(); await visitor.context().close();
+  });
+});

@@ -1,3 +1,4 @@
+import { rtoZone } from "./brandText";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { staffAdminActions } from "@/lib/staffApi";
 import type { EmploymentType, JobApplicationStatus, JobStatus } from "@/lib/jobs";
@@ -11,7 +12,7 @@ import type { StaffStatus } from "@/lib/staffStatus";
  */
 
 export const HR_PAGE_SIZE = 20;
-export const hrDate = (value: string | null) => value ? new Date(value).toLocaleString("en-AU") : "—";
+export const hrDate = (value: string | null) => value ? new Date(value).toLocaleString("en-AU", { timeZone: rtoZone() }) : "—";
 export const hrName = (row: PersonForm) => [row.firstName, row.lastName].filter(Boolean).join(" ") || row.email;
 
 export const stages = { screening: "Screening", shortlisted: "Shortlisted", interview: "Interview", selected: "Selected" } as const;

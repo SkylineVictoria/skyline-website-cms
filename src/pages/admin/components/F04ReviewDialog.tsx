@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import F04Wizard, { type F04ReviewAgreement } from "@/components/signing/F04Wizard";
@@ -71,7 +71,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
     if (!ref) return <p className="text-xs text-foreground-500">No referee check yet.</p>;
     const answered = REFEREE_LABELS.filter(([k]) => ref.answers?.[k]);
     return <div className="rounded-md bg-background-100/70 p-2.5 text-xs">
-      <p className="font-semibold text-foreground-900">Referee's reply (F05) <span className="font-normal text-foreground-600">· {ref.status === "received" ? `completed ${ref.receivedAt ? new Date(ref.receivedAt).toLocaleDateString() : ""} (${ref.receivedVia === "upload" ? "uploaded by staff" : "signed online"})` : ref.status === "sent" ? "sent, not completed yet" : ref.status === "cancelled" ? "cancelled" : "not sent yet"}</span></p>
+      <p className="font-semibold text-foreground-900">Referee's reply (F05) <span className="font-normal text-foreground-600">· {ref.status === "received" ? `completed ${ref.receivedAt ? new Date(ref.receivedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : ""} (${ref.receivedVia === "upload" ? "uploaded by staff" : "signed online"})` : ref.status === "sent" ? "sent, not completed yet" : ref.status === "cancelled" ? "cancelled" : "not sent yet"}</span></p>
       {ref.status !== "received" && ref.status !== "cancelled" ? <button type="button" className="mt-1 cursor-pointer text-xs font-semibold text-primary-700 underline-offset-2 hover:underline disabled:opacity-50" disabled={resending === ref.id}
         onClick={() => void resendReferee(ref)} data-testid={`f04-referee-resend-${position}`}>{resending === ref.id ? "Sending…" : ref.status === "sent" ? "Resend to referee" : "Send referee check"}</button> : null}
       {answered.length ? <dl className="mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5">{answered.map(([k, label]) => <div key={k} className="flex gap-1"><dt className="text-foreground-500">{label}:</dt><dd className="min-w-0 break-words">{ref.answers[k]}</dd></div>)}</dl>
@@ -97,7 +97,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
   const refereeStatus = (position: 1 | 2) => {
     const ref = review.referees.find((r) => r.position === position);
     if (!ref) return <span className="text-xs text-foreground-500">Referee check not sent yet</span>;
-    const [tone, text] = ref.status === "received" ? ["bg-emerald-50 text-emerald-800 border-emerald-200", `Completed${ref.receivedAt ? ` ${new Date(ref.receivedAt).toLocaleDateString("en-AU")}` : ""}`]
+    const [tone, text] = ref.status === "received" ? ["bg-emerald-50 text-emerald-800 border-emerald-200", `Completed${ref.receivedAt ? ` ${new Date(ref.receivedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}`]
       : ref.status === "sent" ? ["bg-amber-50 text-amber-900 border-amber-200", "Sent, not completed"] : ref.status === "cancelled" ? ["bg-background-100 text-foreground-600 border-background-200", "Cancelled"]
       : ["bg-background-100 text-foreground-700 border-background-200", "Not sent yet"];
     return <span className="flex flex-wrap items-center gap-2 text-xs">

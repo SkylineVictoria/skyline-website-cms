@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ruleNumber } from "@/lib/businessRules";
@@ -237,7 +238,7 @@ export default function LegacySigningPage() {
       </div>
     </Modal>}
     {pdf && <Modal open title="Review document" width="max-w-5xl" onClose={() => setPdf("")}><a href={pdf} target="_blank" rel="noreferrer" className="underline">Open / download PDF</a><iframe title="Document preview" src={pdf} className="mt-3 h-[70vh] w-full" referrerPolicy="no-referrer" /><p className="mt-2 text-xs text-foreground-600">This link works for 60 seconds.</p></Modal>}
-    {audit && <Modal open title="Signing history" onClose={() => setAudit(null)}><ol className="space-y-3">{audit.map((e, i) => <li key={i}>{e.event.replaceAll("_", " ")} — {new Date(e.at).toLocaleString()}</li>)}</ol></Modal>}
+    {audit && <Modal open title="Signing history" onClose={() => setAudit(null)}><ol className="space-y-3">{audit.map((e, i) => <li key={i}>{e.event.replaceAll("_", " ")} — {new Date(e.at).toLocaleString("en-AU", { timeZone: rtoZone() })}</li>)}</ol></Modal>}
   </div>;
 }
 

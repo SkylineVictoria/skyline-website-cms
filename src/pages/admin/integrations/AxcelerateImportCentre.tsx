@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTabs } from '@/pages/admin/components/ui';
@@ -10,7 +10,7 @@ import {
   setImportPermission, surveyAxcelerate, undoSkip, useImportAllowed, useImportLock, type ImportOverview, type Survey,
 } from '@/lib/axcelerateImport';
 
-const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : '');
+const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("en-AU", { timeZone: rtoZone() }) : '');
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '(empty)' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const ACTION_LABEL: Record<string, string> = {
   axcelerate_import_started: 'Import started', axcelerate_import_retried: 'Import retried', axcelerate_import_cancelled: 'Import cancelled',

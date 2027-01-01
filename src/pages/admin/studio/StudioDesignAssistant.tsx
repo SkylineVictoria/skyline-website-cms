@@ -4,7 +4,7 @@
 // Saved designs (owner 2026-12-28: options are used or saved; saved ones are edited or deleted) that work without calling the AI.
 // "Use" only fills the working copy being edited (or makes new drafts); publishing still goes through check-in, review and approval.
 // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the AI Design Assistant (questions, options, library, use); display and steps the server enforces.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import HowTo from "@/components/ui/HowTo";
@@ -89,7 +89,7 @@ const QUESTIONS: Record<DesignKind, Q[]> = {
 };
 // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the description box examples per kind; display only.
 const BRIEF: Record<DesignKind, string> = {
-  logo: "e.g. A modern, premium mark for a Melbourne vocational college: an abstract skyline of three rising bars inside a circle, navy and orange, clean sans-serif name beside it. It must work small on documents and big on signs.",
+  logo: "e.g. A modern, premium mark for a vocational college: an abstract skyline of three rising bars inside a circle, navy and orange, clean sans-serif name beside it. It must work small on documents and big on signs.",
   palette: "e.g. Trustworthy and premium for students and auditors; keep our navy, add a warm accent, all text easy to read on paper.",
   font: "e.g. Professional and easy to read on printed policies and on screen.",
   page_layout: "e.g. Formal letters with generous margins; letterhead on the first page only; page numbers at the bottom.",
@@ -425,7 +425,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
         {!sameKind.length ? <p className="text-sm text-foreground-500">No saved designs yet. Press Save on an option under Design to keep it here.</p> : null}
         <div className={GRID}>{sameKind.map((d) => <div key={d.id}>
           {card(d, d)}
-          <p className="mt-1 text-[10px] text-foreground-500">{new Date(d.created_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })} · {d.source === "ai" ? `AI (${d.provider}${d.model ? ` ${d.model}` : ""})` : d.source === "edit" ? "Edited" : "Copy"}{d.instruction ? ` · "${d.instruction}"` : ""}</p>
+          <p className="mt-1 text-[10px] text-foreground-500">{new Date(d.created_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() })} · {d.source === "ai" ? `AI (${d.provider}${d.model ? ` ${d.model}` : ""})` : d.source === "edit" ? "Edited" : "Copy"}{d.instruction ? ` · "${d.instruction}"` : ""}</p>
         </div>)}</div>
       </section>}
     </div>

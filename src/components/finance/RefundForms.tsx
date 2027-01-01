@@ -5,7 +5,7 @@
 // portal_refund_options / portal_refund_request open the same form), also for an application with no Qualification; once the induction
 // is completed there is no request, only "Student has started: no refund".
 // rule-policy: technical refund-rules 2026-12-16 owner (REFUND-RULES): the form and its checks live in portal_refund_form_submit; no configurable value.
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
@@ -74,7 +74,7 @@ function Breakdown({ calc }: { calc: Calc }) {
 function SentForm({ form }: { form: RefundForm }) {
   return <div className="rounded-xl border border-background-200 bg-white p-4" data-testid="refund-form-sent">
     <h2 className="font-heading text-base font-semibold">Refund request {form.refund?.number ?? ""}</h2>
-    <p className="text-sm text-foreground-700">{form.course ?? form.reference ?? ""} · sent {form.submittedAt ? new Date(form.submittedAt).toLocaleDateString("en-AU") : ""} ·{" "}
+    <p className="text-sm text-foreground-700">{form.course ?? form.reference ?? ""} · sent {form.submittedAt ? new Date(form.submittedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : ""} ·{" "}
       {form.method === "card" ? "to your card" : `bank transfer (${form.bankHint ?? ""})`}</p>
     <p className="mt-1 text-sm font-semibold" data-testid="refund-form-status">{REFUND_STATUS[form.refund?.status ?? ""] ?? "Sent"}{form.refund?.approvedCents ? ` · ${money(form.refund.approvedCents)}` : ""}</p>
   </div>;

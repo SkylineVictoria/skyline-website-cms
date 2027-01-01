@@ -2,6 +2,7 @@
 // each other (certificate, booking page, pay page, class group): SLIT's logo, a heading, the words, and a QR code that opens the page. The
 // address is only inside the code, never in the words. Drawn in the browser on a canvas; a logo that cannot be drawn is left out.
 import { brandText } from "./brandText";
+import { ownColour } from "./ownColour";
 import { cardLines } from "./certificateShareCore";
 import { qrSvg, type Institution } from "./digitalId";
 
@@ -26,7 +27,7 @@ export async function drawShareCard(c: ShareCard, inst: Institution): Promise<Fi
   const [logo, qr] = await Promise.all([inst.logo ? loadImage(inst.logo) : null, loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg(c.url))}`)]);
   if (!qr) throw new Error(failed);
   const W = 1200, H = 675, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-  const g = cv.getContext("2d")!, orange = "#F58220", ink = "#23282D", grey = "#55595E", font = (s: string) => { g.font = `${s} Arial, sans-serif`; };
+  const g = cv.getContext("2d")!, orange = ownColour().bg, ink = "#23282D", grey = "#55595E", font = (s: string) => { g.font = `${s} Arial, sans-serif`; };
   g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
   g.fillStyle = orange; g.fillRect(0, 0, 18, H);
   if (logo?.width) { const k = Math.min(90 / logo.height, 380 / logo.width); g.drawImage(logo, 70, 50, logo.width * k, logo.height * k); }

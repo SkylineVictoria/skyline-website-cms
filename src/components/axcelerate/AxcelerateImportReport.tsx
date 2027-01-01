@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import Drawer from '@/components/ui/Drawer';
@@ -60,7 +60,7 @@ function Big({ value, text, tone }: { value: number; text: string; tone: 'ok' | 
 
 export default function AxcelerateImportReport({ run, onClose, onStep }: { run: ImportRun; onClose: () => void; onStep?: (step: string) => void }) {
   const r = reportOf(run);
-  const at = new Date(run.finished_at ?? run.started_at).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const at = new Date(run.finished_at ?? run.started_at).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: rtoZone() });
   const title: ReactNode = <span className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-primary-50 text-primary-700"><i className="ri-file-chart-line" aria-hidden="true" /></span>Import finished · {at}</span>;
   return <Drawer title={title} onClose={onClose} testId="axcelerate-report">
     <div className="grid gap-3 sm:grid-cols-3">

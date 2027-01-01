@@ -8,7 +8,7 @@
 // `checks` are the checks as Compliance › Overview shows them (worked out in the browser from Skyline's records); they are checked for
 // shape and length and kept in the pack's snapshot. Private keys and file contents are never logged or returned.
 import { logoBytes } from "../_shared/rto-logo.ts";
-import { forTenant } from "../_shared/tenant.ts";
+import { forTenant, signedIn } from "../_shared/tenant.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
@@ -69,7 +69,7 @@ Deno.serve(forTenant(async (request) => {
       const snapshot = (check as { snapshot: PackSnapshot }).snapshot, name = String((check as { name?: string }).name ?? "CEO"), on = String((check as { on: string }).on);
       const { data: src } = await admin.from("cms_settings").select("logo").order("id").limit(1).maybeSingle();
       const made = await buildPackPdf(snapshot, await logoBytes(admin, src?.logo), { name, on, png: fromBase64(png) });
-      const signed = await signPdf(made.bytes, await signingKey(admin, "document"), { name: rtoWords("Skyline Institute of Technology"), reason: rtoWords(`Self-assurance pack approved by ${name}`) });
+      const signed = await signPdf(made.bytes, await signingKey(admin, "document"), { name: rtoWords("Skyline Institute of Technology"), place: signedIn(), reason: rtoWords(`Self-assurance pack approved by ${name}`) });
       const sha = await store(admin, packId, signed);
       const { error: e2 } = await admin.rpc("compliance_pack_approved_store", { p_actor: user.id, p_pack: packId, p_name: name, p_on: on, p_sha256: sha, p_bytes: signed.length });
       if (e2) { const r = refusal(e2); if (r) return r; throw new Error(`approved store: ${e2.code}`); }
@@ -103,7 +103,7 @@ Deno.serve(forTenant(async (request) => {
     const snapshot: PackSnapshot = { source: s, checks };
     const made = await buildPackPdf(snapshot, await logoBytes(admin, s.provider.logo));
     const key = await signingKey(admin, "document");
-    const signed = await signPdf(made.bytes, key, { name: rtoWords("Skyline Institute of Technology"), reason: rtoWords("Self-assurance pack built by Skyline") });
+    const signed = await signPdf(made.bytes, key, { name: rtoWords("Skyline Institute of Technology"), place: signedIn(), reason: rtoWords("Self-assurance pack built by Skyline") });
     const sha = await store(admin, packId, signed), score = packScore(checks);
     const { error: e2 } = await admin.rpc("compliance_pack_store", { p_actor: user.id, p_pack: packId, p_snapshot: snapshot, p_contents: made.contents, p_sha256: sha, p_bytes: signed.length,
       p_key: key.id, p_ok: score.ok, p_total: score.total });

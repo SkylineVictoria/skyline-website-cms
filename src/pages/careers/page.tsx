@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -39,7 +39,7 @@ export default function CareersPage() {
                 <li key={job.id} className="flex flex-col rounded-sm border border-background-200 bg-background-50 p-6 ">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-semibold text-primary-800">{EMPLOYMENT_TYPE_LABEL[job.employmentType]}</span>
-                    <span className="text-xs text-foreground-500">Posted {new Date(job.postedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
+                    <span className="text-xs text-foreground-500">Posted {new Date(job.postedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() })}</span>
                   </div>
                   <h2 className="mt-3 font-heading text-xl font-bold text-ink"><Link to={jobPath(job.id)} className="hover:text-primary-700">{job.title}</Link></h2>
                   <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-foreground-700">

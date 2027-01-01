@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -139,7 +140,7 @@ function EnvelopeSigningPage() {
             <td className="px-3 py-2"><button type="button" className="text-left font-medium text-primary-700 underline-offset-2 hover:underline">{r.title}</button><p className="text-xs text-foreground-500">{r.reference} · {SIGN_CATEGORIES[r.category]?.label ?? r.category}{r.subject_type ? ` · ${SUBJECT[r.subject_type]}` : ""}</p></td>
             <td className="px-3">{r.recipients.map((p) => p.name).join(", ")}</td><td className="px-3"><Badge tone={s.tone}>{s.label}</Badge></td><td className="px-3">{r.state === "draft" ? "Not sent" : signedCount(r)}</td>
             <td className="px-3">{r.payment ? <PaymentBadge payment={r.payment} /> : <span className="text-xs text-foreground-500">None</span>}</td>
-            <td className="px-3">{new Date(r.created_at).toLocaleDateString()}</td><td className="px-3">{r.expires_at ? new Date(r.expires_at).toLocaleDateString() : ""}</td></tr>; })}</tbody></table></div>}
+            <td className="px-3">{new Date(r.created_at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</td><td className="px-3">{r.expires_at ? new Date(r.expires_at).toLocaleDateString("en-AU", { timeZone: rtoZone() }) : ""}</td></tr>; })}</tbody></table></div>}
     </>}
 
     {tab === "templates" && <div className="flex flex-wrap items-end gap-3">

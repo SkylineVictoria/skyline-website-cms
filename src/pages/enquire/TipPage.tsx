@@ -1,3 +1,4 @@
+import { ownColour } from "@/lib/ownColour";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -20,7 +21,7 @@ export default function TipPage() {
   return <Shell><p className="m-0">Hi {tip.trainer}</p><h1 className="m-0 font-heading text-2xl font-bold">Is this car tip right?</h1>
     <div className="mt-4 rounded-xl bg-[#ECEEF0] p-4" data-testid="tip-words">{tip.bigWords ? <b className="mb-2 block font-heading text-lg">{tip.bigWords}</b> : null}<p className="m-0 whitespace-pre-wrap break-words">{tip.words}</p></div>
     {/* // rule-policy: technical social SOCIAL: fixed; no configurable value. */}
-    <div className="mt-4 space-y-3">{change ? <><label className="block font-semibold">What needs to change?<textarea rows={4} maxLength={1000} className="mt-1 w-full rounded-xl border border-[#8A9097] p-3 text-base font-normal" value={note} onChange={(e) => setNote(e.target.value)} data-testid="tip-note" /></label><button type="button" className={`bg-[#F58220] text-[#23282D] ${button}`} disabled={busy || !note.trim()} data-testid="tip-send" onClick={() => void answer(false)}>{busy ? "Sending…" : "Send"}</button><button type="button" className={`border border-[#8A9097] ${button}`} onClick={() => setChange(false)}>Back</button></>
-      : <><button type="button" className={`bg-[#F58220] text-[#23282D] ${button}`} disabled={busy} data-testid="tip-right" onClick={() => void answer(true)}>Yes, it is right</button><button type="button" className={`border border-[#8A9097] ${button}`} data-testid="tip-change" onClick={() => setChange(true)}>It needs a change</button></>}</div>
+    <div className="mt-4 space-y-3">{change ? <><label className="block font-semibold">What needs to change?<textarea rows={4} maxLength={1000} className="mt-1 w-full rounded-xl border border-[#8A9097] p-3 text-base font-normal" value={note} onChange={(e) => setNote(e.target.value)} data-testid="tip-note" /></label><button type="button" className={button} style={{ backgroundColor: ownColour().bg, color: ownColour().ink }} disabled={busy || !note.trim()} data-testid="tip-send" onClick={() => void answer(false)}>{busy ? "Sending…" : "Send"}</button><button type="button" className={`border border-[#8A9097] ${button}`} onClick={() => setChange(false)}>Back</button></>
+      : <><button type="button" className={button} style={{ backgroundColor: ownColour().bg, color: ownColour().ink }} disabled={busy} data-testid="tip-right" onClick={() => void answer(true)}>Yes, it is right</button><button type="button" className={`border border-[#8A9097] ${button}`} data-testid="tip-change" onClick={() => setChange(true)}>It needs a change</button></>}</div>
     {error ? <p role="alert" className="mt-3 text-red-800">{error}</p> : null}</Shell>;
 }

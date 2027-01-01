@@ -120,9 +120,9 @@ function QualRowView({ r, published, onOpenAttempt, onOverride, onClearOverride,
 
 /** Override dates for one student (reason required, logged): their dates stop following the unit until changed again. */
 function OverrideDialog({ assessmentId, row, onClose, onDone }: { assessmentId: string; row: QualRow; onClose: () => void; onDone: () => Promise<void> }) {
-  const [from, setFrom] = useState(toLocalInput(row.opensAt ?? (row.unitStart ? `${row.unitStart}T00:00:00+11:00` : null)));
+  const [from, setFrom] = useState(row.opensAt ? toLocalInput(row.opensAt) : row.unitStart ? `${row.unitStart}T00:00` : "");
   // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value.
-  const [due, setDue] = useState(toLocalInput(row.dueAt ?? (row.unitEnd ? `${row.unitEnd}T23:59:00+11:00` : null)));
+  const [due, setDue] = useState(row.dueAt ? toLocalInput(row.dueAt) : row.unitEnd ? `${row.unitEnd}T23:59` : "");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

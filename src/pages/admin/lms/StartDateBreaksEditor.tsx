@@ -6,6 +6,7 @@
 // Term breaks can be added, changed and removed; two breaks that apply to this course cannot overlap. Units can be moved up and
 // down, and a unit's weeks or end date changed.
 import LoadingState from "@/components/ui/LoadingState";
+import { inVictoria } from "@/lib/rto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
@@ -113,7 +114,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
     void preview(value);
   };
   // Term breaks: filled from the Victorian school calendar or typed in by hand (owner, 2026-11-20).
-  const [breakMode, setBreakMode] = useState<"auto" | "manual">("auto");
+  const [breakMode, setBreakMode] = useState<"auto" | "manual">(inVictoria() ? "auto" : "manual");
   // Every term break of this course, for working dates out here (the master only returns those from its start on).
   const [allBreaks, setAllBreaks] = useState<Break[]>([]);
   const loadAllBreaks = async () => {
@@ -264,7 +265,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
       : <section>
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <h3 className="text-sm font-bold text-foreground-950">2. Term breaks</h3>
-          {canEdit ? <div role="radiogroup" aria-label="How to enter term breaks" className="inline-flex rounded-md bg-background-200 p-0.5">
+          {/* // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): the Victorian school calendar is offered only to an organisation in Victoria. */}
+          {canEdit && inVictoria() ? <div role="radiogroup" aria-label="How to enter term breaks" className="inline-flex rounded-md bg-background-200 p-0.5">
             {([["auto", "Automatic (Victorian school calendar)"], ["manual", "Manual"]] as const).map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={breakMode === key}
               onClick={() => setBreakMode(key)} className={"rounded px-2.5 py-1 text-xs font-semibold " + (breakMode === key ? "bg-background-50 text-foreground-950 shadow-sm" : "text-foreground-600 hover:text-foreground-900")}>{label}</button>)}
           </div> : null}

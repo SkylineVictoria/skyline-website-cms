@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -46,7 +47,7 @@ export default function CommunicationHubPage() {
       </div>
       {busy ? <LoadingState variant="list" label="Loading notifications" /> : error ? <p role="alert" className="rounded-lg border border-red-300 p-4">Unable to load notification activity: {error}</p> : filtered.length === 0 ? <p className="rounded-xl border border-background-200 p-6 text-foreground-600">No matching notifications found.</p> :
       <div className="space-y-2">{filtered.map(n => <article key={n.id} className="rounded-xl border border-background-200 bg-background-50 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{n.title || n.event || "Notification"}</h3><time className="text-xs text-foreground-500">{n.created_at ? new Date(n.created_at).toLocaleString() : ""}</time></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{n.title || n.event || "Notification"}</h3><time className="text-xs text-foreground-500">{n.created_at ? new Date(n.created_at).toLocaleString("en-AU", { timeZone: rtoZone() }) : ""}</time></div>
         <p className="mt-2 whitespace-pre-wrap text-sm text-foreground-700">{n.message || "No message text"}</p>
         {n.application_id ? <Link className="mt-2 inline-block text-sm font-medium text-primary-600 underline" to={`/admin/applications/${n.application_id}`}>View application</Link> : null}
       </article>)}</div>}

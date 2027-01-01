@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -12,7 +13,7 @@ import {
 
 const ACCEPT = Object.keys(BUSINESS_DOCUMENT_TYPES).map((ext) => `.${ext}`).join(",");
 const reasonMin = () => Math.max(1, Math.round(ruleNumber("agents.onboarding_reason_min_chars", 5)));
-const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 
 /**
  * Business page › Documents (2026-11-24): the agency admin's email (change it), Resend application / Email signed copy, Upload document,

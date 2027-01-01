@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import UnitWeekPlan from "@/pages/agency/qualification/UnitWeekPlan";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import { QualificationCourseEnd } from "@/components/finance/staff/CourseEndPanel";
@@ -918,7 +919,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
   const [planOpen, setPlanOpen] = useState<Set<string>>(() => new Set());
   const [currentUnit, setCurrentUnit] = useState("");
-  const localToday = new Date().toLocaleDateString("en-CA");
+  const localToday = new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
   const nowUnit = ro ? cal.units.find((u) => u.state === "placed" && !!u.start && !!u.end && u.start <= localToday && localToday <= u.end)?.unitId ?? "" : "";
   if (nowUnit && nowUnit !== currentUnit) { setCurrentUnit(nowUnit); setPlanOpen((o) => new Set(o).add(nowUnit)); }
   const togglePlan = (id: string) => setPlanOpen((o) => { const x = new Set(o); if (x.has(id)) x.delete(id); else x.add(id); return x; });

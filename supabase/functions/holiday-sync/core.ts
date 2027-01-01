@@ -132,7 +132,7 @@ export function parseNagerRows(rows: NagerRow[], year: number, state: string): S
     if (Array.isArray(r.types) && r.types.length && !r.types.includes("Public")) continue;
     const { name, tentative } = normaliseVicName(r.name || r.localName || "");
     if (!name) continue;
-    out.push({ date: clean(r.date), name, note: tentative ? "Tentative date (Nager.Date): it is confirmed automatically once Victoria declares the day." : "", tentative });
+    out.push({ date: clean(r.date), name, note: tentative ? "Tentative date (Nager.Date): it is confirmed automatically once the State declares the day." : "", tentative });
   }
   return completeVictorianDays(out, year);
 }

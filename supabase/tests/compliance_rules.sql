@@ -454,5 +454,23 @@ select throws_ok($$select public.support_case_detail('7c0000b1-0000-0000-0000-00
 select ok(public.support_cases_list()::text !~ 'Zz other organisation', 'ORGANISATIONS: nor listed');
 select throws_ok($$select public.support_case_close('7c0000b1-0000-0000-0000-000000000001', 'Zz done')$$, 'P0002', null, 'ORGANISATIONS: nor closed');
 
+-- MULTI-TENANT: every organisation's Admin sees its own rules, and a changed rule is followed wherever it is asked for
+reset role;
+select set_config('request.jwt.claims', '{"sub":"7c000000-0000-0000-0000-000000000001","role":"authenticated"}', true);
+select cmp_ok(jsonb_array_length(public.business_rules_admin('list') -> 'rules'), '>', 400, 'MULTI-TENANT an Admin sees the organisation''s own rules on Settings & Policies');
+select set_config('request.jwt.claims', '', true);
+update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', '77') where v.state = 'published' and v.rule_id = (select r.id from public.business_rules r
+  where r.identifier = 'admissions.offer_unanswered_days' and r.tenant_id = current_setting('app.tenant_id')::uuid);
+select is(public.business_rule_evaluate(current_setting('app.tenant_id'), 'admissions.offer_unanswered_days', '{}') #>> '{}', '77', 'MULTI-TENANT ...a changed rule is followed when it is asked for by organisation');
+select is(public.business_rule_evaluate(gen_random_uuid()::text, 'admissions.offer_unanswered_days', '{}') is null, true, 'MULTI-TENANT ...and never answered for an organisation that is not this one');
+-- a student without an application here still gets notices about fees, plans and moved units
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('7c0000a2-0000-0000-0000-000000000077', '7c0000a1-0000-0000-0000-000000000001', 'Zz Imported', 'zz.imported@example.test');
+select lives_ok($$select public.finance_student_notice('7c0000a2-0000-0000-0000-000000000077', null, null, null, 'zz-refund', 'refund_done', 'Your refund has been paid', 'Made-up', true, 100)$$, 'MULTI-TENANT a refund notice to a student without an application');
+select is((select count(*) from public.notification_deliveries where recipient_email = 'zz.imported@example.test' and event = 'payment_refund_done'), 1::bigint, 'MULTI-TENANT ...is in the email queue');
+select throws_ok($$insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.imported@example.test', 'offer_letter_issued', 'default', 'x', 'x')$$, '23514', null, 'MULTI-TENANT ...an application email still names its application');
+-- an invited person has no password until they choose one
+insert into auth.users(id, email, encrypted_password, raw_app_meta_data, aud, role) values ('7c000000-0000-0000-0000-000000000078', 'zz.invited@example.test', 'hidden', '{"password_pending":true}', 'authenticated', 'authenticated'),
+  ('7c000000-0000-0000-0000-000000000079', 'zz.own@example.test', 'chosen', '{}', 'authenticated', 'authenticated');
+select is((select string_agg(encrypted_password, '|' order by id) from auth.users where email in ('zz.invited@example.test', 'zz.own@example.test')), '|chosen', 'MULTI-TENANT an invited account starts without a password; a chosen one is kept');
 select * from finish();
 rollback;

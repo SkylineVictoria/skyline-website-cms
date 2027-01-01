@@ -4,7 +4,7 @@
 // (course, cohort / intake, agent, business, sign-in, application stage), the to-do chips (Needs attention, No intake, Needs placement,
 // PRISMS to report) with their lists, sort, group and pages of 50. A row opens the student page (Qualification tab); the row menu keeps every
 // Students-list action (Edit, Change application status, Invite, Open application, Disable / Enable, Delete).
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { lettersWaiting } from "@/lib/studentLetters";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
@@ -101,7 +101,7 @@ async function loadPlacements(): Promise<Map<string, Placement>> {
   const rows = (places ?? []) as { enrolment_id: string; batch_id: string; unit_id: string | null }[];
   const ids = [...new Set(rows.map((r) => r.batch_id))];
   if (!ids.length) return new Map();
-  const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: rtoZone() });
   const [{ data: batches }, { data: running }] = await Promise.all([
     supabase.from("intake_batches").select("id, name, cohort_type, calendar").in("id", ids),
     supabase.from("intake_batch_units").select("batch_id, unit_id").in("batch_id", ids).lte("start_date", today).gte("end_date", today)]);

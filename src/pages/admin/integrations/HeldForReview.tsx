@@ -1,9 +1,10 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, EmptyState, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { discardHeld, holdOverview, parseList, releaseHeld, saveHoldEvents, type HoldOverview } from "@/lib/testingMode";
 
-const when = (iso: string) => new Date(iso).toLocaleString();
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { timeZone: rtoZone() });
 
 /**
  * ASM-NOTIFY-HOLD (owner 2026-12-01): assessment notifications (email and in-app) wait here, independent of testing mode. Release creates

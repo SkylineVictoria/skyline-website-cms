@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Button, Card, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -45,7 +46,7 @@ const ORG_EMPTY = Object.fromEntries(ORG_KEYS.map((k) => [k, ""])) as OrgValues;
 const ORG_DATE = new Set<OrgKey>(["org_abn_status_from", "org_gst_from"]);
 const ORG_READONLY = new Set<OrgKey>(["org_abr_checked_at", "org_place_checked_at", "org_place_id", "org_place_match_percent"]);
 const isoDay = (v: string) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : "");
-const shownTime = (v: string) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : ""; };
+const shownTime = (v: string) => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d.toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: rtoZone() }) : ""; };
 
 /** ABR / Google Maps state abbreviations to AVETMISS state codes. */
 const STATE_CODE: Record<string, string> = { NSW: "01", VIC: "02", QLD: "03", SA: "04", WA: "05", TAS: "06", NT: "07", ACT: "08" };

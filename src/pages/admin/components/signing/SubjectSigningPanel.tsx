@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card } from "../ui";
@@ -48,7 +49,7 @@ export default function SubjectSigningPanel({ type, id, name, title = "Documents
     {!requests ? !error && <LoadingState variant="list" rows={3} label="Loading signing requests" /> : !requests.length ? <p className="text-sm text-foreground-600">Nothing has been sent for signature yet.</p>
       : <ul className="divide-y divide-background-200 text-sm">{requests.map((r) => { const s = signingStatus(r.status); return <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <button type="button" className="text-left" onClick={() => setOpenId(r.id)}><span className="font-medium text-primary-700 underline-offset-2 hover:underline">{r.title}</span>
-          <span className="block text-xs text-foreground-500">{r.reference} · {SIGN_CATEGORIES[r.category]?.label ?? r.category} · {new Date(r.created_at).toLocaleDateString()}</span></button>
+          <span className="block text-xs text-foreground-500">{r.reference} · {SIGN_CATEGORIES[r.category]?.label ?? r.category} · {new Date(r.created_at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</span></button>
         <span className="flex flex-wrap items-center gap-2"><span className="text-xs text-foreground-600">{r.state === "draft" ? "Not sent" : signedCount(r)}</span>{r.payment && <PaymentBadge payment={r.payment} />}<Badge tone={s.tone}>{s.label}</Badge></span></li>; })}</ul>}
     {templates && <ComposeRequest templates={templates} preset={{ type, id, name }} initialSource={source} onClose={() => setTemplates(null)} onOfferSent={() => { setTemplates(null); setError(""); void load(); }} onCreated={(r, warning) => { setTemplates(null); setError(warning ?? ""); void load(); setPlaceAfterCreateId(r.id); setOpenId(r.id); }} />}
     {openId && <RequestDetail id={openId} startPlacing={placeAfterCreateId === openId} onClose={() => { setOpenId(null); setPlaceAfterCreateId(null); }} onChanged={() => void load()} />}

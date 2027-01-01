@@ -1,17 +1,22 @@
 // SOCIAL part 10: Ask me. Six kinds of post, three questions each, with ready answers. The first draft is made here from the answers alone, so the
 // poster is there at once and also when the AI does not answer. Anything we do not know stays a [gap].
+import { brandText } from "../../../lib/brandText";
 import type { Look } from "./api";
+
+/** The ready-made car questions are the first organisation's trade; another organisation gets plain ones. */
+const other = brandText("SLIT") !== "SLIT";
+
 export interface Draft { big: string; detail: string; next: string; body: string; alt: string; scenes: string[] }
 export type TopicId = "tip" | "intake" | "open_day" | "story" | "trainer" | "news";
 export interface Course { id: string; name: string; starts: string[] }
 export interface Ask { ask: string; ready: string[]; pick?: "course" | "start"; note?: string }
 const NEXT: Ask = { ask: "What should people do next?", ready: ["Ask us a question", "Call us", "Fill in our short form", "Come and see us"] };
 export const TOPICS: { id: TopicId; label: string; icon: string; asks: [Ask, Ask, Ask] }[] = [
-  { id: "tip", label: "Car tip", icon: "ri-tools-line", asks: [{ ask: "What is the tip?", ready: ["Check your oil before a long drive", "Look at your tyres every month", "Listen for a new noise from the brakes", "Test your lights before it gets dark"] }, { ask: "What should people know?", ready: ["Your car's handbook tells you how", "Use the right oil for your car", "If you are not sure, ask a mechanic"] }, { ...NEXT, ready: ["Save this tip", "Send it to a friend", "Ask us a question"] }] },
+  { id: "tip", label: other ? "Tip" : "Car tip", icon: "ri-tools-line", asks: [{ ask: "What is the tip?", ready: other ? ["Write down one new thing every day", "Check your tools before you start", "Ask when you are not sure"] : ["Check your oil before a long drive", "Look at your tyres every month", "Listen for a new noise from the brakes", "Test your lights before it gets dark"] }, { ask: "What should people know?", ready: other ? ["It takes one minute", "It keeps you safe", "If you are not sure, ask a trainer"] : ["Your car's handbook tells you how", "Use the right oil for your car", "If you are not sure, ask a mechanic"] }, { ...NEXT, ready: ["Save this tip", "Send it to a friend", "Ask us a question"] }] },
   { id: "intake", label: "Next intake", icon: "ri-calendar-check-line", asks: [{ ask: "Which course?", ready: [], pick: "course" }, { ask: "Which start date?", ready: [], pick: "start" }, NEXT] },
   { id: "open_day", label: "Open day", icon: "ri-door-open-line", asks: [{ ask: "What are the main words?", ready: ["Come to our open day", "Meet our trainers", "Bring your questions"] }, { ask: "When and where?", ready: ["[day and time], at our campus"], note: "Write the real day and time." }, NEXT] },
   { id: "story", label: "Student story", icon: "ri-user-star-line", asks: [{ ask: "What is the story about?", ready: ["Meet our student", "A day in class", "Why I started"] }, { ask: "What did the student say?", ready: ["\"[the student's own words]\""], note: "Only their own words. You need their written permission before it goes out." }, NEXT] },
-  { id: "trainer", label: "Ask a trainer", icon: "ri-question-answer-line", asks: [{ ask: "What is the question?", ready: ["How do I know my brakes are worn?", "What tools does a new mechanic need?", "When do I change my oil?"] }, { ask: "What does the trainer say?", ready: ["[the trainer's answer]"], note: "Only what the trainer really said." }, { ...NEXT, ready: ["Send us your question", "Come and see us", "Call us"] }] },
+  { id: "trainer", label: "Ask a trainer", icon: "ri-question-answer-line", asks: [{ ask: "What is the question?", ready: other ? ["What will I learn first?", "What do I bring to class?", "What job can I get after this course?"] : ["How do I know my brakes are worn?", "What tools does a new mechanic need?", "When do I change my oil?"] }, { ask: "What does the trainer say?", ready: ["[the trainer's answer]"], note: "Only what the trainer really said." }, { ...NEXT, ready: ["Send us your question", "Come and see us", "Call us"] }] },
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   { id: "news", label: "News or holiday", icon: "ri-megaphone-line", asks: [{ ask: "What is the news?", ready: ["Our office is closed for the holiday", "Happy holidays from all of us", "We have something new to show you"] }, { ask: "What else should people know?", ready: ["We are closed from [date] to [date]", "We wish you a safe and happy time"] }, { ...NEXT, ready: ["Send us a message", "Call us", "Come and see us"] }] } ];
 export const CHANGES = [["shorter", "Shorter"], ["friendlier", "More friendly"], ["leads", "Bring more leads"], ["different", "Different idea"]] as const;

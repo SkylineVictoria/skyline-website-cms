@@ -72,7 +72,7 @@ Deno.serve(forTenant(async (req: Request) => {
         // No login yet: an Auth account on their own email with no password (nothing is emailed), linked to the agent.
         let authUserId = t.existingAuthUserId;
         if (!authUserId) {
-          const created = await admin.auth.admin.createUser({ email: t.email, email_confirm: true, user_metadata: { full_name: t.name, view_as_created: true } });
+          const created = await admin.auth.admin.createUser({ email: t.email, email_confirm: true, app_metadata: { password_pending: true }, user_metadata: { full_name: t.name, view_as_created: true } });
           if (created.error || !created.data.user) return json({ error: 'A login for this agent could not be made.' }, 500);
           authUserId = created.data.user.id;
         }
@@ -97,7 +97,7 @@ Deno.serve(forTenant(async (req: Request) => {
       if (!t.authUserId) {
         let authUserId = t.existingAuthUserId;
         if (!authUserId) {
-          const created = await admin.auth.admin.createUser({ email: t.email, email_confirm: true, user_metadata: { full_name: t.name, view_as_created: true } });
+          const created = await admin.auth.admin.createUser({ email: t.email, email_confirm: true, app_metadata: { password_pending: true }, user_metadata: { full_name: t.name, view_as_created: true } });
           if (created.error || !created.data.user) return json({ error: 'A login for this person could not be made.' }, 500);
           authUserId = created.data.user.id;
         }

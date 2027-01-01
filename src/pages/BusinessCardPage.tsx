@@ -1,4 +1,6 @@
 import { brandText } from "@/lib/brandText";
+import { otherRto } from "@/lib/rto";
+import { ownColour } from "@/lib/ownColour";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useInstitution } from "@/lib/digitalId";
@@ -29,9 +31,10 @@ export default function BusinessCardPage() {
     return () => { live = false; };
   }, [slug]);
 
+  const onWhite = { color: ownColour().onWhite };
   const shell = (body: React.ReactNode) => (
     <main className="min-h-screen bg-[#F1F2F4] text-[#23282D]">
-      <div className="h-2 bg-[#F58220]" />
+      <div className="h-2" style={{ backgroundColor: ownColour().bg }} />
       <div className="mx-auto flex w-full max-w-[480px] flex-col gap-5 px-5 py-6">{body}</div>
     </main>
   );
@@ -46,8 +49,8 @@ export default function BusinessCardPage() {
       <h1 className="m-0 font-heading text-2xl font-bold" data-testid="card-inactive">{"busy" in card && card.busy ? "Too many opens from this device. Wait a few minutes and try again." : "This card is no longer active"}</h1>
       {i ? <div className="flex flex-col gap-3 rounded-2xl bg-white p-5 text-[15px]">
         <p className="m-0 font-semibold">Contact {i.name}</p>
-        {i.phone ? <a href={telHref(i.phone)} className="font-semibold text-[#A8440A]">{i.phone}</a> : null}
-        {i.email ? <a href={`mailto:${i.email}`} className="font-semibold text-[#A8440A]">{i.email}</a> : null}
+        {i.phone ? <a href={telHref(i.phone)} className="font-semibold" style={onWhite}>{i.phone}</a> : null}
+        {i.email ? <a href={`mailto:${i.email}`} className="font-semibold" style={onWhite}>{i.email}</a> : null}
         {i.address ? <span className="text-[#55595E]">{i.address}</span> : null}
       </div> : null}
     </>);
@@ -59,7 +62,7 @@ export default function BusinessCardPage() {
     document.body.appendChild(a); a.click(); a.remove();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   };
-  const action = "flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-2xl bg-white text-sm font-semibold text-[#A8440A]";
+  const action = "flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-2xl bg-white text-sm font-semibold";
   return shell(<>
     <div className="flex items-start justify-between gap-4">
       {card.photo ? <img src={card.photo} alt={`Photo of ${card.name}`} className="h-[120px] w-[90px] rounded-xl object-cover" data-testid="card-photo" /> : <span />}
@@ -69,11 +72,11 @@ export default function BusinessCardPage() {
       <h1 className="m-0 font-heading text-[28px] font-bold leading-tight" data-testid="card-name">{card.name}</h1>
       <span className="text-[17px] text-[#3A3D41]">{card.title}</span>
     </div>
-    <button type="button" onClick={saveContact} data-testid="card-save-contact" className="min-h-[52px] rounded-xl bg-[#B84A0C] text-base font-semibold text-white">Save contact</button>
+    <button type="button" onClick={saveContact} data-testid="card-save-contact" className="min-h-[52px] rounded-xl text-base font-semibold" style={{ backgroundColor: otherRto() ? ownColour().bg : "#B84A0C", color: otherRto() ? ownColour().ink : "#FFFFFF" }}>Save contact</button>
     <div className="grid grid-cols-3 gap-3">
-      {card.office || card.mobile ? <a href={telHref(card.office ?? card.mobile ?? "")} className={action} data-testid="card-call"><i className="ri-phone-line text-2xl" aria-hidden="true" />Call</a> : null}
-      {card.email ? <a href={`mailto:${card.email}`} className={action} data-testid="card-email"><i className="ri-mail-line text-2xl" aria-hidden="true" />Email</a> : null}
-      {card.whatsapp ? <a href={waHref(card.whatsapp)} target="_blank" rel="noreferrer" className={action} data-testid="card-whatsapp"><i className="ri-whatsapp-line text-2xl" aria-hidden="true" />WhatsApp</a> : null}
+      {card.office || card.mobile ? <a href={telHref(card.office ?? card.mobile ?? "")} className={action} style={onWhite} data-testid="card-call"><i className="ri-phone-line text-2xl" aria-hidden="true" />Call</a> : null}
+      {card.email ? <a href={`mailto:${card.email}`} className={action} style={onWhite} data-testid="card-email"><i className="ri-mail-line text-2xl" aria-hidden="true" />Email</a> : null}
+      {card.whatsapp ? <a href={waHref(card.whatsapp)} target="_blank" rel="noreferrer" className={action} style={onWhite} data-testid="card-whatsapp"><i className="ri-whatsapp-line text-2xl" aria-hidden="true" />WhatsApp</a> : null}
     </div>
     <dl className="m-0 flex flex-col divide-y divide-[#DFE2E5] rounded-2xl bg-white px-5 text-[15px]" data-testid="card-details">
       {card.office ? <Row k="Office" v={formatPhone(card.office)} /> : null}

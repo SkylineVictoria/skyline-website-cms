@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import type { OnboardingAccount, OnboardingTimelineEntry } from "@/lib/staffApi";
 import { EMAIL_KIND_LABEL, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, type StaffDocCategory, type StaffStatus } from "@/lib/staffStatus";
 
@@ -104,7 +104,7 @@ export function accountText(account: OnboardingAccount | null | undefined, when:
   if (account.passwordSet) return account.lastSignInAt ? `Password chosen · last signed in ${when(account.lastSignInAt)}` : "Password chosen";
   const link = account.link;
   if (!link) return "Created, no sign-in link out";
-  if (link.state === "live") return `Sign-in link sent ${when(link.sentAt)}, valid until ${new Date(link.expiresAt).toLocaleDateString("en-AU")} · password not chosen yet`;
+  if (link.state === "live") return `Sign-in link sent ${when(link.sentAt)}, valid until ${new Date(link.expiresAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })} · password not chosen yet`;
   if (link.state === "expired") return `Sign-in link sent ${when(link.sentAt)} has expired · use Resend login`;
   return "Sign-in link is no longer valid · use Resend login";
 }

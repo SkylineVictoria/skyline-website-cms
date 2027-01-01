@@ -1,4 +1,5 @@
 import { rtoZone } from "@/lib/brandText";
+import { inVictoria, rto } from "@/lib/rto";
 import { MyFormsGate } from "@/components/portal/MyForms";
 import { RecordDrawer } from "@/router/recordDrawer";
 import PasswordSection from "@/components/account/PasswordSection";
@@ -249,7 +250,7 @@ export function StaffLeavePage() {
     <div className="mx-auto max-w-5xl">
       <StaffPageTitle title="Leave & holidays" />
       <Section title="Leave"><MyLeave /></Section>
-      <Section title="Public holidays (Victoria)"><HolidaysList /></Section>
+      <Section title={`Public holidays (${inVictoria() ? "Victoria" : rto().state})`}><HolidaysList /></Section>
       {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
       {/* LEAVE-AU (owner 2026-12-06): optional holidays (Diwali, Eid ...) are not used in Australia; hidden, data kept. */}
     </div>

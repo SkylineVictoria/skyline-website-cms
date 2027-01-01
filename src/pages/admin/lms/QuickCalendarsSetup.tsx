@@ -144,7 +144,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, backSte
   const hasPrereq = !!prereq?.length;
   const listKey = result ? [result.coeEnd, result.voeEnd].join("|") : "";
   // COURSE-SETUP-ORDER (owner 2026-12-18): the payment plan follows the calendar; the course is published on step 5.
-  const finishLabel = "Save and next: payment plan";
+  const finishLabel = "Save and next: course fees";
   const stale = !!made && (made.start !== start || (made.cycles > 0 && made.cycles !== cycles));
   /** The VoE hours a week on screen, saved on the course (the VoE master and its batches follow it). */
   const saveVoeHours = async () => {

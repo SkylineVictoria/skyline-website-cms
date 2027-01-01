@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -31,7 +32,7 @@ const REASONS: Record<string, string> = {
   attachment_unavailable: "attachment could not be loaded",
 };
 const describe = (code: string | null) => (code ? REASONS[code] ?? code.replace(/_/g, " ") : "");
-const time = (value: string) => new Date(value).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const time = (value: string) => new Date(value).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: rtoZone() });
 
 /** The notification outbox for administrators: one row per recipient, filtered and paged by the database. Pinned to one application when given. */
 export default function NotificationLogTable({ applicationId }: { applicationId?: string }) {

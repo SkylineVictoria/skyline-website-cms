@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import LoadingState from "@/components/ui/LoadingState";
@@ -94,7 +95,7 @@ export default function PortalDocumentsPage({ embedded = false, studentId }: { e
               <td className="px-4 py-3"><p className="break-all font-medium">{doc.filename}</p>
                 <p className="text-xs text-foreground-500">{doc.category}{doc.fileSize ? ` · ${size(doc.fileSize)}` : ""}{doc.isCurrent ? "" : " · older version"}</p></td>
               <td className="px-4 py-3"><Link className="font-semibold text-primary-700 hover:underline" to={studentId ? `/admin/applications/${doc.application.id}` : `/agency/applications/${doc.application.id}`}>{doc.application.reference || "Open application"}</Link></td>
-              <td className="px-4 py-3 text-xs text-foreground-700">{doc.createdAt ? new Date(doc.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—"}</td>
+              <td className="px-4 py-3 text-xs text-foreground-700">{doc.createdAt ? new Date(doc.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "—"}</td>
               <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
                 <button type="button" className={button} disabled={!doc.storagePath || !!opening} onClick={() => void openFile(doc, false)}>{opening === doc.id ? "Opening…" : "Preview"}</button>
                 <button type="button" className={button} disabled={!doc.storagePath || !!opening} onClick={() => void openFile(doc, true)}>{opening === doc.id + ":d" ? "Preparing…" : "Download"}</button>

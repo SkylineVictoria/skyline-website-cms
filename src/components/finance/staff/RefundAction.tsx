@@ -3,6 +3,7 @@
 // "Refund exception" (reason required, Finance › Approvals). Only after the CEO approves does the action unlock; a pending, rejected or
 // returned exception keeps it greyed with its status. The database refuses the same (finance_refunds_suggest, finance_refund_admin).
 // rule-policy: technical refund-rules-2 2026-12-16 owner (REFUND-RULES-2): screen states of finance_refund_status; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button, Field, TextArea } from "@/pages/admin/components/ui";
@@ -43,7 +44,7 @@ export function ExceptionDrawer({ scope, onClose, onDone }: { scope: RefundScope
   };
   return <Drawer title={`Refund exception · ${scope.label}`} width="narrow" onClose={onClose} testId="refund-exception-drawer">
     <div className="space-y-3 py-4">
-      <p className="text-sm text-foreground-700">{NO_REFUND}: the induction was completed{scope.inductedOn ? ` on ${new Date(scope.inductedOn).toLocaleDateString("en-AU")}` : ""}.
+      <p className="text-sm text-foreground-700">{NO_REFUND}: the induction was completed{scope.inductedOn ? ` on ${new Date(scope.inductedOn).toLocaleDateString("en-AU", { timeZone: rtoZone() })}` : ""}.
         Only the CEO can approve an exception. Once approved, the refund can be recorded and the RTO Manager enters the amount with a reason; the CEO then approves the refund and the Accountant pays it.</p>
       {scope.exception && ["rejected", "returned"].includes(scope.exception.status) ? <p className="rounded-md bg-background-100 p-2 text-xs text-foreground-700">
         Last exception {scope.exception.status} by {scope.exception.decidedBy ?? "the CEO"}{scope.exception.comments ? `: ${scope.exception.comments}` : ""}</p> : null}

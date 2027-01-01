@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { FLYER_LAYOUTS } from "@/lib/courseFlyerPdf";
@@ -57,7 +58,7 @@ export default function FlyerTemplatesCard() {
                   {/* // rule-policy: technical course-flyer-templates 2026-12-22 owner (COURSE-FLYER-TEMPLATES): display / design data; no configurable value. */}
                   {t.is_default ? <span className="ml-2 align-middle"><Badge tone="success">Default</Badge></span> : null}
                   {t.built_in ? <span className="ml-2 align-middle"><Badge tone="muted">Built-in</Badge></span> : null}</p>}
-                <p className="truncate text-xs text-foreground-600">{FLYER_LAYOUTS.find((l) => l.id === t.layout)?.label ?? t.layout}{t.tagline ? ` · “${t.tagline}”` : ""}{t.photo_url ? " · own photo" : " · course image"} · updated {new Date(t.updated_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</p>
+                <p className="truncate text-xs text-foreground-600">{FLYER_LAYOUTS.find((l) => l.id === t.layout)?.label ?? t.layout}{t.tagline ? ` · “${t.tagline}”` : ""}{t.photo_url ? " · own photo" : " · course image"} · updated {new Date(t.updated_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() })}</p>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {/* // rule-policy: technical course-flyer-templates 2026-12-22 owner (COURSE-FLYER-TEMPLATES): display / design data; no configurable value. */}

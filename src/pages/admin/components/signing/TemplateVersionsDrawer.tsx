@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { versionLabel } from "./documentFlows";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
@@ -27,14 +27,14 @@ const usageLine = (u: WhereUsed) => {
     u.made.applicationForms ? `${u.made.applicationForms} application form${u.made.applicationForms === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   const before = u.made.byVersion.find((b) => b.version === 0)?.n ?? 0;
-  return parts.length ? `Made from it: ${parts.join(", ")}${u.made.lastUsedAt ? `; last ${new Date(u.made.lastUsedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}` : ""}${before ? ` (${before} from before versions were recorded)` : ""}.` : "Nothing has been made from it yet.";
+  return parts.length ? `Made from it: ${parts.join(", ")}${u.made.lastUsedAt ? `; last ${new Date(u.made.lastUsedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() })}` : ""}${before ? ` (${before} from before versions were recorded)` : ""}.` : "Nothing has been made from it yet.";
 };
 interface VersionRow { version: number; version_major?: number | null; version_minor?: number | null; created_at: string; name: string; title?: string }
 type FormNote = { file?: string; path?: string; changes?: string[]; restoredFrom?: number } | null;
 type Snapshot = TemplateParts & { kind?: string; name?: string; source_path?: string | null; form?: unknown; version_major?: number; version_minor?: number; form_note?: FormNote };
 
 // rule-policy: technical document-versions 2026-12-24 owner (DOCUMENT-VERSIONS): date display format; no configurable value.
-const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 const fileName = (t: SigningTemplate, v: number) => `${t.name.replace(/[^\w .-]+/g, "").trim() || "document"} v${v}.pdf`;
 
 function download(bytes: Uint8Array, name: string) {

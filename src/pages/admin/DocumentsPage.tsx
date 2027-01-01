@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { useMemo, useRef, useState } from "react";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
@@ -338,7 +339,7 @@ export default function DocumentsPage() {
                 <summary className="cursor-pointer font-semibold">Version {draft.fileHistory.length + 1} (current) · {draft.fileHistory.length} earlier {draft.fileHistory.length === 1 ? "version" : "versions"}</summary>
                 <ul className="mt-2 space-y-1">{[...draft.fileHistory].reverse().map((v) => (
                   <li key={`${v.version}-${v.storagePath ?? v.url}`} className="flex flex-wrap items-center justify-between gap-2">
-                    <span>Version {v.version} · {v.fileName} · replaced {new Date(v.replacedAt).toLocaleDateString("en-AU")}</span>
+                    <span>Version {v.version} · {v.fileName} · replaced {new Date(v.replacedAt).toLocaleDateString("en-AU", { timeZone: rtoZone() })}</span>
                     {v.url ? <a className="font-medium text-primary-700 underline" href={v.url} target="_blank" rel="noreferrer">Open</a> : <span className="text-foreground-500">Original file unavailable</span>}
                   </li>))}</ul>
               </details>

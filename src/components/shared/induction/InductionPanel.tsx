@@ -7,6 +7,7 @@
 // device" opens the student's dialog on this screen (a student without a phone), witnessed in person; a student who signed in a session
 // that closed before staff confirmed is confirmed here (the same witness tick).
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): staff induction panel layout and its checks; the database checks again; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { openQualificationDocument } from "@/lib/qualification";
@@ -183,7 +184,7 @@ export default function InductionPanel({ applicationId, onChanged, datesOpen }: 
           <h4 className="text-sm font-semibold text-foreground-900">Stored copies</h4>
           <ul className="mt-2 divide-y divide-background-100 text-sm" data-testid="induction-documents">{sub.documents.map((d) => <li key={d.id} className="flex items-center gap-2 py-1.5">
             <i className={d.kind === "induction" ? "ri-file-pdf-2-line text-red-700" : d.kind === "photo" ? "ri-image-line" : "ri-heart-pulse-line"} aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">{d.title} <span className="text-xs text-foreground-500">{new Date(d.createdAt).toLocaleString("en-AU")}</span></span>
+            <span className="min-w-0 flex-1 truncate">{d.title} <span className="text-xs text-foreground-500">{new Date(d.createdAt).toLocaleString("en-AU", { timeZone: rtoZone() })}</span></span>
             <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => void openQualificationDocument(d.id).catch((e) => setError(e instanceof Error ? e.message : String(e)))}>Open</button>
           </li>)}</ul>
         </section>

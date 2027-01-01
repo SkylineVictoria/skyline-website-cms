@@ -239,7 +239,7 @@ Deno.serve(forTenant(async (req) => {
             : { data: null, error: new Error(heldBackMessage(email)) };
           if (!inviteErr && invited?.user) { authUserId = invited.user.id; emailSent = true; }
           else {
-            const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name } });
+            const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, app_metadata: { password_pending: true }, user_metadata: { name } });
             const found = await findAuthUserByEmail(admin, email);
             if (!found.user) return await fail({ error: createErr?.message || inviteErr?.message || "Could not create user." }, 400);
             authUserId = found.user.id;

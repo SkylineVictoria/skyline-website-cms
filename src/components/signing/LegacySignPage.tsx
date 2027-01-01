@@ -1,4 +1,4 @@
-import { brandText } from "@/lib/brandText";
+import { brandText, rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
@@ -37,7 +37,7 @@ export default function LegacySignPage() {
     <h1 className="text-2xl font-bold">{view?.title ?? "Your document"}</h1>
     {error && <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>}
     {declined ? <p role="status">You declined this request. Please contact the sender if you need a new document.</p> : view ? <>
-      <p>{view.state === "signed" ? `Signed on ${new Date(view.signedAt!).toLocaleString()}. Download your copy below.` : `Hello ${view.recipientName}. Read the complete document before signing.`}</p>
+      <p>{view.state === "signed" ? `Signed on ${new Date(view.signedAt!).toLocaleString("en-AU", { timeZone: rtoZone() })}. Download your copy below.` : `Hello ${view.recipientName}. Read the complete document before signing.`}</p>
       <a className="inline-block font-semibold text-primary-700 underline" href={view.url} target="_blank" rel="noreferrer">{view.state === "signed" ? "Open / download signed PDF" : "Open document PDF"}</a>
       <iframe className="h-[65vh] w-full border" src={view.url} title="Document to sign" referrerPolicy="no-referrer" />
       <Button variant="outline" disabled={busy} onClick={() => void load()}>Refresh document link</Button>

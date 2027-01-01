@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
@@ -95,7 +96,7 @@ export default function LmsDashboardPage() {
         <div>
           <h1 className="font-heading text-2xl font-bold text-foreground-950">LMS Dashboard</h1>
           <p className="text-sm text-foreground-600">What needs doing in courses, classes and students: most urgent first.
-            {data ? ` Updated ${new Date(data.generatedAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}.` : ""}</p>
+            {data ? ` Updated ${new Date(data.generatedAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: rtoZone() })}.` : ""}</p>
         </div>
       </header>
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}

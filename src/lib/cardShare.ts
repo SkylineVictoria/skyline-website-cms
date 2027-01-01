@@ -1,6 +1,8 @@
 // CARD-SHARE (owner 2026-12-23: "we cant send link it should send ask book meeting and card like this"): sharing a business card sends a
 // picture of the card (logo, name, title, phones, email, "Book a meeting" and a QR to the card) with a message without links
 // (SHARE-CARDS): the QR opens the card page. Built in the browser on a canvas; the logo is left out when its server does not allow it to be drawn.
+import { otherRto } from "@/lib/rto";
+import { ownColour } from "./ownColour";
 import { formatPhone } from "../../supabase/functions/_shared/validation/phone";
 import { hoursText } from "./cardHours";
 import { bookingAddress, type MyCard } from "./businessCard";
@@ -24,7 +26,7 @@ const loadImage = (src: string) => new Promise<HTMLImageElement | null>((resolve
 export async function cardPicture(c: MyCard, qrSvgMarkup: string, logo: string | null): Promise<Blob> {
   const W = 1200, H = 675, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const g = cv.getContext("2d")!;
-  const orange = "#F58220", ink = "#23282D", grey = "#55595E";
+  const orange = ownColour().bg, ink = "#23282D", grey = "#55595E";
   g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
   g.fillStyle = orange; g.fillRect(0, 0, 18, H);
   // logo (left out when it cannot be drawn)
@@ -50,7 +52,7 @@ export async function cardPicture(c: MyCard, qrSvgMarkup: string, logo: string |
   if (book) {
     const y = 380 + lines.length * 46 + 20;
     g.fillStyle = orange; g.beginPath(); g.roundRect(70, y, 360, 70, 35); g.fill();
-    g.fillStyle = "#ffffff"; g.font = "bold 32px Arial, sans-serif"; g.fillText("Book a meeting", 128, y + 46);
+    g.fillStyle = otherRto() ? ownColour().ink : "#ffffff"; g.font = "bold 32px Arial, sans-serif"; g.fillText("Book a meeting", 128, y + 46);
     // rule-policy: technical card-share 2026-12-23 owner (CARD-SHARE): how a business card is shared and display; no configurable value.
     const hours = hoursText(c.values.bookingHours).slice(0, 2).join("  ·  ");
     // rule-policy: technical card-share 2026-12-23 owner (CARD-SHARE): how a business card is shared and display; no configurable value.

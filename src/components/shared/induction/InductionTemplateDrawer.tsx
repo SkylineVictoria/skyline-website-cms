@@ -3,6 +3,7 @@
 // Each save is a new version (public.induction_template_save, Admin only); a signed induction keeps the version it showed. Preview
 // builds the PDF with sample details.
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the induction template editor; the database checks the shape again; no configurable value.
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { canOpenDocument, type PublishedDocument } from "@/lib/inductionInteractive";
@@ -77,7 +78,7 @@ export default function InductionTemplateDrawer({ onClose }: { onClose: () => vo
       <div className="space-y-5 py-4 text-sm">
         {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-red-700">{error}</p> : null}
         {notice ? <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-green-800">{notice}</p> : null}
-        {tpl ? <p className="text-xs text-foreground-600">Saved by {tpl.savedBy || "System"} on {new Date(tpl.savedAt).toLocaleString("en-AU")}; {tpl.used} induction{tpl.used === 1 ? "" : "s"} signed with this version.{readOnly ? " Only an Admin can change it." : ""}</p> : null}
+        {tpl ? <p className="text-xs text-foreground-600">Saved by {tpl.savedBy || "System"} on {new Date(tpl.savedAt).toLocaleString("en-AU", { timeZone: rtoZone() })}; {tpl.used} induction{tpl.used === 1 ? "" : "s"} signed with this version.{readOnly ? " Only an Admin can change it." : ""}</p> : null}
         {c ? <fieldset disabled={readOnly} className="space-y-5">
           <section>
             <h3 className="mb-2 font-heading text-base font-semibold">Checklist topics ({c.topics.length})</h3>

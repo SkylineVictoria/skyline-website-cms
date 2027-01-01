@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useEffect, useState } from "react";
 import { Button, Card, Field, TextInput } from "@/pages/admin/components/ui";
 import { calendlyUrlProblem } from "@/lib/calendly";
@@ -51,7 +52,7 @@ export default function CalendlyCard({ url, onUrlChange }: { url: string; onUrlC
     setMessage({ tone: "ok", text: `Connected as ${result.name || result.email || "the Calendly account"}.` });
   });
 
-  const savedOn = status?.updatedAt ? new Date(status.updatedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const savedOn = status?.updatedAt ? new Date(status.updatedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() }) : "";
   const choices = connection
     ? [connection.schedulingUrl ? { name: "Account page (all event types)", schedulingUrl: connection.schedulingUrl, duration: 0 } : null, ...connection.eventTypes].filter((c): c is NonNullable<typeof c> => Boolean(c))
     : [];

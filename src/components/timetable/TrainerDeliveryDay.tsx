@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -39,7 +40,7 @@ export default function TrainerDeliveryDay({ className = "" }: { className?: str
           <div className="min-w-[160px] flex-1"><span className="font-semibold text-foreground-950">{r.unit}</span> <span className="text-sm text-foreground-600">{r.start}–{r.end}</span>
             <div className="truncate text-xs text-foreground-500">{[r.batch, r.room, `${r.hours} h`].filter(Boolean).join(" · ")}</div></div>
           {/* // rule-policy: technical reschedule-only 2026-12-06 owner (RESCHEDULE-ONLY): delivered shown greyed out as plain text, not a button; no configurable value. */}
-          {r.done ? <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400"><i className="ri-check-line" aria-hidden="true" />Delivered{r.doneAt ? ` ${new Date(r.doneAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
+          {r.done ? <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400"><i className="ri-check-line" aria-hidden="true" />Delivered{r.doneAt ? ` ${new Date(r.doneAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit", timeZone: rtoZone() })}` : ""}</span>
             : r.trainerOff ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" title={r.trainerOff}>Day off · to be rescheduled</span>
             : r.started && !r.ended ? <span className="rounded-full bg-primary-100 px-2 py-0.5 text-xs font-semibold text-primary-900">In class now</span>
             : !r.started ? <span className="rounded-full bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-600">Upcoming</span>

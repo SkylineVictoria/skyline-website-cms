@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -23,7 +24,7 @@ const LABELS: Record<string, string> = {
   category: "area", audience: "audience",
 };
 // rule-policy: technical template-history 2026-12-24 owner (TEMPLATE-HISTORY): Admin-only version history; no configurable value.
-const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() });
 const changed = (a: Record<string, unknown>, b: Record<string, unknown>) =>
   Object.keys({ ...a, ...b }).filter((k) => !SKIP.has(k) && JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map((k) => LABELS[k] ?? k.replace(/_/g, " "));
 const message = (e: unknown, fallback: string) => (e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : fallback);

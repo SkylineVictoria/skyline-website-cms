@@ -1,9 +1,11 @@
 // SOCIAL: the look of the module (charcoal top, page grey, white cards with 20 px corners, orange main buttons with charcoal words) and the
 // states every screen has: loading, empty, no internet, error, no access.
+import { otherRto } from "@/lib/rto";
+import { ownColour } from "@/lib/ownColour";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 
-export const LOOKS = { orange: { label: "Orange", bg: "#F58220", ink: "#23282D" }, charcoal: { label: "Charcoal", bg: "#23282D", ink: "#FFFFFF" }, white: { label: "White", bg: "#FFFFFF", ink: "#23282D" }, teal: { label: "Teal", bg: "#0F766E", ink: "#FFFFFF" } } as const;
+export const LOOKS = { orange: { label: otherRto() ? "Our colour" : "Orange", bg: ownColour().bg, ink: ownColour().ink }, charcoal: { label: "Charcoal", bg: "#23282D", ink: "#FFFFFF" }, white: { label: "White", bg: "#FFFFFF", ink: "#23282D" }, teal: { label: "Teal", bg: "#0F766E", ink: "#FFFFFF" } };
 export const input = "mt-1 w-full rounded-xl border border-[#8A9097] bg-white px-3 py-2.5 text-base text-[#23282D] placeholder:text-[#6B7178] disabled:bg-[#ECEEF0]";
 
 export function Panel({ title, note, children, actions, testId }: { title?: string; note?: string; children: ReactNode; actions?: ReactNode; testId?: string }) {

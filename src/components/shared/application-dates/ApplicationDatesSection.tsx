@@ -3,6 +3,7 @@
 // optional evidence file. The documents that print the date are made again (only the dates differ; any other difference is shown and nothing
 // is saved); earlier copies are kept and listed here for staff. The induction date opens the Induction's own Dates section.
 // rule-policy: technical application-dates 2026-12-16 owner (APPLICATION-DATES): layout only; every check is in application_date_edit.
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { auDate } from "@/lib/inductionPdf";
@@ -116,14 +117,14 @@ export default function ApplicationDatesSection({ application, onOpenInduction, 
         {data.log.length ? <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Changes</p>
           <ol className="mt-1 space-y-0.5 text-xs text-foreground-700" data-testid="application-dates-log">{data.log.map((l) => <li key={l.id}>
-            {new Date(l.at).toLocaleDateString("en-AU")}{l.by ? ` · ${l.by}` : ""} · {labelOf(l.field, l.target)}: {l.old ? auDate(l.old) : "not set"} → {auDate(l.new)} · {DATE_REASONS[l.reasonKind]}: {l.reason}
+            {new Date(l.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })}{l.by ? ` · ${l.by}` : ""} · {labelOf(l.field, l.target)}: {l.old ? auDate(l.old) : "not set"} → {auDate(l.new)} · {DATE_REASONS[l.reasonKind]}: {l.reason}
             {l.evidence ? <> · <button type="button" className="text-primary-700 underline" onClick={() => void downloadDateEvidence(l.id).catch((e: Error) => setError(e.message))}>{l.evidence}</button></> : null}
             {l.documents.length ? ` · ${l.documents.length} ${l.documents.length === 1 ? "document" : "documents"} made again` : ""}</li>)}</ol>
         </div> : null}
         {data.versions.length ? <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Earlier copies (staff only)</p>
           <ol className="mt-1 space-y-0.5 text-xs text-foreground-700" data-testid="application-dates-versions">{data.versions.map((v) => <li key={v.id}>
-            {DOC_LABELS[v.document]} · copy {v.revision} · replaced {new Date(v.at).toLocaleDateString("en-AU")} ·{" "}
+            {DOC_LABELS[v.document]} · copy {v.revision} · replaced {new Date(v.at).toLocaleDateString("en-AU", { timeZone: rtoZone() })} ·{" "}
             <button type="button" className="text-primary-700 underline" onClick={() => void downloadDocumentVersion(v.id).catch((e: Error) => setError(e.message))}>Download</button></li>)}</ol>
         </div> : null}
       </>}

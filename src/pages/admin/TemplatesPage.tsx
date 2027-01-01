@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { loadConnections } from "@/lib/studioTemplates";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
@@ -41,7 +42,7 @@ import { TEMPLATE_TYPES, isTemplateType, textToHtml, type TemplateType } from ".
 
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: rtoZone() });
 /** The category a new template of a module starts with, and who signs it. */
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): the starting kind of a new template per module; the editor can change it; no configurable value.
 const NEW_IN: Partial<Record<TemplateModule, { category: string; audience: SigningTemplate["audience"] }>> = {

@@ -1,3 +1,4 @@
+import { rtoZone } from "./brandText";
 import { functionUrl } from "@/lib/functionRegion";
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -48,7 +49,7 @@ export async function inviteAdmin(host: string, name: string, email: string): Pr
 
 export const STATES = ["VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"];
 export const ZONE_OF: Record<string, string> = { VIC: "Australia/Melbourne", NSW: "Australia/Sydney", QLD: "Australia/Brisbane", SA: "Australia/Adelaide", WA: "Australia/Perth", TAS: "Australia/Hobart", NT: "Australia/Darwin", ACT: "Australia/Canberra" };
-export const day = (at: string | null) => (at ? new Date(at).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "Never");
+export const day = (at: string | null) => (at ? new Date(at).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "Never");
 
 /** A logo chosen on this computer, made small enough to keep with the organisation's settings. */
 export async function smallLogo(file: File): Promise<string> {

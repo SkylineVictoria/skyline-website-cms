@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useDataChanged, useKept } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -241,7 +242,7 @@ export default function InstitutionPage() {
               {data.audit.map((entry, i) => (
                 <li key={`${entry.at}-${i}`} className="py-3 text-sm">
                   <span className="font-medium">{ACTION_LABEL[entry.action] ?? entry.action}</span>
-                  <span className="text-background-600"> by {entry.actor ?? "system"} · {new Date(entry.at).toLocaleString()}</span>
+                  <span className="text-background-600"> by {entry.actor ?? "system"} · {new Date(entry.at).toLocaleString("en-AU", { timeZone: rtoZone() })}</span>
                 </li>
               ))}
             </ul>

@@ -1,3 +1,4 @@
+import { rtoZone } from "@/lib/brandText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -12,7 +13,7 @@ export type TeamThread = { team: { id: string; name: string; description: string
   messages: { id: string; authorId: string | null; author: string; body: string; at: string; microsoft?: "sent" | "failed" | "sending" | null }[] };
 export type Editing = { id: string | null; name: string; description: string; memberIds: string[]; microsoft: boolean; microsoftHost: string | null };
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: rtoZone() }) : "");
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 
 /** Staff team groups: a shared chat per team (members only). Any administrator can create a team and choose its members. */

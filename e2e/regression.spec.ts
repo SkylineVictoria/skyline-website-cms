@@ -4754,7 +4754,7 @@ test("MC-7: a one-course offer letter is unchanged (before / after copies)", asy
   const standard = seedSlitLetter();
   const agency = wfAgency("mc7 one");
   // The same made-up student and course on every run, so the before and after letters can be compared.
-  const c = { id: "m7one-course", code: "M7ONE01", name: "Certificate III in One Course Testing" };
+  const c = { id: `m7one-course${ownId}`, code: "M7ONE01", name: "Certificate III in One Course Testing" };
   sql(`insert into public.cms_courses(id, slug, code, name, cricos, duration, mode, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
     values ('${c.id}', '${c.id}', '${c.code}', '${c.name}', '012345A', '52 Weeks', 'Face-to-Face', 'Published', '0803', '511111', 'Certificate III') on conflict (id) do nothing`);
   staffCourse(c.id);
@@ -5798,7 +5798,7 @@ test("FORM-POLICIES-READ: a person reads the policy a form links, ticks it, and 
   const current = (id: string) => sql(`select public.studio_latest_published('${id}')`);
   const footer = await create("footer", `ZZ Fpr footer ${tag}`, { html: "<p>ZZ fpr footer</p>" });
   const lh = await create("letterhead", `ZZ Fpr letterhead ${tag}`, { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: footer, version: current(footer), mode: "follow" } });
-  const policy = await create("policy", policyName, { html: "<h2>ZZ what this form is under</h2><p>SLIT keeps your answer for seven years.</p>", parts: [{ role: "letterhead", item: lh, version: current(lh), mode: "follow" }] });
+  const policy = await create("policy", policyName, { html: words("<h2>ZZ what this form is under</h2><p>SLIT keeps your answer for seven years.</p>"), parts: [{ role: "letterhead", item: lh, version: current(lh), mode: "follow" }] });
   const item = await create("form_template", name, { title: name, form_kind: "custom_form", form: { removed: [], changed: {}, added: [{ key: "x_zz_agree", label: "Do you agree?", type: "yes_no", required: true, step: "questions", by: "student" }] },
     blocks: [{ type: "part", part: { item: policy, version: current(policy), mode: "follow" } }], variables: [] });
   const pub = await client.rpc("studio_forms", { p_action: "publish", p_args: { item, audiences: ["student"] } }); expect(pub.error?.message ?? "").toBe("");
@@ -5834,7 +5834,7 @@ test("FORM-WORDING-SHOWN: a person sees the form's wording, signs under its decl
   const student = await wfPortalUser("fws-student", agency, "student", studentId);
   const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "form_template", name, content: { title: name, form_kind: "custom_form", variables: [],
     blocks: [{ type: "text", html: "<h3>ZZ before you start</h3><p>This form takes two minutes.</p>" }],
-    form: { removed: [], changed: {}, added: [{ key: "x_zz_sign", label: "Your signature", type: "signature", required: true, step: "questions", by: "student", help: "Declaration\n- I declare the answers are true\n- I understand SLIT keeps them" },
+    form: { removed: [], changed: {}, added: [{ key: "x_zz_sign", label: "Your signature", type: "signature", required: true, step: "questions", by: "student", help: words("Declaration\n- I declare the answers are true\n- I understand SLIT keeps them") },
       { key: "x_zz_ok", label: "Are you ready?", type: "yes_no", required: true, step: "questions", by: "student" }] } } } });
   expect(made.error?.message ?? "").toBe(""); const item = (made.data as { item: string }).item;
   for (const action of ["submit", "approve"]) expect((await client.rpc("studio", { p_action: action, p_args: { item } })).error?.message ?? "").toBe("");

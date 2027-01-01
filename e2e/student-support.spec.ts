@@ -94,7 +94,7 @@ test("staff confirm the request, link the second one, record the support, export
   await expect(box.getByText("Show 1 earlier version")).toBeVisible();
   // follow-up today: due at once
   await box.getByTestId("support-change-open").click(); const change = page.getByTestId("support-change"); await expect(change.getByTestId("case-need")).toBeVisible();
-  const today = sql("select (now() at time zone 'Australia/Melbourne')::date");
+  const today = sql("select public.course_intake_today()");
   await change.locator("input[data-testid=case-follow-up], [data-testid=case-follow-up] input, input[type=date]").last().fill(today, { force: true });
   await change.getByTestId("support-change-save").click(); await expect(change).toHaveCount(0); await expect(box.getByText("Follow-up due").first()).toBeVisible();
   await picture(page, "support-case");

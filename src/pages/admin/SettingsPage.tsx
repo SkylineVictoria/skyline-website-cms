@@ -295,7 +295,9 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        <div className="space-y-5 xl:col-span-2"><SenderSettings tenantId={null} /><EventRecipients tenantId={null} /><OtherFeesSettings /></div>
+        <div className="space-y-5 xl:col-span-2">
+          {/* // rule-policy: technical multi-tenant 2027-01-01 owner (MULTI-TENANT): both are an Admin's only, as the database decides; nobody else's screen asks for them. */}
+          {user?.role === "Admin" ? <><SenderSettings tenantId={null} /><EventRecipients tenantId={null} /></> : null}<OtherFeesSettings /></div>
       </div>
 
       <div className="mt-5 flex justify-end">

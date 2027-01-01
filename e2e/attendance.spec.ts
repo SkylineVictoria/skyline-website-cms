@@ -191,7 +191,7 @@ test("ONE-PUNCH: an old punch still open is shown to the person and to HR, asked
   await page.getByTestId("punch-in").click();
   await expect(page.getByTestId("last-punch")).toContainText(/outside the office \(\d+ m away\): waiting for your manager/); await picture(page, "one-punch-old-open-and-outside");
   await page.getByTestId("old-punch-correct").click();
-  await page.getByTestId("old-punch-time").fill(sql(`select to_char((now() - interval '20 hours') at time zone 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI')`));
+  await page.getByTestId("old-punch-time").fill(sql(`select to_char((now() - interval '20 hours') at time zone hr.tz(), 'YYYY-MM-DD"T"HH24:MI')`));
   await page.getByTestId("old-punch-reason").fill("I forgot to punch out"); await page.getByTestId("old-punch-send").click();
   await expect(page.getByTestId("old-punch")).toContainText("waiting for your manager"); await c.close();
   const b = await browser.newContext({ baseURL }), boss = await b.newPage(); await enter(boss, manager.email, "/staff/attendance");
@@ -289,7 +289,7 @@ test("ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer
     await enter(page, other.email, "/staff/attendance");
     await page.getByTestId("old-punch-correct").click(); await check("old-punch-reason", "old-punch-send");
     await page.getByTestId("old-punch-time").fill(""); await expect(page.getByTestId("still-missing")).toHaveText("Still needed: the punch out time");
-    await page.getByTestId("old-punch-time").fill(sql(`select to_char((now() - interval '20 hours') at time zone 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI')`)); await expect(page.getByTestId("old-punch-send")).toBeEnabled();
+    await page.getByTestId("old-punch-time").fill(sql(`select to_char((now() - interval '20 hours') at time zone hr.tz(), 'YYYY-MM-DD"T"HH24:MI')`)); await expect(page.getByTestId("old-punch-send")).toBeEnabled();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByTestId("punch-in").click(); await expect(page.getByTestId("location-reason")).toBeVisible({ timeout: 30_000 }); await check("location-reason", "location-send"); await expect(page.getByTestId("location-send")).toBeEnabled();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();

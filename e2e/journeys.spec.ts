@@ -184,7 +184,7 @@ test.describe("Journeys from start to finish", () => {
     const bad: string[] = []; page.on("response", (r) => { if (r.status() >= 400 && /\/rest\/v1\/|\/functions\/v1\//.test(r.url())) bad.push(`${new URL(page.url()).pathname} ${r.status()} ${r.url().split("/v1/")[1].slice(0, 90)}`); }); page.on("pageerror", (e) => bad.push(`${page.url()} ${e.message.slice(0, 120)}`));
     await signInAsAdmin(page, who.email); await page.goto("/admin"); await expect(page.locator("aside a, nav a").first()).toBeVisible({ timeout: 45_000 });
     // one group is open at a time: open each and read its links
-    const groups = page.locator("aside button[aria-expanded]"), read = async () => { for (const a of await page.locator("aside a[href^='/admin']").all()) links.add((await a.getAttribute("href"))!); }; await read();
+    const groups = page.locator("aside button[aria-expanded]"), read = async () => { for (const a of await page.locator("aside a[href^='/admin']").all()) links.add((await a.getAttribute("href"))!); }; await expect(groups.nth(4)).toBeVisible({ timeout: 45_000 }); await read();
     for (let i = 0; i < await groups.count(); i++) { if ((await groups.nth(i).getAttribute("aria-expanded")) === "false") { await groups.nth(i).click(); await page.waitForTimeout(250); } await read(); }
     expect(links.size).toBeGreaterThan(20); const empty: string[] = [];
     for (const href of links) {

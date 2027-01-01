@@ -25,6 +25,9 @@ insert into hr.locations(tenant_id, name) select t.id, 'E2E Campus' from public.
 select set_config('app.tenant_id', id::text, false) from public.tenants where slug = :'slug' \g /dev/null
 update public.cms_settings c set legal_name = t.name || ' Pty Ltd', abn = '11 111 111 111', rto = '99909', cricos = '09999Z', phone = '02 5550 1200', email = 'info@' || t.email_domain,
   website = 'https://' || t.email_domain, address = '12 Wharf Road, Newcastle NSW 2300' from public.tenants t where t.id = c.tenant_id and t.slug = :'slug' and not t.is_founding;
+-- One time zone everywhere: its settings say what its rule says, as the live system keeps them.
+update public.cms_settings c set timezone = public.institution_tz_raw() where c.tenant_id = current_setting('app.tenant_id')::uuid and c.timezone is distinct from public.institution_tz_raw();
+update hr.settings s set timezone = public.institution_tz_raw() where s.tenant_id = current_setting('app.tenant_id')::uuid and s.timezone is distinct from public.institution_tz_raw();
 select set_config('app.tenant_id', '', false) \g /dev/null
 -- Its emails go out from its own address, as an RTO sets it in Communications.
 insert into public.notification_sender_domains(tenant_id, domain, note) select t.id, t.email_domain, 'Lab' from public.tenants t

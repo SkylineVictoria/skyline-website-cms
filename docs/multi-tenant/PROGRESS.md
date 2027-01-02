@@ -16,6 +16,7 @@ State on 1 January 2027. "Done" means built, applied to the BRANCH and given the
 
 - **Second round (31 December 2026): done.** Migrations renumbered, main (6d8fc202) merged in, the compliance values made per RTO, every suite run and explained, the three missing journeys tried. Main brought in again on 2 January 2027 (97880bcd, migration 20261231050000).
 - **Full test (31 December 2026 and 1 January 2027): done.** TEST_REPORT.md holds every result and every fault.
+- **Rehearsal on real records (2 January 2027): done.** The move, the proof that nothing is lost and the way back are in CUTOVER_AND_ROLLBACK.md, "The rehearsal". One condition is open: a larger database size for MAIN.
 - **Next step:** the table "What is still between us and real organisations" in CUTOVER_AND_ROLLBACK.md: the owner's steps in MANUAL_STEPS.md, the rehearsal on a copy of MAIN (CUTOVER_AND_ROLLBACK.md, "Before the day").
 - **Blocked:** nothing.
 - **Last migration on the BRANCH:** 20270302370000 (64 in this build, 20270301010000 onwards; 20270302050000 to 20270302370000 are the fixes of the full test). The first 26 were 20261231010000 to 20261231260000 before the renumbering; main's own 20261231010000 to 20261231050000 are applied under main's numbers.

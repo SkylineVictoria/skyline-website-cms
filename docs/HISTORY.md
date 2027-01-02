@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2027-01-02 MULTI-TENANT-REHEARSAL: the move rehearsed on a private copy of MAIN with real records (branch feature/multi-tenant-saas and the BRANCH only; main and MAIN are unchanged; the copy is deleted)
+- 65 migrations in 108 s, nothing lost, every owner filled, access as before, two organisations see nothing of each other, the way back in 51 s. All figures, lessons and the order of the day: docs/multi-tenant/CUTOVER_AND_ROLLBACK.md, "The rehearsal".
+- New migration 20270302380000_agency_search_owner (on the BRANCH): a search for migration agents made before the business is on the list keeps its organisation. The isolation check has one more line (every child table always has its parent): 24 of 24.
+- Open before the move: MAIN needs more memory (1 GB is not enough for the moved version). Suites on a fresh lab: all pass except the known phase2_authorization_red 117.
+- rules-register: none whose row it is; no rule added, changed or removed.
+
 ## 2026-12-31 MULTI-TENANT-2: main brought in, migrations renumbered, every suite explained (branch feature/multi-tenant-saas and the Supabase BRANCH only; main and MAIN are unchanged)
 - The 26 multi-tenant migrations are now 20270301010000 to 20270301260000 (they clashed with main's 20261231010000 to 20261231040000). Five new ones: 20270301015000 and 20270302010000 (compliance values and policy links per RTO), 20270302020000 (faults the suites found), 20270302030000 and 20270302040000 (speed). No Edge Function changed.
 - New checks: scripts/multi-tenant/check-merge-order.mjs (required just before any merge) and order-test.mjs (main's state, rows without an owner, then all 31: pass).

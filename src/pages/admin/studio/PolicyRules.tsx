@@ -11,7 +11,10 @@ import { itemRules, ruleVariables, setItemRules, tokenText, type RuleVariable } 
 const AREA: Record<string, string> = { cricos: "Overseas students (CRICOS)", complaints: "Complaints and appeals", privacy: "Privacy", records: "Records", certification: "Certificates", avetmiss: "AVETMISS reporting" };
 const areaOf = (v: RuleVariable) => AREA[v.key.split(".")[0]] ?? "Other";
 
-export function RulePicker({ value, onChange }: { value: string[]; onChange: (keys: string[]) => void }) {
+// VARIABLES-AI (owner 2027-01-02: "variable is mess ... it calls AI for that policy and allow user to change"): `plain` shows each rule in
+// plain words with its value now (no variable text, no Copy), the ticked ones first and the rest folded away.
+// rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
+export function RulePicker({ value, onChange, plain = false }: { value: string[]; onChange: (keys: string[]) => void; plain?: boolean }) {
   const [all, setAll] = useState<RuleVariable[] | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
@@ -21,6 +24,20 @@ export function RulePicker({ value, onChange }: { value: string[]; onChange: (ke
   if (error) return <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
   if (!all) return <p className="text-sm text-foreground-500">Loading the rules…</p>;
   const areas = [...new Set(all.map(areaOf))];
+  if (plain) {
+    const row = (v: RuleVariable) => <li key={v.key}><label className="flex min-h-[44px] cursor-pointer items-center gap-3 px-3 py-2">
+      {/* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */}
+      <input type="checkbox" className="h-5 w-5 shrink-0" checked={value.includes(v.key)} onChange={() => toggle(v.key)} data-testid={`policy-rule-${v.key}`} />
+      <span className="min-w-0 flex-1 font-medium text-foreground-950">{v.label}</span><strong className="text-foreground-800">{v.words}</strong></label></li>;
+    const on = all.filter((v) => value.includes(v.key)), off = all.filter((v) => !value.includes(v.key));
+    // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
+    return <div className="space-y-3 text-sm" data-testid="policy-rule-picker">
+      {/* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */}
+      {on.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200" data-testid="policy-rule-on">{on.map(row)}</ul> : <p className="rounded-md border border-dashed border-background-300 p-3 text-foreground-600" data-testid="policy-rule-none">No rule is chosen for this policy.</p>}
+      {/* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */}
+      {off.length ? <details className="rounded-md border border-background-200"><summary className="min-h-[44px] cursor-pointer px-3 py-3 font-semibold text-foreground-800" data-testid="policy-rule-more">Add another rule ({off.length})</summary><ul className="divide-y divide-background-200 border-t border-background-200">{off.map(row)}</ul></details> : null}
+    </div>;
+  }
   return (
     // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value.
     <div className="space-y-3 text-sm" data-testid="policy-rule-picker">

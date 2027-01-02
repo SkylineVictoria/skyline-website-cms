@@ -25,7 +25,8 @@ import NewMenu from "./NewMenu";
 import PoliciesNeeded from "./PoliciesNeeded";
 import FormsNeeded from "./FormsNeeded";
 import { createCatalogueForm, questionsFromLines } from "@/lib/catalogueForm";
-import { createPolicy } from "@/lib/policyCreate";
+import { createPolicy, suggestRules } from "@/lib/policyCreate";
+import { ruleVariables } from "@/lib/policyRules";
 import { RulePicker } from "@/pages/admin/studio/PolicyRules";
 import ImportFileWizard from "./ImportFileWizard";
 import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
@@ -146,7 +147,14 @@ export default function StudioPage() {
   const [makingCatalogue, setMakingCatalogue] = useState("");
   // POLICY-AI-CREATE: the policy the AI is writing
   const [makingPolicy, setMakingPolicy] = useState("");
-  const [policyAsk, setPolicyAsk] = useState<{ name: string; rules: string[] } | null>(null);
+  // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
+  const [policyAsk, setPolicyAsk] = useState<{ name: string; rules: string[]; state: "asking" | "ready" | "failed" } | null>(null);
+  // VARIABLES-AI (owner 2027-01-02): the AI chooses the variables of a new policy; the person changes them if they want; then it is created
+  // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
+  const askPolicy = (name: string) => { setPolicyAsk({ name, rules: [], state: "asking" });
+    void ruleVariables().then((all) => suggestRules(name, all)).then((rules) => setPolicyAsk((p) => (p && p.name === name && p.state === "asking" ? { name, rules, state: "ready" } : p)),
+      // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
+      () => setPolicyAsk((p) => (p && p.name === name && p.state === "asking" ? { name, rules: [], state: "failed" } : p))); };
   const [formAsks, setFormAsks] = useState("");
 
   const load = useCallback(async () => {
@@ -372,7 +380,7 @@ export default function StudioPage() {
     if (section.id === "changes") return <StudioChangeLog items={items} versions={versions} people={people} onOpen={(id) => set("open", id)} />;
     if (section.id === "register") return <DocumentsRegister onStudio={() => set("s", "issued")} />;
     // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step.
-    if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded audience={formAudience} versions={versions} onOpen={(id) => set("open", id)} items={items} table={list(["policy"])} query={query} onQuery={setQuery} making={makingPolicy} onMake={(n) => { setPolicyAsk({ name: n, rules: [] }); }} /></Card>;
+    if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded audience={formAudience} versions={versions} onOpen={(id) => set("open", id)} items={items} table={list(["policy"])} query={query} onQuery={setQuery} making={makingPolicy} onMake={askPolicy} /></Card>;
     if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;
     if (section.id === "library") return <StudioLibrary at={params.get("a") ?? "all"} onAt={(id) => setParams((p) => { const n = new URLSearchParams(p); n.set("a", id); return n; })}
       items={items} versions={versions} me={me} who={who} onOpen={(id) => set("open", id)} onEdit={(id) => { setEditFirst(id); set("open", id); }}
@@ -476,17 +484,26 @@ export default function StudioPage() {
     {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
     {/* VARIABLES-FIRST (owner 2027-01-02: "ask first variables in policy and form and then create full policy and form") */}
     {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
-    {policyAsk ? <Modal open title={`Variables for “${policyAsk.name}”`} width="max-w-2xl" onClose={() => setPolicyAsk(null)}>
+    {policyAsk ? <Modal open title={`New policy: ${policyAsk.name}`} width="max-w-2xl" onClose={() => setPolicyAsk(null)}>
       <div className="space-y-4 py-2" data-testid="policy-ask-drawer">
-        {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
-        <p className="text-sm text-foreground-700">First choose the rules this policy relies on. The whole policy is then written with them, and each prints the value the college works to now. You can choose none and add them later on the policy's page.</p>
-        <RulePicker value={policyAsk.rules} onChange={(rules) => setPolicyAsk({ ...policyAsk, rules })} />
-        {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
-        <button type="button" className="min-h-[44px] rounded-md bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700" data-testid="policy-ask-write" onClick={() => { const n = policyAsk.name, keys = policyAsk.rules; setPolicyAsk(null); setMakingPolicy(n); setFlowNotice("");
+        {/* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */}
+        {policyAsk.state === "asking" ? <p role="status" className="rounded-md border border-background-200 p-4 text-sm text-foreground-700" data-testid="policy-ask-busy"><i className="ri-loader-4-line mr-1 animate-spin" aria-hidden="true" />The AI is choosing the college rules this policy relies on…</p> : <>
+          {/* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */}
+          <p className="text-sm text-foreground-700" data-testid="policy-ask-note">{policyAsk.state === "failed" ? "The AI could not suggest the rules just now. Choose them yourself below, or continue without any."
+            /* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */
+            : policyAsk.rules.length ? "The AI chose these college rules for this policy, each with the value the college works to now. Untick any that do not belong, or add another. The policy is then written with them."
+            /* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */
+            : "The AI found no college rule this policy relies on. Add one below if it should state one; the policy is then written."}</p>
+          <RulePicker plain value={policyAsk.rules} onChange={(rules) => setPolicyAsk({ ...policyAsk, rules })} />
+          {/* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */}
+          <p className="text-xs text-foreground-600">A value is changed on Compliance, Rules; every policy that uses it then prints the new value.</p>
+          {/* // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value. */}
+          <button type="button" className="min-h-[44px] rounded-md bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700" data-testid="policy-ask-write" onClick={() => { const n = policyAsk.name, keys = policyAsk.rules; setPolicyAsk(null); setMakingPolicy(n); setFlowNotice("");
           // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value.
           void createPolicy(n, keys).then(async ({ item: id, prepared }) => { await load(); setEditFirst(id); openAt(id); setFlowNotice(prepared ? `“${n}” is made as a draft from its prepared wording: read it, change anything to fit the college, then press Save and publish so forms can include it.` : `“${n}” is written by the AI as a draft: read it, change anything, then press Save and publish so forms can include it.`); },
           // rule-policy: technical policy-ai-create 2026-12-29 owner (POLICY-AI-CREATE): the AI writes a new policy as a draft; a person publishes it; display and steps only.
-          (e: unknown) => setFlowNotice(e instanceof Error ? e.message : "The policy could not be written.")).finally(() => setMakingPolicy("")); }}>{policyAsk.rules.length ? `Write the policy with ${policyAsk.rules.length} variable${policyAsk.rules.length === 1 ? "" : "s"}` : "Write the policy without variables"}</button>
+          (e: unknown) => setFlowNotice(e instanceof Error ? e.message : "The policy could not be written.")).finally(() => setMakingPolicy("")); }}>Create the policy</button>
+        </>}
       </div>
     </Modal> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}

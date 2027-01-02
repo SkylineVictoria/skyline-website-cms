@@ -5910,6 +5910,9 @@ test("POLICY-READY: Create policy makes the draft at once from its prepared word
   let asked = 0;
   await page.route("**/functions/v1/document-signing**", async (route) => {
     const raw = route.request().postData() ?? "";
+    // VARIABLES-AI: the AI's answer about which rules the policy relies on is a fixed one here (no live AI in tests)
+    if (raw.startsWith("{") && (JSON.parse(raw) as { action?: string; ask?: string }).action === "studio_write" && (JSON.parse(raw) as { ask?: string }).ask?.startsWith("Which of these rule values"))
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ options: [{ name: "Rules", html: "<ul><li>privacy.request_days</li><li>not.a.rule</li></ul>" }] }) });
     if (raw.startsWith("{") && (JSON.parse(raw) as { action?: string }).action === "studio_write") { asked += 1; return route.abort(); }
     return route.continue();
   });
@@ -5920,15 +5923,18 @@ test("POLICY-READY: Create policy makes the draft at once from its prepared word
   await expect(row).toBeVisible({ timeout: 40_000 });
   const started = Date.now();
   await row.getByTestId("policy-make").click();
-  // VARIABLES-FIRST (owner 2027-01-02): the rules it relies on are asked first, then the whole policy is made with them
+  // VARIABLES-AI (owner 2027-01-02): the AI is asked which rules the policy relies on; the person changes them; then it is created
   await expect(page.getByTestId("policy-ask-drawer")).toBeVisible();
-  await expect(page.getByTestId("policy-ask-write")).toHaveText("Write the policy without variables");
-  await page.getByTestId("policy-ask-drawer").getByTestId("policy-rule-privacy.request_days").check();
-  await expect(page.getByTestId("policy-ask-write")).toHaveText("Write the policy with 1 variable");
+  await expect(page.getByTestId("policy-ask-note")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("policy-rule-on"), "the rule the AI named is ticked").toContainText("30 days after the request");
+  await expect(page.getByTestId("policy-rule-picker"), "no variable text is shown").not.toContainText("{{");
+  await page.getByTestId("policy-rule-more").click();
+  await page.getByTestId("policy-rule-complaints.start_working_days").check();
+  await page.getByTestId("policy-rule-complaints.start_working_days").uncheck();
   await page.getByTestId("policy-ask-write").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 20_000 });
   expect(Date.now() - started, "made at once").toBeLessThan(20_000);
-  expect(asked, "the AI was not asked").toBe(0);
+  expect(asked, "the AI was not asked to write the policy").toBe(0);
   const made = sql(`select coalesce(i.department, '') || '|' || (select count(*) from public.studio_versions v where v.item_id = i.id and v.state = 'published') || '|' || left(coalesce(i.working_content ->> 'html', (select v.content ->> 'html' from public.studio_versions v where v.item_id = i.id order by v.created_at desc limit 1)), 52)
     from public.studio_items i where i.kind = 'policy' and i.name = '${name}'`);
   expect(made).toBe("Health and Safety|0|<h2>Workshop Safety Policy</h2>\n\n<h3>1. Purpose</h3>");  // a draft in its department, nothing published

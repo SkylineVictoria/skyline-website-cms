@@ -22,6 +22,18 @@ export function withRuleTable(html: string, chosen: RuleVariable[]): string {
   return `${html}\n<h2>Timeframes and limits this policy relies on</h2>\n<table><thead><tr><th>Rule</th><th>The college works to</th></tr></thead><tbody>${missing.map((v) => `<tr><td>${esc(v.label)}</td><td>${tokenText(v.token)}</td></tr>`).join("")}</tbody></table>`;
 }
 
+// VARIABLES-AI (owner 2027-01-02: "when you create new it calls AI for that policy and allow user to change if he want and create policy
+// on it"): the AI is asked which of the college's rule values this policy relies on; only keys from the list are accepted.
+// rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
+/** The rules the AI suggests for a policy of this name (keys of the list given; none when it names none). Errors are passed on. */
+export async function suggestRules(name: string, all: RuleVariable[]): Promise<string[]> {
+  if (!all.length) return [];
+  const ask = `Which of these rule values does the "${name.trim()}" of an Australian RTO rely on? Answer with a list of the matching codes only, exactly as written, nothing else. ${all.map((v) => `${v.key} = ${v.label}`).join("; ")}`.slice(0, 3000);
+  // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
+  const text = (await aiWrite("policy", ask, "")).map((o) => o.html).join(" ").toLowerCase();
+  return all.filter((v) => new RegExp(`(^|[^a-z0-9_.])${v.key.toLowerCase().replace(/\./g, "\\.")}([^a-z0-9_.]|\\.?$|\\.[^a-z0-9_])`).test(text)).map((v) => v.key);
+}
+
 /** Makes the draft: at once from the prepared wording when the policy is in the catalogue, else written by the AI. `prepared` says which. */
 export async function createPolicy(name: string, ruleKeys: string[] = []): Promise<{ item: string; prepared: boolean }> {
   const chosen = ruleKeys.length ? (await ruleVariables().catch(() => [])).filter((v) => ruleKeys.includes(v.key)) : [];

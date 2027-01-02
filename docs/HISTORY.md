@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2027-01-02 VARIABLES-AI (owner: "variable is mess ... for policy when you create new it calls AI for that policy and allow user to change if he want and create policy on it")
+- Frontend only. rules-register: VARIABLES-FIRST (the rule's entry is reworded in place).
+- Create policy: the AI is asked which Compliance rule values the policy relies on (only keys of the list are accepted); the drawer shows those ticked, in plain words with the value now (no variable text, no Copy), the rest folded under "Add another rule"; the person changes them and presses Create the policy. If the AI cannot answer, the drawer says so and the person chooses. The policy is then made as in VARIABLES-FIRST.
+- Tests: browser POLICY-READY (the AI's suggestion is a fixed answer in the lab).
+
 ## 2027-01-02 VARIABLES-FIRST (owner: "can't we ask first variables in policy and form and then create full policy and form")
 - Frontend only, no migration, no Edge Function. rules-register: VARIABLES-FIRST
 - Policy: Create policy (Policies tab) first opens "Variables for <name>" with the Compliance rule values; the ticked ones go to the writer (the AI is told to use them; prepared wording and AI wording alike gain a closing table "Timeframes and limits this policy relies on" for any chosen rule the text does not state) and are stored as the policy's rules. The full policy wizard now starts with its Variables page.

@@ -24,8 +24,9 @@ import UploadNew from "./UploadNew";
 import NewMenu from "./NewMenu";
 import PoliciesNeeded from "./PoliciesNeeded";
 import FormsNeeded from "./FormsNeeded";
-import { createCatalogueForm } from "@/lib/catalogueForm";
+import { createCatalogueForm, questionsFromLines } from "@/lib/catalogueForm";
 import { createPolicy } from "@/lib/policyCreate";
+import { RulePicker } from "@/pages/admin/studio/PolicyRules";
 import ImportFileWizard from "./ImportFileWizard";
 import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
@@ -145,6 +146,8 @@ export default function StudioPage() {
   const [makingCatalogue, setMakingCatalogue] = useState("");
   // POLICY-AI-CREATE: the policy the AI is writing
   const [makingPolicy, setMakingPolicy] = useState("");
+  const [policyAsk, setPolicyAsk] = useState<{ name: string; rules: string[] } | null>(null);
+  const [formAsks, setFormAsks] = useState("");
 
   const load = useCallback(async () => {
     try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void studioRel<NeedsReview[]>("reviews").then(setToReview).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
@@ -369,10 +372,7 @@ export default function StudioPage() {
     if (section.id === "changes") return <StudioChangeLog items={items} versions={versions} people={people} onOpen={(id) => set("open", id)} />;
     if (section.id === "register") return <DocumentsRegister onStudio={() => set("s", "issued")} />;
     // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step.
-    if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded audience={formAudience} versions={versions} onOpen={(id) => set("open", id)} items={items} table={list(["policy"])} query={query} onQuery={setQuery} making={makingPolicy} onMake={(n) => { setMakingPolicy(n); setFlowNotice("");
-        void createPolicy(n).then(async ({ item: id, prepared }) => { await load(); setEditFirst(id); openAt(id); setFlowNotice(prepared ? `“${n}” is made as a draft from its prepared wording: read it, change anything to fit the college, then press Save and publish so forms can include it.` : `“${n}” is written by the AI as a draft: read it, change anything, then press Save and publish so forms can include it.`); },
-          // rule-policy: technical policy-ai-create 2026-12-29 owner (POLICY-AI-CREATE): the AI writes a new policy as a draft; a person publishes it; display and steps only.
-          (e: unknown) => setFlowNotice(e instanceof Error ? e.message : "The policy could not be written.")).finally(() => setMakingPolicy("")); }} /></Card>;
+    if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded audience={formAudience} versions={versions} onOpen={(id) => set("open", id)} items={items} table={list(["policy"])} query={query} onQuery={setQuery} making={makingPolicy} onMake={(n) => { setPolicyAsk({ name: n, rules: [] }); }} /></Card>;
     if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;
     if (section.id === "library") return <StudioLibrary at={params.get("a") ?? "all"} onAt={(id) => setParams((p) => { const n = new URLSearchParams(p); n.set("a", id); return n; })}
       items={items} versions={versions} me={me} who={who} onOpen={(id) => set("open", id)} onEdit={(id) => { setEditFirst(id); set("open", id); }}
@@ -454,18 +454,40 @@ export default function StudioPage() {
         // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only.
         e.preventDefault(); const name = formName.trim(); if (name.length < 2 || makingForm) return;
         setMakingForm(true); setFormCreateError("");
-        void studio<{ item: string }>("create", { kind: "form_template", name, description: "A form people fill in from their workspace.", content: { title: name, form: { removed: [], changed: {}, added: [] }, form_kind: "custom_form", blocks: [], variables: [] } })
-          .then(async (r) => { setFormCreate(null); setFormName(""); await load(); setEditFirst(r.item); openAt(r.item); }, (er: unknown) => setFormCreateError(er instanceof Error ? er.message : "The form could not be made.")).finally(() => setMakingForm(false));
+        void studio<{ item: string }>("create", { kind: "form_template", name, description: "A form people fill in from their workspace.", content: { title: name, form: formCreate === "blank" ? questionsFromLines(name, formAsks.split("\n"), versions) : { removed: [], changed: {}, added: [] }, form_kind: "custom_form", blocks: [], variables: [] } })
+          .then(async (r) => { setFormCreate(null); setFormName(""); setFormAsks(""); await load(); setEditFirst(r.item); openAt(r.item); }, (er: unknown) => setFormCreateError(er instanceof Error ? er.message : "The form could not be made.")).finally(() => setMakingForm(false));
       }}>
         {formCreateError ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{formCreateError}</p> : null}
         <label className="block text-sm font-medium text-foreground-800">Form name
           {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only. */}
           <input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" placeholder="e.g. Student leave application" maxLength={120} value={formName} disabled={makingForm} onChange={(e) => setFormName(e.target.value)} data-testid="fill-in-name" />
         </label>
-        <p className="text-sm text-foreground-600">{formCreate === "import" ? "Next, upload a PDF or Word file in the Form Builder. Check the extracted questions before publishing." : "Next, add your questions in the Form Builder. Choose who can fill it in when you publish."}</p>
+        {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
+        {formCreate === "blank" ? <label className="block text-sm font-medium text-foreground-800">What must this form ask? One question a line
+          <textarea className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={7} maxLength={6000} value={formAsks} disabled={makingForm} onChange={(e) => setFormAsks(e.target.value)} data-testid="fill-in-asks"
+            placeholder={"Reason for the request (long)\nFirst day away (date)\nHave you told your trainer? (yes/no)\nType of leave: Medical, Family, Other\nSupporting document (file)"} />
+          <span className="mt-1 block text-xs font-normal text-foreground-600">End a line with (date), (number), (yes/no), (long), (file) or (signature) to set the kind of answer; write choices after a colon, separated by commas. The form is created with these questions; you can change any of them in the Form Builder. Leave it empty to add the questions there.</span>
+        </label> : null}
+        <p className="text-sm text-foreground-600">{formCreate === "import" ? "Next, upload a PDF or Word file in the Form Builder. Check the extracted questions before publishing." : "Next, the Form Builder opens with your questions. Choose who can fill it in when you publish."}</p>
         {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only. */}
         <button type="submit" className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50" disabled={makingForm || formName.trim().length < 2} title={formName.trim().length < 2 ? "Give it a name first" : undefined} data-testid="fill-in-new">{makingForm ? "Creating…" : "Open Form Builder"}</button>
       </form>
+    </Modal> : null}
+    {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
+    {/* VARIABLES-FIRST (owner 2027-01-02: "ask first variables in policy and form and then create full policy and form") */}
+    {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
+    {policyAsk ? <Modal open title={`Variables for “${policyAsk.name}”`} width="max-w-2xl" onClose={() => setPolicyAsk(null)}>
+      <div className="space-y-4 py-2" data-testid="policy-ask-drawer">
+        {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
+        <p className="text-sm text-foreground-700">First choose the rules this policy relies on. The whole policy is then written with them, and each prints the value the college works to now. You can choose none and add them later on the policy's page.</p>
+        <RulePicker value={policyAsk.rules} onChange={(rules) => setPolicyAsk({ ...policyAsk, rules })} />
+        {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
+        <button type="button" className="min-h-[44px] rounded-md bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700" data-testid="policy-ask-write" onClick={() => { const n = policyAsk.name, keys = policyAsk.rules; setPolicyAsk(null); setMakingPolicy(n); setFlowNotice("");
+          // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value.
+          void createPolicy(n, keys).then(async ({ item: id, prepared }) => { await load(); setEditFirst(id); openAt(id); setFlowNotice(prepared ? `“${n}” is made as a draft from its prepared wording: read it, change anything to fit the college, then press Save and publish so forms can include it.` : `“${n}” is written by the AI as a draft: read it, change anything, then press Save and publish so forms can include it.`); },
+          // rule-policy: technical policy-ai-create 2026-12-29 owner (POLICY-AI-CREATE): the AI writes a new policy as a draft; a person publishes it; display and steps only.
+          (e: unknown) => setFlowNotice(e instanceof Error ? e.message : "The policy could not be written.")).finally(() => setMakingPolicy("")); }}>{policyAsk.rules.length ? `Write the policy with ${policyAsk.rules.length} variable${policyAsk.rules.length === 1 ? "" : "s"}` : "Write the policy without variables"}</button>
+      </div>
     </Modal> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
     {uploading && data ? <UploadNew kinds={uploading} items={items} versions={versions} onClose={() => setUploading(null)} onOpen={(id) => set("open", id)} onMade={async (id) => { setUploading(null); await load(); set("open", id); }} /> : null}

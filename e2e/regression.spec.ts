@@ -5920,6 +5920,12 @@ test("POLICY-READY: Create policy makes the draft at once from its prepared word
   await expect(row).toBeVisible({ timeout: 40_000 });
   const started = Date.now();
   await row.getByTestId("policy-make").click();
+  // VARIABLES-FIRST (owner 2027-01-02): the rules it relies on are asked first, then the whole policy is made with them
+  await expect(page.getByTestId("policy-ask-drawer")).toBeVisible();
+  await expect(page.getByTestId("policy-ask-write")).toHaveText("Write the policy without variables");
+  await page.getByTestId("policy-ask-drawer").getByTestId("policy-rule-privacy.request_days").check();
+  await expect(page.getByTestId("policy-ask-write")).toHaveText("Write the policy with 1 variable");
+  await page.getByTestId("policy-ask-write").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 20_000 });
   expect(Date.now() - started, "made at once").toBeLessThan(20_000);
   expect(asked, "the AI was not asked").toBe(0);
@@ -5928,6 +5934,8 @@ test("POLICY-READY: Create policy makes the draft at once from its prepared word
   expect(made).toBe("Health and Safety|0|<h2>Workshop Safety Policy</h2>\n\n<h3>1. Purpose</h3>");  // a draft in its department, nothing published
   const html = sql(`select coalesce(i.working_content ->> 'html', (select v.content ->> 'html' from public.studio_versions v where v.item_id = i.id order by v.created_at desc limit 1)) from public.studio_items i where i.kind = 'policy' and i.name = '${name}'`);
   for (const h of ["4. Policy", "5. Procedure", "9. Records Kept", "10. Review", "{{organisation_name}}", "Version {{document.version}}"]) expect(html).toContain(h);
+  expect(html, "the chosen rule is stated as a variable").toContain("{{compliance_privacy_request_days}}");
+  expect(sql(`select string_agg(r.setting_key || ':' || r.chosen || ':' || r.in_text, ',') from public.studio_item_rules r join public.studio_items i on i.id = r.item_id where i.name = '${name}'`)).toBe("privacy.request_days:true:true");
 });
 
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
@@ -6929,12 +6937,12 @@ test("POLICY-RULE-VARIABLES: the policy wizard's second page offers the rules as
   await page.getByTestId("studio-new").click();
   await page.getByTestId("studio-new-wizard").click();
   await expect(page.getByTestId("wizard-step-rules")).toBeVisible({ timeout: 40_000 });
-  await page.getByTestId("wizard-next").click();
-  await expect(page.getByTestId("policy-rule-picker")).toBeVisible();
+  await expect(page.getByTestId("policy-rule-picker"), "VARIABLES-FIRST: the variables are the first page").toBeVisible();
   await expect(page.getByTestId("policy-rule-picker")).toContainText("{{compliance_privacy_request_days}}");
   await expect(page.getByTestId("policy-rule-picker")).toContainText("30 days after the request");
   await page.getByTestId("policy-rule-privacy.request_days").check();
   await expect(page.getByTestId("policy-rule-picker")).toContainText("1 chosen");
+  await page.getByTestId("wizard-next").click();
   await page.getByTestId("wizard-next").click();
   await page.getByTestId("wizard-next").click();
   await expect(page.getByTestId("policy-rule-chips")).toContainText("{{compliance_privacy_request_days}}");   // on the Write page: what to type
@@ -6952,4 +6960,14 @@ test("POLICY-RULE-VARIABLES: the policy wizard's second page offers the rules as
   await expect(page.getByTestId("values-table")).toBeVisible({ timeout: 40_000 });
   await expect(page.getByTestId("value-row-complaints.start_working_days")).toContainText(`ZZ Complaints policy ${tag}`);
   await expect(page.getByTestId("value-row-privacy.request_days")).toContainText(`ZZ Complaints policy ${tag}`);
+  // VARIABLES-FIRST (owner 2027-01-02): a new form asks what it must ask first, and is created with those questions
+  await page.goto("/admin/studio?s=forms");
+  await page.getByTestId("studio-new").click();
+  await page.getByTestId("studio-new-blank-form").click();
+  await page.getByTestId("fill-in-name").fill(`ZZ Leave request ${tag}`);
+  await page.getByTestId("fill-in-asks").fill("ZZ first day away (date)\nZZ told your trainer? (yes/no)\nZZ kind of leave: Medical, Family, Other");
+  await page.getByTestId("fill-in-new").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 40_000 });
+  expect(sql(`select string_agg((q ->> 'label') || '=' || (q ->> 'type') || coalesce('=' || jsonb_array_length(q -> 'choices'), ''), ',' order by o) from public.studio_items i, jsonb_array_elements((select v.content from public.studio_versions v where v.item_id = i.id order by v.created_at limit 1) -> 'form' -> 'added') with ordinality x(q, o) where i.name = 'ZZ Leave request ${tag}'`))
+    .toBe("ZZ first day away=date,ZZ told your trainer?=yes_no,ZZ kind of leave=choice=3");
 });

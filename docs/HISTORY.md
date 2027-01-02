@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2027-01-02 VARIABLES-FIRST (owner: "can't we ask first variables in policy and form and then create full policy and form")
+- Frontend only, no migration, no Edge Function. rules-register: VARIABLES-FIRST
+- Policy: Create policy (Policies tab) first opens "Variables for <name>" with the Compliance rule values; the ticked ones go to the writer (the AI is told to use them; prepared wording and AI wording alike gain a closing table "Timeframes and limits this policy relies on" for any chosen rule the text does not state) and are stored as the policy's rules. The full policy wizard now starts with its Variables page.
+- Form: Create interactive form asks "What must this form ask?" (one question a line; (date), (number), (yes/no), (long), (file), (signature); choices after a colon) and creates the form with those questions in its Form Builder. Left empty, it opens as before. A form from the forms catalogue is unchanged (the AI writes it whole).
+- Rules added (fixedRules.ts): VARIABLES-FIRST (2). Tests: browser POLICY-READY and UNIVERSAL-FORMS extended.
+
 ## 2027-01-02 WEBSITE-REMAINING (owner: "finish all remaining and then release")
 - `20270102080000_website_remaining`: a job post can be a Contract role (`hr.jobs` check, `hr.employment_types_allowed(true)`, `hr_admin_job_save`); Casual stays off job posts (HR-CASUAL-LEAVE: no offer letter). Twelve site wordings for the position page. `compliance_setting_remove_block` also refuses a value a Document Studio policy uses.
 - Website: the position page (/careers/:id) is redrawn in the website's look with its labels from the site wording; the Courses menu group lists only the courses the chosen kind of student can take.

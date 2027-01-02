@@ -26,13 +26,14 @@ export function policySteps(p: { name: string; content: StudioContent; set: (c: 
   let full = html; let problem = "";
   try { full = composedHtml([...p.versions, draft], { item: draft.item_id, version: draft.id }); } catch (e) { problem = e instanceof Error ? e.message : ""; }
   return [
+    // VARIABLES-FIRST (owner 2027-01-02): the variables are asked first; the policy is then written with them
+    // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value.
+    { id: "rules", title: "Variables", body: <RulePicker value={p.rules} onChange={p.setRules} /> },
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
     { id: "letterhead", title: "Letterhead", body: <div className="space-y-2 text-sm" data-testid="policy-step-letterhead">
       <p className="text-foreground-700">{lhName ? <>“{p.name}” prints on the letterhead in use, <strong>{lhName}</strong> <span className="font-mono">{lhVersion ? numberOf(lhVersion) : ""}</span>. It is connected by the system; when the letterhead changes, the policy's fourth digit moves.</> : <>No letterhead is in use yet, so “{p.name}” can be drafted but not published. Approve a letterhead and make it the default (Brand, Letterheads), then publish it.</>}</p>
       {lhContent ? <LetterheadPreview content={lhContent} versions={p.versions} /> : null}</div> },
     // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
-    // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value.
-    { id: "rules", title: "Variables", body: <RulePicker value={p.rules} onChange={p.setRules} /> },
     { id: "inherit", title: "Included", body: <div className="space-y-2" data-testid="policy-step-inherit">
       {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
       <p className="text-sm text-foreground-700">Does “{p.name}” include the wording of another policy or clause, or rely on one? Pick them here, or press Continue if not.</p>

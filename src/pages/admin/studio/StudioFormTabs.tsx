@@ -212,7 +212,10 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       const need = FORMS_NEEDED.find((n) => n.name.trim().toLowerCase() === item.name.trim().toLowerCase());
       // rule-policy: technical full-form 2026-12-29 owner (FULL-FORM): a registration, application or onboarding form asks the fuller list for its people; display only.
       const full = /registration|application|onboarding|enrol|induction/i.test(name);
-      const own = `Section: ${name}. Ask what this form is for${need ? ` (under the ${need.policy})` : ""} that is not about the person's identity or contact details. ${ask}`;
+      // VARIABLES-FIRST (owner 2027-01-02): the questions given when the form was created are kept as asked; the AI writes the rest around them
+      // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value.
+      const asked = text.trim() ? [] : form.added.filter((q) => q.type !== "signature");
+      const own = `Section: ${name}. Ask what this form is for${need ? ` (under the ${need.policy})` : ""} that is not about the person's identity or contact details. ${ask}${asked.length ? ` These are already asked, do not ask them again: ${asked.map((q) => q.label).join("; ")}.` : ""}`;
       const sections = [WHO[audience] ?? WHO.management, CONTACT, ...(full ? MORE[audience] ?? [] : []), own];
       // the questions, the declaration and the wording are written side by side; nothing is shown until all are back
       const [f, decl] = await Promise.all([
@@ -223,6 +226,7 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       // FORM-WORKSPACE (owner 2026-12-29: "include mandatory"): every question the AI writes must be answered, unless it is plainly optional; the admin changes any in Form Builder
       // rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): AI-written questions are required unless plainly optional; the admin can change each one; display only.
       f.added = withRequired(f.added);
+      if (asked.length) { const have = new Set(asked.map((q) => q.label.trim().toLowerCase())); f.added = [...f.added.filter((q) => q.type !== "signature" && !have.has(q.label.trim().toLowerCase())), ...asked]; }
       const signed = withSignature(f, decl), rest = signed.added.filter((q) => q.type !== "signature"), signature = signed.added.some((q) => q.type === "signature");
       let c: TemplateContent = { ...content, form: signed };
       const policy = need ? items.find((i) => i.kind === "policy" && i.status === "active" && i.name.trim().toLowerCase() === need.policy.trim().toLowerCase() && versionInUse(versions, i.id)) : undefined;

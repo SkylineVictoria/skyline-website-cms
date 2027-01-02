@@ -1,13 +1,17 @@
 import { expect, test } from "@playwright/test";
-import { createAdmin, signInThroughTheForm, sql } from "./support";
+import { createAdmin, signedInClient, signInThroughTheForm, sql } from "./support";
 
 // All fixtures are in the isolated local Supabase lab. The only AI response is a
 // deterministic browser interception; no real provider, account or budget is used.
 test("Articles: review AI draft, schedule, cancel, publish and reuse in Social", async ({ page }) => {
   test.setTimeout(180_000);
-  sql("update public.social_settings set enabled = true; update public.cms_site_texts set value = '' where key = 'cookie.text'");
+  sql("update public.cms_site_texts set value = '' where key = 'cookie.text'; update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', 'false'::jsonb) where v.state = 'published' and v.rule_id = (select id from public.business_rules where identifier = 'website.blog_timer_enabled' and scope_key = '')");
   sql("insert into public.cms_settings(id, name, short_name, phone, email, admissions_email, address, rto, cricos) values (1, 'ZZ Test College', 'ZZ', '03 0000 0000', 'zz@blackhole.postmarkapp.com', 'zza@blackhole.postmarkapp.com', '1 Test Street, Melbourne VIC 3000', '00000', '00000X') on conflict (id) do nothing");
   const admin = await createAdmin("article-social");
+  const client = await signedInClient(admin.email);
+  const switched = await client.rpc("social_switch", { p_on: true });
+  expect(switched.error, switched.error?.message).toBeNull();
+  expect(switched.data.on).toBe(true);
   const slug = "zz-ai-blog-" + Date.now();
   const title = "ZZ AI article " + slug;
   const draft = {
@@ -65,7 +69,10 @@ test("Articles: review AI draft, schedule, cancel, publish and reuse in Social",
   await expect(studio.getByText(/recorded page loads/)).toBeVisible();
   await studio.getByRole("button", { name: "Generate five social captions" }).click();
   await expect(studio.getByLabel("Caption 5")).toHaveValue(draft.captions[4]);
+  const creating = page.waitForResponse(r => r.url().includes("/rest/v1/rpc/cms_blog_social") && r.request().method() === "POST");
   await studio.getByRole("button", { name: "Create five drafts in Social" }).click();
+  const created = await creating;
+  expect(created.status(), await created.text()).toBe(200);
   await expect(studio.getByText(/5 drafts created/)).toBeVisible();
   await studio.getByRole("button", { name: "Generate five social captions" }).click();
   await studio.getByRole("button", { name: "Create five drafts in Social" }).click();

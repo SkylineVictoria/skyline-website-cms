@@ -1001,5 +1001,23 @@ select is((select f ->> 'intro' from jsonb_array_elements(public.my_forms()) f w
 reset role;
 select ok(not has_function_privilege(r, 'skyline_private.version_wording(uuid)', 'execute'), 'ACCESS: the wording reader is closed to ' || r) from unnest(array['anon', 'authenticated']) r;
 
+-- POLICY-RULE-VARIABLES (owner 2027-01-02): a policy uses the values on Compliance > Rules as variables, and each side shows the other
+select pg_temp.be(1);
+select ok(exists (select 1 from public.studio_data_sources where key = 'compliance.complaints.start_working_days' and grp = 'Compliance rules' and active), 'RULE VARIABLES: every compliance value is a field a policy can use');
+select is(public.studio_organisation_values() ->> 'compliance.complaints.start_working_days', public.compliance_value_words('complaints.start_working_days'), 'RULE VARIABLES: the system fills the variable with the value as it is now');
+select pg_temp.pub('RV1', 'policy', '{"html":"<p>We start assessing a complaint within {{compliance_complaints_start_working_days}}.</p>"}'::jsonb, false);
+select is((select jsonb_agg(r ->> 'key') from jsonb_array_elements(public.studio_item_rules((select id from zz where k = 'RV1'))) r), '["complaints.start_working_days"]'::jsonb, 'RULE VARIABLES: a rule written in the policy''s text is linked to it by itself');
+select is(jsonb_array_length(public.studio_item_rules_set((select id from zz where k = 'RV1'), array['privacy.request_days'])), 2, 'RULE VARIABLES: an Admin ticks another rule the policy relies on; the one in the text stays');
+select is((select (r ->> 'chosen') || '|' || (r ->> 'inText') from jsonb_array_elements(public.studio_item_rules((select id from zz where k = 'RV1'))) r where r ->> 'key' = 'privacy.request_days'), 'true|false', 'RULE VARIABLES: a ticked rule that is not written yet says so');
+select is((select (p ->> 'title') || '|' || (p ->> 'studio') from jsonb_array_elements(public.compliance_values_list() -> 'values') v, jsonb_array_elements(v -> 'policies') p where v ->> 'key' = 'privacy.request_days' and p ->> 'id' = (select id::text from zz where k = 'RV1')),
+  'ZZ rel RV1|true', 'RULE VARIABLES: Compliance > Rules lists the policy under the value it uses');
+select is(jsonb_array_length(public.studio_item_rules_set((select id from zz where k = 'RV1'), array[]::text[])), 1, 'RULE VARIABLES: unticking a rule that is not in the text removes the link; the written one stays');
+select pg_temp.be(2);
+select throws_ok($$select public.studio_item_rules_set((select id from zz where k = 'RV1'), array['privacy.request_days'])$$, '42501', 'Only an Admin can do this.', 'RULE VARIABLES: only an Admin sets a policy''s rules');
+reset role;
+update public.compliance_settings set value = '7'::jsonb where key = 'complaints.start_working_days';
+select is((select sample from public.studio_data_sources where key = 'compliance.complaints.start_working_days'), public.compliance_value_words('complaints.start_working_days'), 'RULE VARIABLES: a changed value is the value the variable shows');
+select ok(public.compliance_value_words('complaints.start_working_days') like '7 %', 'RULE VARIABLES: and the policy''s next print states the new number');
+
 select * from finish();
 rollback;

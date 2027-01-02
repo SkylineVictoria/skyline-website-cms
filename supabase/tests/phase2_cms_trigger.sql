@@ -1,7 +1,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(35);
+select plan(37);
 select lives_ok($$insert into cms_pages(id,slug,title,status) values('native-trigger-page','native-trigger-page','Fixture','Published')$$,'published page insert queues without document-only field');
 -- A course is published only when reportable (20261126124153: code, field of education, ANZSCO code, qualification level, delivery mode)
 -- with an active unit and an open intake (cms_courses_needs_intake stores an insert without them as Draft): insert as Draft, add both, publish.
@@ -59,6 +59,9 @@ insert into public.cms_events(title, starts_at, status, takes_bookings, places, 
 select is((select (e ->> 'book_code') || '|' || (e ->> 'places_left') from jsonb_array_elements(public.cms_website_public() -> 'events') e where e ->> 'title' = 'ZZ bookable event'), 'zzev0001|1', 'WEBSITE-CMS-3: an event that takes bookings carries its own enquiry address and the places left');
 insert into public.social_leads(name, email, campaign_id, platform) values ('ZZ Booker', 'zz-booker@blackhole.postmarkapp.com', '7c000000-0000-4000-8000-0000000000c1', 'event');
 select is((select e ->> 'places_left' from jsonb_array_elements(public.cms_website_public() -> 'events') e where e ->> 'title' = 'ZZ bookable event'), '0', 'WEBSITE-CMS-3: each enquiry made through the event takes a place; at none left the website offers the waiting list');
+-- WEBSITE-MENU (owner 2027-01-02)
+select is((select value from public.cms_site_texts where key = 'header.more'), 'More', 'WEBSITE-MENU: the name of the last menu group is site wording');
+select is((select count(*)::int from public.cms_navigation_items where tenant_id is null and visible and btrim(coalesce(label, '')) = ''), 0, 'WEBSITE-MENU: no nameless menu item is switched on');
 select ok(exists (select 1 from public.system_tick_tasks where task = 'social' and kind = 'tick' and enabled) and position('social_tick()' in pg_get_functiondef('public.system_tick()'::regprocedure)) > 0, 'SOCIAL-TIMER-BACK: the Social task runs on the tick again');
 -- LMS rows block deleting a course (archive, not delete, 20261125030517+): the fixture removes its own intake and unit first.
 delete from intake_groups where intake_id in (select id from course_intakes where course_id='native-trigger-course');

@@ -1060,6 +1060,7 @@ select is(
     ('public.cms_is_admin()'),
     ('public.cms_is_staff()'),
     ('public.cms_public_revision()'),
+    ('public.cms_blog_view(text)'), -- BLOG-STUDIO: aggregate count only for a published article; no authenticated data returned
     ('public.cms_website_public()'), -- WEBSITE-CMS-1: the published theme, wording and page sections of the public website
     ('public.cms_public_snapshot()'),
     ('public.course_batch_choices(text, text, date)'),

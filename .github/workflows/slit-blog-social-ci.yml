@@ -52,3 +52,26 @@ jobs:
       - name: Stop isolated stack
         if: always()
         run: node scripts/lab/staff-lab.mjs down
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: dffb6df9c4be2b82fd7805d017b8c53c7e4759c3
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: npm ci --ignore-scripts
+      - run: node scripts/lab/staff-lab.mjs up
+      - name: Compare pre-existing tests on unmodified main
+        env:
+          LAB_SQL_ONLY: '^(application_student_signs|phase2_authorization_red)\.sql$'
+        run: node scripts/lab/staff-lab.mjs sql
+      - if: always()
+        run: node scripts/lab/staff-lab.mjs down

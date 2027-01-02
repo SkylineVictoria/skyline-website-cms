@@ -29,7 +29,7 @@ export const menuIcon = (key: string) => Object.hasOwn(icons, key) ? icons[key] 
 // changing labels, order, enabled state and hierarchy does not.
 const routes = new Set([
   '/admin/integrations',
-  '/', '/admin', '/admin/courses', '/admin/pages', '/admin/navigation', '/admin/footer',
+  '/', '/admin', '/admin/courses', '/admin/website', '/admin/pages', '/admin/navigation', '/admin/footer',
   '/admin/settings', '/admin/settings/application-statuses', '/admin/documents', '/admin/knowledge', '/admin/applications', '/admin/agencies', '/admin/notifications',
   '/admin/forms', '/admin/contact', '/admin/seo', '/admin/users', '/admin/institution', '/admin/business-rules', '/admin/activity',
   '/agency/all-applications', '/agency/agencies', '/agency/users',

@@ -21,7 +21,7 @@ function oklch(hex: string): { lightness: number; chroma: number; hue: number } 
   return { lightness, chroma: Math.hypot(a, labB), hue: (Math.atan2(labB, a) * 180 / Math.PI + 360) % 360 };
 }
 
-function ramp(hex: string, name: "primary" | "accent", tokens: Record<string, string>) {
+export function ramp(hex: string, name: "primary" | "accent", tokens: Record<string, string>) {
   const { lightness, chroma, hue } = oklch(hex);
   for (const [shade, lum] of [[50, .97], [100, .94], [200, .88], [300, .8], [400, .7], [500, lightness], [600, lightness * .88], [700, lightness * .74], [800, lightness * .62], [900, lightness * .5], [950, lightness * .4]]) {
     tokens[`--${name}-${shade}`] = `${lum.toFixed(4)} ${(chroma * (shade < 500 ? shade / 500 : 1)).toFixed(4)} ${hue.toFixed(2)}`;

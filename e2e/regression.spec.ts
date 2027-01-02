@@ -5797,6 +5797,35 @@ test("FORM-WORDING-SHOWN: a person sees the form's wording, signs under its decl
   sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ %')");  // lab only: the next test starts with no form open
 });
 
+// WEBSITE-REBUILD stage 1 (owner 2027-01-02): the safety net before the public website is rebuilt. Every public address a visitor
+// can reach from the menu must open with the site's frame around it and no failure screen, whatever its content is.
+test("WEBSITE-SAFETY-NET: every public website address opens inside the site, and an unknown address says so", async ({ page }) => {
+  test.setTimeout(240_000);
+  const slug = sql(`select coalesce((select slug from public.cms_courses where status = 'Published' and archived_at is null order by display_order nulls last, code limit 1), '')`);
+  const paths = ["/", "/about-us", "/information", "/student-visa", "/oshc", "/our-courses", "/forms-policies", "/privacy-policy", "/agents", "/become-an-agent", "/careers", "/contact", "/enroll-now"];
+  if (slug) paths.push(`/courses/${slug}`);
+  const failed: string[] = [];
+  page.on("pageerror", (e) => failed.push(`script error: ${e.message}`));
+  for (const path of paths) {
+    await page.goto(path);
+    await expect(page.locator("main"), `${path}: the page body`).toBeVisible({ timeout: 40_000 });
+    await expect(page.locator("footer"), `${path}: the site footer`).toBeVisible();
+    await expect(page.getByRole("button", { name: /retry/i }), `${path}: no failure screen`).toHaveCount(0);
+    expect(new URL(page.url()).pathname, `${path}: the address stays as typed`).toBe(path);
+    expect((await page.title()).trim().length, `${path}: a page title`).toBeGreaterThan(0);
+  }
+  // the pages a visitor reaches without the site frame still open
+  for (const path of ["/login", "/forgot-password", "/enquire", "/verify"]) {
+    await page.goto(path);
+    await expect(page.locator("body"), path).not.toBeEmpty();
+    await expect(page.getByRole("button", { name: /retry/i }), `${path}: no failure screen`).toHaveCount(0);
+  }
+  await page.goto("/zz-no-such-page");
+  await expect(page.locator("main")).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator("main")).toContainText(/not found|404/i);
+  expect(failed, "no script error on any public page").toEqual([]);
+});
+
 test("COMPLIANCE-VALUES: an Admin changes a compliance value on Compliance › Rules, a looser one is refused, and the default comes back", async ({ page }) => {
   test.setTimeout(120_000);
   const admin = await createAdmin("compliance-values");
@@ -6621,4 +6650,158 @@ test("INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them wi
   await drawer.getByRole("button", { name: "Remove app keys" }).click();
   await expect(secret).toBeVisible(); expect(sql(stored)).toBe("|false|not_connected");
   expect(sql(`select string_agg(code, ',' order by l.created_at) from public.integration_logs l where l.connector_id = 'xero' and l.created_at > '${began}'`)).toBe("app_keys_saved,app_keys_removed");
+});
+
+// WEBSITE-CMS-1 (owner 2027-01-02: "everything must be controlled by cms, don't put anything in front end, even color of website too")
+test("WEBSITE-CMS: the home page, its colours and its wording come from the CMS, and a draft shows only after Publish", async ({ page }) => {
+  test.setTimeout(300_000);
+  // lab only: a college, three pages and a home page of sections (the lab starts with no website content)
+  sql(`insert into public.cms_settings(id, name, short_name, phone, email, admissions_email, address, rto, cricos) values (1, 'ZZ Test College', 'ZZ', '03 0000 0000', 'zz@blackhole.postmarkapp.com', 'zza@blackhole.postmarkapp.com', '1 Test Street, Melbourne VIC 3000', '00000', '00000X') on conflict (id) do nothing`);
+  sql(`insert into public.cms_pages(id, name, slug, title, status, seo_title) values ('zz-home', 'Home', '/', 'Home', 'Published', 'ZZ Test College home'), ('zz-courses', 'Our Courses', '/our-courses', 'Our Courses', 'Published', ''), ('zz-about', 'About Us', '/about-us', 'About Us', 'Published', '') on conflict (id) do nothing`);
+  const layout = JSON.stringify([
+    { id: "zz-hero", kind: "hero", hidden: false, content: { headline: "ZZ headline one", intro: "ZZ intro", search: true, button1_label: "ZZ find", button1_target: "page:/our-courses", button2_label: "ZZ apply", button2_target: "flow:application" } },
+    { id: "zz-cta", kind: "cta", hidden: false, content: { heading: "ZZ agents", button1_label: "ZZ become", button1_target: "flow:agent-signup" } },
+    { id: "zz-hidden", kind: "text", hidden: true, content: { heading: "ZZ hidden section" } },
+  ]).replace(/'/g, "''");
+  sql(`insert into public.cms_page_layouts(page_id, draft, published, published_at) select id, '${layout}'::jsonb, '${layout}'::jsonb, now() from public.cms_pages where slug = '/' on conflict (page_id) do update set draft = excluded.draft, published = excluded.published`);
+  // WEBSITE-CMS-2: the other pages are section lists too (lab only: the pages and their sections)
+  sql(`insert into public.cms_pages(id, name, slug, title, status, body) values ('zz-news', 'News and articles', '/news', 'News and articles', 'Published', ''), ('zz-events', 'Events', '/events', 'Events', 'Published', ''), ('zz-visa', 'Student visa', '/student-visa', 'Student visa', 'Published', '<p>ZZ visa text from the page record</p>') on conflict (id) do nothing`);
+  const put = (id: string, sections: unknown[]) => sql(`insert into public.cms_page_layouts(page_id, draft, published, published_at) values ('${id}', '${JSON.stringify(sections)}'::jsonb, '${JSON.stringify(sections)}'::jsonb, now()) on conflict (page_id) do update set draft = excluded.draft, published = excluded.published`);
+  put("zz-courses", [{ id: "c-head", kind: "page_head", hidden: false, content: { intro: "ZZ courses intro" } }, { id: "c-all", kind: "course_catalogue", hidden: false, content: {} }]);
+  put("zz-news", [{ id: "n-head", kind: "page_head", hidden: false, content: {} }, { id: "n-list", kind: "articles", hidden: false, content: { filters: true } }]);
+  put("zz-events", [{ id: "e-head", kind: "page_head", hidden: false, content: {} }, { id: "e-list", kind: "events", hidden: false, content: { show_empty: true } }]);
+  sql(`delete from public.cms_articles where slug like 'zz-%'; delete from public.cms_events where title like 'ZZ %'`);
+  sql(`update public.cms_theme set draft = jsonb_set(jsonb_set(draft, '{colours,button}', '"#b8460b"'), '{colours,button_text}', '"#ffffff"'); update public.cms_theme set published = draft; update public.cms_site_texts set value = 'Apply now' where key = 'header.apply'; update public.cms_site_texts set value = '' where key = 'cookie.text'`);
+
+  // the public home page: sections, theme colours and wording from the database
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "ZZ headline one" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText("ZZ hidden section")).toHaveCount(0);                      // a hidden section is not sent to visitors
+  const apply = page.locator("header").getByRole("link", { name: "Apply now" });
+  await expect(apply).toHaveAttribute("href", "/enroll-now");                            // the button opens the application steps, not a form
+  await expect(apply).toHaveCSS("background-color", "rgb(184, 70, 11)");                 // the theme's button colour
+  await expect(page.locator("header").getByText("RTO 00000 · CRICOS 00000X")).toBeVisible();
+  await expect(page.getByRole("link", { name: "ZZ become" })).toHaveAttribute("href", "/become-an-agent");
+  await expect(page.getByRole("region", { name: "Privacy policy" })).toHaveCount(0);      // no cookie wording yet: no notice
+  // the student switch is remembered
+  await page.getByRole("button", { name: "Local student" }).click();
+  await expect(page.getByRole("button", { name: "Local student" })).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Local student" })).toHaveAttribute("aria-pressed", "true", { timeout: 40_000 });
+  // search finds a page
+  await page.locator("header").getByRole("searchbox").fill("about");
+  await expect(page.locator("header").getByRole("link", { name: "About Us" })).toBeVisible();
+
+  // the CMS: edit the hero in the draft; visitors do not see it until Publish
+  const admin = await createAdmin("website-cms");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/website");
+  await expect(page.getByTestId("website-sections")).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId("website-page-state")).toHaveText("Published");
+  await expect(page.getByTestId("website-page-publish")).toBeDisabled();                 // nothing to publish yet
+  await page.getByTestId("section-edit-hero").click();
+  await expect(page.getByTestId("website-section-drawer")).toBeVisible();
+  await expect(page).toHaveURL(/open=section(:|%3A)zz-hero/);                            // a drawer over the screen, kept in the address
+  await page.getByLabel("Headline", { exact: true }).fill("ZZ headline two");
+  await page.getByTestId("section-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("saved to the draft");
+  await expect(page.getByTestId("website-page-state")).toHaveText("Draft has changes");
+  expect(sql(`select (published -> 0 -> 'content' ->> 'headline') || '|' || (draft -> 0 -> 'content' ->> 'headline') from public.cms_page_layouts l join public.cms_pages p on p.id = l.page_id where p.slug = '/'`)).toBe("ZZ headline one|ZZ headline two");
+  await page.getByTestId("website-preview-open").click();
+  await expect(page.getByTestId("website-preview").getByRole("heading", { name: "ZZ headline two" })).toBeVisible({ timeout: 40_000 });
+  await page.keyboard.press("Escape");
+  await page.getByTestId("website-page-publish").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Published");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "ZZ headline two" })).toBeVisible({ timeout: 40_000 });
+
+  // the theme: a hard-to-read pair is flagged and cannot be published; a readable one goes live
+  await page.goto("/admin/website?tab=theme");
+  await expect(page.getByTestId("theme-contrast")).toContainText("passes the contrast check", { timeout: 40_000 });
+  await page.getByTestId("colour-button_text").fill("#c8560b");
+  await expect(page.getByTestId("theme-contrast")).toContainText("Button text on Button");
+  await page.getByTestId("theme-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Theme draft saved");
+  await expect(page.getByTestId("theme-publish")).toBeDisabled();
+  await expect(page.getByTestId("theme-publish-why")).toContainText("hard to read");
+  await page.getByTestId("colour-button_text").fill("#ffffff");
+  await page.getByTestId("colour-button").fill("#0b5cb8");
+  await page.getByTestId("theme-save").click();
+  await expect(page.getByTestId("theme-publish")).toBeEnabled();
+  await page.getByTestId("theme-publish").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Theme published");
+
+  // the wording: a button label and the cookie notice
+  await page.goto("/admin/website?tab=wording");
+  await page.getByTestId("text-edit-header.apply").click();
+  await page.getByTestId("text-value").fill("ZZ start now");
+  await page.getByTestId("text-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Wording saved");
+  await expect(page.getByTestId("text-header.apply")).toContainText("ZZ start now");      // the table behind the drawer shows it, in place
+  await page.getByTestId("text-edit-cookie.text").click();
+  await page.getByTestId("text-value").fill("ZZ this site stores your choices.");
+  await page.getByTestId("text-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Wording saved");
+  await page.goto("/");
+  const start = page.locator("header").getByRole("link", { name: "ZZ start now" });
+  await expect(start).toBeVisible({ timeout: 40_000 });
+  await expect(start).toHaveCSS("background-color", "rgb(11, 92, 184)");                 // the published theme colour
+  const notice = page.getByRole("region", { name: "Privacy policy" });
+  await expect(notice).toContainText("ZZ this site stores your choices.");
+  await notice.getByRole("button", { name: "Only what is needed" }).click();
+  await expect(notice).toHaveCount(0);
+  await page.reload();
+  await expect(start).toBeVisible({ timeout: 40_000 });
+  await expect(notice).toHaveCount(0);                                                   // the answer is remembered
+
+  // WEBSITE-CMS-2: pages drawn from their sections; an article and an event written in the CMS
+  await page.goto("/our-courses");
+  await expect(page.getByRole("heading", { level: 1, name: "Our Courses" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText("ZZ courses intro")).toBeVisible();
+  await expect(page.getByText("No courses are published yet.")).toBeVisible();              // an honest empty state, from the site wording
+  await page.goto("/student-visa");                                                          // a page with no sections: its title and written text
+  await expect(page.getByRole("heading", { level: 1, name: "Student visa" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText("ZZ visa text from the page record")).toBeVisible();
+  await page.goto("/events");
+  await expect(page.getByText("No event is coming up.")).toBeVisible({ timeout: 40_000 });
+  await page.goto("/admin/website?tab=articles");
+  await page.getByTestId("article-new").click();
+  await expect(page.getByTestId("article-drawer")).toBeVisible({ timeout: 40_000 });
+  await page.getByLabel("Title", { exact: true }).fill("ZZ first article");
+  await page.getByLabel("Topic").fill("ZZ topic");
+  await page.getByTestId("article-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Article saved");
+  await expect(page.getByTestId("article-publish-zz-first-article")).toBeDisabled();        // no summary or text yet
+  await page.getByTestId("article-edit-zz-first-article").click();
+  await page.getByLabel("Summary").fill("ZZ article summary");
+  await page.getByTestId("article-body").fill("ZZ first paragraph\n\n## ZZ a heading\n\nZZ second paragraph");
+  await page.getByTestId("article-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Article saved");
+  await page.goto("/news/zz-first-article");
+  await expect(page.getByText("This article is not published.")).toBeVisible({ timeout: 40_000 });   // a draft is not on the website
+  await page.goto("/admin/website?tab=articles");
+  await page.getByTestId("article-publish-zz-first-article").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Published");
+  await page.goto("/news");
+  await page.getByTestId("article-list").getByRole("link", { name: /ZZ first article/ }).click();
+  await expect(page).toHaveURL(/\/news\/zz-first-article$/);
+  await expect(page.getByRole("heading", { level: 1, name: "ZZ first article" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "ZZ a heading" })).toBeVisible();
+  await expect(page.getByTestId("article")).toContainText("RTO 00000");                    // the college's codes under every article
+  await page.goto("/admin/website?tab=events");
+  await page.getByTestId("event-new").click();
+  await page.getByLabel("Title", { exact: true }).fill("ZZ open day");
+  const soon = new Date(Date.now() + 3 * 86_400_000); soon.setHours(10, 0, 0, 0);
+  await page.getByLabel("Starts").fill(new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
+  await page.getByLabel("Button label").fill("ZZ book a place");
+  await page.getByLabel("The button opens").selectOption("flow:enquiry");
+  await page.getByLabel("Show on the website").check();
+  await page.getByTestId("event-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Event saved");
+  await page.goto("/events");
+  await expect(page.getByTestId("event-list")).toContainText("ZZ open day", { timeout: 40_000 });
+  await expect(page.getByRole("link", { name: "ZZ book a place" })).toHaveAttribute("href", "/enquire");   // an existing flow, not a form
+  sql(`delete from public.cms_articles where slug like 'zz-%'; delete from public.cms_events where title like 'ZZ %'`);
+  sql(`update public.cms_theme set draft = jsonb_set(draft, '{colours,button}', '"#b8460b"'); update public.cms_theme set published = draft; update public.cms_site_texts set value = 'Apply now' where key = 'header.apply'; update public.cms_site_texts set value = '' where key = 'cookie.text'`);
 });

@@ -218,15 +218,16 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
       const own = `Section: ${name}. Ask what this form is for${need ? ` (under the ${need.policy})` : ""} that is not about the person's identity or contact details. ${ask}${asked.length ? ` These are already asked, do not ask them again: ${asked.map((q) => q.label).join("; ")}.` : ""}`;
       const sections = [WHO[audience] ?? WHO.management, CONTACT, ...(full ? MORE[audience] ?? [] : []), own];
       // the questions, the declaration and the wording are written side by side; nothing is shown until all are back
+      // FORM-QUESTIONS-AI (owner 2027-01-02): a form created with its questions chosen keeps exactly those; only the declaration and wording are written
+      // rule-policy: technical form-questions-ai 2027-01-02 owner (FORM-QUESTIONS-AI): the AI suggests a new form's questions, a person changes them, the form is made with them; the server checks every question; no configurable value.
       const [f, decl] = await Promise.all([
-        fullFormQuestions(name, sections, versions),
+        asked.length ? Promise.resolve({ removed: [], changed: {}, added: asked }) : fullFormQuestions(name, sections, versions),
         declaration(name),
       ]);
       if (!f.added.length) throw new Error("The form could not be written: try again.");
       // FORM-WORKSPACE (owner 2026-12-29: "include mandatory"): every question the AI writes must be answered, unless it is plainly optional; the admin changes any in Form Builder
       // rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): AI-written questions are required unless plainly optional; the admin can change each one; display only.
-      f.added = withRequired(f.added);
-      if (asked.length) { const have = new Set(asked.map((q) => q.label.trim().toLowerCase())); f.added = [...f.added.filter((q) => q.type !== "signature" && !have.has(q.label.trim().toLowerCase())), ...asked]; }
+      if (!asked.length) f.added = withRequired(f.added);
       const signed = withSignature(f, decl), rest = signed.added.filter((q) => q.type !== "signature"), signature = signed.added.some((q) => q.type === "signature");
       let c: TemplateContent = { ...content, form: signed };
       const policy = need ? items.find((i) => i.kind === "policy" && i.status === "active" && i.name.trim().toLowerCase() === need.policy.trim().toLowerCase() && versionInUse(versions, i.id)) : undefined;

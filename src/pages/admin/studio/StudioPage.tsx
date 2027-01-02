@@ -24,7 +24,8 @@ import UploadNew from "./UploadNew";
 import NewMenu from "./NewMenu";
 import PoliciesNeeded from "./PoliciesNeeded";
 import FormsNeeded from "./FormsNeeded";
-import { createCatalogueForm, questionsFromLines } from "@/lib/catalogueForm";
+import FormAsk from "./FormAsk";
+import type { FormNeed } from "@/lib/formsNeeded";
 import { createPolicy, suggestRules } from "@/lib/policyCreate";
 import { ruleVariables } from "@/lib/policyRules";
 import { RulePicker } from "@/pages/admin/studio/PolicyRules";
@@ -155,7 +156,7 @@ export default function StudioPage() {
     void ruleVariables().then((all) => suggestRules(name, all)).then((rules) => setPolicyAsk((p) => (p && p.name === name && p.state === "asking" ? { name, rules, state: "ready" } : p)),
       // rule-policy: technical variables-ai 2027-01-02 owner (VARIABLES-AI): the AI suggests a new policy's variables, a person changes them, the policy is made with them; the server checks and keeps them; no configurable value.
       () => setPolicyAsk((p) => (p && p.name === name && p.state === "asking" ? { name, rules: [], state: "failed" } : p))); };
-  const [formAsks, setFormAsks] = useState("");
+  const [formNeed, setFormNeed] = useState<FormNeed | null>(null);
 
   const load = useCallback(async () => {
     try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void studioRel<NeedsReview[]>("reviews").then(setToReview).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
@@ -335,9 +336,7 @@ export default function StudioPage() {
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: section.id === "forms" ? "Create form" : "New", does: section.id === "forms" ? "Create an interactive form or import questions from a PDF or Word file. Open an existing form to edit its next version." : "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>}{list(section.kinds, section.only)}
       {/* // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the forms the college needs, under the Forms table; each is made as a draft. */}
-      {section.id === "forms" ? <FormsNeeded items={items} connections={connections} query={query} audience={formAudience} making={makingCatalogue} busy={retiring} onDelete={remove} onEdit={(id) => { setEditFirst(id); openAt(id); }} onCreate={(f) => { setMakingCatalogue(f.name); setFlowNotice("");
-        void createCatalogueForm(f, versions).then(async (r) => { await load(); setEditFirst(r.item); openAt(r.item); setFlowNotice(`“${f.name}” is open: the AI is writing the full form (questions, wording, declaration and signature). Check it, then Save and publish.`); },
-          (e: unknown) => setFlowNotice(e instanceof Error ? e.message : "The form could not be created.")).finally(() => setMakingCatalogue("")); }} /> : null}</Card>;
+      {section.id === "forms" ? <FormsNeeded items={items} connections={connections} query={query} audience={formAudience} making={makingCatalogue} busy={retiring} onDelete={remove} onEdit={(id) => { setEditFirst(id); openAt(id); }} onCreate={(f) => { setFlowNotice(""); setFormNeed(f); }} /> : null}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (section.id === "approvals") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Pending approvals</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
@@ -457,25 +456,23 @@ export default function StudioPage() {
     <StudioSharedContext.Provider value={{ defaults, department: "", docType: "" }}>
     <div className="min-w-0">{body()}</div>
     {open && data ? <StudioItemDrawer key={open.id} item={open} startEditing={editFirst === open.id} items={items} versions={versions} people={people} me={me} onClose={() => { setEditFirst(""); set("open", null); }} onChanged={load} onOpen={openAt} versionId={params.get("v")} onVersion={(v) => openAt(open.id, v)} onNotice={setFlowNotice} /> : null}
-    {formCreate && data ? <Modal open title={formCreate === "import" ? "Import an existing form" : "Create interactive form"} width="max-w-lg" onClose={() => { if (!makingForm) setFormCreate(null); }}>
+    {/* FORM-QUESTIONS-AI (owner 2027-01-02: "do same for form too"): the AI suggests the questions, the person changes them, the form is created with them */}
+    {/* // rule-policy: technical form-questions-ai 2027-01-02 owner (FORM-QUESTIONS-AI): the AI suggests a new form's questions, a person changes them, the form is made with them; the server checks every question; no configurable value. */}
+    {(formCreate === "blank" || formNeed) && data ? <FormAsk need={formNeed ?? undefined} versions={versions} onClose={() => { setFormCreate(null); setFormNeed(null); }}
+      onMade={async (id) => { const n = formNeed?.name; setFormCreate(null); setFormNeed(null); await load(); setEditFirst(id); openAt(id); if (n) setFlowNotice(`“${n}” is open with the questions you chose: its declaration, signature and wording are written around them. Check it, then Save and publish.`); }} /> : null}
+    {formCreate === "import" && data ? <Modal open title={formCreate === "import" ? "Import an existing form" : "Create interactive form"} width="max-w-lg" onClose={() => { if (!makingForm) setFormCreate(null); }}>
       <form className="space-y-4 py-2" data-testid="fill-in-create-drawer" onSubmit={(e) => {
         // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only.
         e.preventDefault(); const name = formName.trim(); if (name.length < 2 || makingForm) return;
         setMakingForm(true); setFormCreateError("");
-        void studio<{ item: string }>("create", { kind: "form_template", name, description: "A form people fill in from their workspace.", content: { title: name, form: formCreate === "blank" ? questionsFromLines(name, formAsks.split("\n"), versions) : { removed: [], changed: {}, added: [] }, form_kind: "custom_form", blocks: [], variables: [] } })
-          .then(async (r) => { setFormCreate(null); setFormName(""); setFormAsks(""); await load(); setEditFirst(r.item); openAt(r.item); }, (er: unknown) => setFormCreateError(er instanceof Error ? er.message : "The form could not be made.")).finally(() => setMakingForm(false));
+        void studio<{ item: string }>("create", { kind: "form_template", name, description: "A form people fill in from their workspace.", content: { title: name, form: { removed: [], changed: {}, added: [] }, form_kind: "custom_form", blocks: [], variables: [] } })
+          .then(async (r) => { setFormCreate(null); setFormName(""); await load(); setEditFirst(r.item); openAt(r.item); }, (er: unknown) => setFormCreateError(er instanceof Error ? er.message : "The form could not be made.")).finally(() => setMakingForm(false));
       }}>
         {formCreateError ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{formCreateError}</p> : null}
         <label className="block text-sm font-medium text-foreground-800">Form name
           {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only. */}
           <input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" placeholder="e.g. Student leave application" maxLength={120} value={formName} disabled={makingForm} onChange={(e) => setFormName(e.target.value)} data-testid="fill-in-name" />
         </label>
-        {/* // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value. */}
-        {formCreate === "blank" ? <label className="block text-sm font-medium text-foreground-800">What must this form ask? One question a line
-          <textarea className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={7} maxLength={6000} value={formAsks} disabled={makingForm} onChange={(e) => setFormAsks(e.target.value)} data-testid="fill-in-asks"
-            placeholder={"Reason for the request (long)\nFirst day away (date)\nHave you told your trainer? (yes/no)\nType of leave: Medical, Family, Other\nSupporting document (file)"} />
-          <span className="mt-1 block text-xs font-normal text-foreground-600">End a line with (date), (number), (yes/no), (long), (file) or (signature) to set the kind of answer; write choices after a colon, separated by commas. The form is created with these questions; you can change any of them in the Form Builder. Leave it empty to add the questions there.</span>
-        </label> : null}
         <p className="text-sm text-foreground-600">{formCreate === "import" ? "Next, upload a PDF or Word file in the Form Builder. Check the extracted questions before publishing." : "Next, the Form Builder opens with your questions. Choose who can fill it in when you publish."}</p>
         {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): existing fill-in form creation limits and draft editor; presentation only. */}
         <button type="submit" className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50" disabled={makingForm || formName.trim().length < 2} title={formName.trim().length < 2 ? "Give it a name first" : undefined} data-testid="fill-in-new">{makingForm ? "Creating…" : "Open Form Builder"}</button>

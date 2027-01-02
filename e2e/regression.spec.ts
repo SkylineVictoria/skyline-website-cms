@@ -5358,6 +5358,7 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   await expect(page.getByTestId("fill-in-new")).toBeDisabled();
   await page.getByTestId("fill-in-name").fill(name);
   await page.getByTestId("fill-in-new").click();
+  await page.getByTestId("form-ask-create").click({ timeout: 40_000 });   // FORM-QUESTIONS-AI: no AI here, so it is created without questions
   const drawer = page.getByTestId("studio-item");
   await expect(drawer).toBeVisible({ timeout: 40_000 });
   const item = sql(`select id from public.studio_items where name = '${name}'`);
@@ -6966,14 +6967,26 @@ test("POLICY-RULE-VARIABLES: the policy wizard's second page offers the rules as
   await expect(page.getByTestId("values-table")).toBeVisible({ timeout: 40_000 });
   await expect(page.getByTestId("value-row-complaints.start_working_days")).toContainText(`ZZ Complaints policy ${tag}`);
   await expect(page.getByTestId("value-row-privacy.request_days")).toContainText(`ZZ Complaints policy ${tag}`);
-  // VARIABLES-FIRST (owner 2027-01-02): a new form asks what it must ask first, and is created with those questions
+  // FORM-QUESTIONS-AI (owner 2027-01-02): the AI suggests a new form's questions (a fixed answer here), the person changes them, the form is created with them
+  await page.route("**/functions/v1/document-signing**", async (route) => {
+    const raw = route.request().postData() ?? "", body = raw.startsWith("{") ? JSON.parse(raw) as { action?: string } : {};
+    if (body.action === "studio_write") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ options: [{ name: "Form", html: "<p>ZZ first day away</p><p>ZZ told your trainer?</p><p>ZZ kind of leave</p>" }] }) });
+    if (body.action === "document_read") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ fields: [{ label: "ZZ first day away", type: "date" }, { label: "ZZ told your trainer?", type: "yes_no" }, { label: "ZZ kind of leave", type: "choice", choices: ["Medical", "Family", "Other"] }, { label: "ZZ not wanted", type: "text" }] }) });
+    return route.continue();
+  });
   await page.goto("/admin/studio?s=forms");
   await page.getByTestId("studio-new").click();
   await page.getByTestId("studio-new-blank-form").click();
   await page.getByTestId("fill-in-name").fill(`ZZ Leave request ${tag}`);
-  await page.getByTestId("fill-in-asks").fill("ZZ first day away (date)\nZZ told your trainer? (yes/no)\nZZ kind of leave: Medical, Family, Other");
   await page.getByTestId("fill-in-new").click();
+  await expect(page.getByTestId("form-ask-row")).toHaveCount(4, { timeout: 30_000 });
+  await page.getByTestId("form-ask-row").nth(3).getByTestId("form-ask-keep").uncheck();          // one the AI suggested is not wanted
+  await page.getByTestId("form-ask-add").click();                                                 // one of our own is added
+  await page.getByTestId("form-ask-row").nth(4).getByTestId("form-ask-label").fill("ZZ supporting document");
+  await page.getByTestId("form-ask-row").nth(4).getByTestId("form-ask-type").selectOption("file");
+  await expect(page.getByTestId("form-ask-create")).toHaveText("Create the form with 4 questions");
+  await page.getByTestId("form-ask-create").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 40_000 });
   expect(sql(`select string_agg((q ->> 'label') || '=' || (q ->> 'type') || coalesce('=' || jsonb_array_length(q -> 'choices'), ''), ',' order by o) from public.studio_items i, jsonb_array_elements((select v.content from public.studio_versions v where v.item_id = i.id order by v.created_at limit 1) -> 'form' -> 'added') with ordinality x(q, o) where i.name = 'ZZ Leave request ${tag}'`))
-    .toBe("ZZ first day away=date,ZZ told your trainer?=yes_no,ZZ kind of leave=choice=3");
+    .toBe("ZZ first day away=date,ZZ told your trainer?=yes_no,ZZ kind of leave=choice=3,ZZ supporting document=file");
 });

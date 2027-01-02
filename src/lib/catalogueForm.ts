@@ -65,28 +65,16 @@ export async function createCatalogueForm(f: FormNeed, versions: StudioVersion[]
 // VARIABLES-FIRST (owner 2027-01-02: "ask first variables in policy and form and then create full policy and form"): what the form must
 // ask is given first, one question a line, and the form is created with those questions already in its Form Builder.
 // rule-policy: technical variables-first 2027-01-02 owner (VARIABLES-FIRST): the variables are asked first, then the whole policy or form is made with them; the server checks and keeps them; no configurable value.
-/** The kind of answer a question line asks for, from its own words: "(yes/no)", "(date)", "(number)", "(file)", "(signature)", "(long)", or choices after a colon. */
-export function questionFromLine(line: string): ReadField | null {
-  const raw = line.replace(/^[\s\-*\d.)]+/, "").trim();
-  if (raw.length < 2) return null;
-  const kind = /\((yes\s*\/\s*no|date|number|file|upload|signature|long)\)\s*$/i.exec(raw)?.[1]?.toLowerCase().replace(/\s+/g, "") ?? "";
-  const body = (kind ? raw.replace(/\s*\([^)]*\)\s*$/, "") : raw).trim();
-  const choice = /^(.{2,120}?):\s*(.+)$/.exec(body);
-  const options = choice ? choice[2].split(/\s*[,;]\s*/).map((c) => c.trim()).filter(Boolean) : [];
-  if (!kind && choice && options.length >= 2) return { label: choice[1].trim().slice(0, 160), type: "choice", choices: options.slice(0, 20) };
-  const type = kind === "yes/no" ? "yes_no" : kind === "date" ? "date" : kind === "number" ? "number" : kind === "file" || kind === "upload" ? "file" : kind === "signature" ? "signature" : kind === "long" ? "long_text" : "text";
-  return { label: body.slice(0, 160), type };
-}
-
-/** The questions of a new form, from the lines typed (duplicates by label are skipped; at most 60). */
-export function questionsFromLines(name: string, lines: string[], versions: StudioVersion[]): FormDelta {
+/** The questions of a new form, from the ones chosen when it is created (duplicates by label are skipped; at most 60). */
+// rule-policy: technical form-questions-ai 2027-01-02 owner (FORM-QUESTIONS-AI): the AI suggests a new form's questions, a person changes them, the form is made with them; the server checks every question; no configurable value.
+export function questionsFromFields(name: string, fields: ReadField[], versions: StudioVersion[]): FormDelta {
   const spec = specOfContent({ title: name, form: EMPTY_FORM, form_kind: "custom_form", blocks: [], variables: [] }, versions);
   if (!spec) return EMPTY_FORM;
   const types = spec.types ?? [];
   let form = EMPTY_FORM;
-  for (const read of lines.map(questionFromLine).filter((r): r is ReadField => Boolean(r)).slice(0, 60)) {
-    if (form.added.some((x) => x.label.trim().toLowerCase() === read.label.trim().toLowerCase())) continue;
-    const one = types.includes(read.type) ? read : { ...read, type: "text" as const };
+  for (const read of fields.slice(0, 60)) {
+    if (read.label.trim().length < 2 || form.added.some((x) => x.label.trim().toLowerCase() === read.label.trim().toLowerCase())) continue;
+    const one: ReadField = read.type === "choice" && (read.choices ?? []).length < 2 ? { ...read, type: "text", choices: undefined } : types.includes(read.type) ? read : { ...read, type: "text" as const };
     const made: AddedField = createdField(one, form, spec, form.added.map((x) => ({ name: x.key, label: x.label, type: x.type, required: x.required, choices: x.choices }) as CurrentField));
     form = { ...form, added: [...form.added, made] };
   }

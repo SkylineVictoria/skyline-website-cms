@@ -3,13 +3,13 @@
 // (its name is site wording), a group opens on click or when the pointer rests on it and closes on Escape, on a click elsewhere and on
 // navigation. On a narrow screen the Menu button opens the whole menu as a list with its groups folded. Search opens in its own panel.
 // rule-policy: technical website-cms-1 2027-01-02 owner (WEBSITE-CMS-1): draws the header from Website Settings, the menu and the site wording; no configurable value here.
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 import { setAudience, useAudience, type Audience } from "@/lib/audience";
 import { targetPath } from "@/lib/website";
 import { SearchResults } from "@/components/website/parts";
-import { BTN_MAIN, WRAP } from "@/components/website/siteKit";
+import { BTN_MAIN, useAudienceCourses, WRAP } from "@/components/website/siteKit";
 import type { NavChild, NavItem } from "@/data/site";
 
 export interface HeaderSettings { name: string; logo: string; logoAlt: string; phone: string; phoneHref: string; email: string; emailHref: string; codes: string }
@@ -215,6 +215,11 @@ export default function WebsiteHeader() {
   const s = data.settings;
   const texts = data.website.texts;
   const codes = [s.rto ? `${texts["footer.rto"] ?? ""} ${s.rto}`.trim() : "", s.cricos ? `${texts["footer.cricos"] ?? ""} ${s.cricos}`.trim() : ""].filter(Boolean).join(" · ");
-  return <WebsiteHeaderView navigation={data.navigation} texts={texts} compact={compact} applyTo={targetPath(data.website, "flow:application")} signInTo={targetPath(data.website, "flow:sign-in")}
+  // WEBSITE-REMAINING: the Courses group lists the courses this kind of student can take (the switch in the top bar)
+  // rule-policy: technical website-remaining 2027-01-02 owner (WEBSITE-REMAINING): drawing and steps; wording from the database, limits checked by the server; no configurable value.
+  const open = useAudienceCourses();
+  const navigation = useMemo(() => { const can = new Set(open.map((course) => `/courses/${course.slug}`));
+    return data.navigation.map((item) => (item.columns ? { ...item, columns: item.columns.map((column) => ({ ...column, links: column.links.filter((link) => !link.to.startsWith("/courses/") || can.has(link.to)) })) } : item)); }, [data.navigation, open]);
+  return <WebsiteHeaderView navigation={navigation} texts={texts} compact={compact} applyTo={targetPath(data.website, "flow:application")} signInTo={targetPath(data.website, "flow:sign-in")}
     settings={{ name: s.name, logo: s.logoConfigured, logoAlt: s.logoAlt, phone: s.phone, phoneHref: s.phoneHref, email: s.email, emailHref: s.emailHref, codes }} />;
 }

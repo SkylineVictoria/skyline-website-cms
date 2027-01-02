@@ -1,5 +1,4 @@
 import { enrolSections, type AppField, type AppSection } from "@/data/applicationForms";
-import { courses } from "@/data/courses";
 import { onRules, ruleList } from "@/lib/businessRules";
 
 /**
@@ -26,26 +25,8 @@ export const LOCKED_AGENT_FIELDS = new Set([
   "agent_phone",
 ]);
 
-/** Domestic-only qualification — never shown as an international application choice. */
-const DOMESTIC_ONLY_CODES = new Set(["BSB80120"]);
-
-/**
- * International course options, derived from the shared course catalogue.
- * Two variants of the same code (e.g. RII60520 at 52 and 104 weeks) stay
- * distinct because the option label carries the variant name.
- */
-export const portalCourseOptions: string[] = (() => {
-  const seen = new Set<string>();
-  const options: string[] = [];
-  for (const course of courses) {
-    if (!course.code || DOMESTIC_ONLY_CODES.has(course.code)) continue;
-    const label = `${course.code} - ${course.name}`;
-    if (seen.has(label)) continue;
-    seen.add(label);
-    options.push(label);
-  }
-  return options;
-})();
+/** The course choices come from the database when the wizard opens (portal_course_options / the LMS course list); none are written here. */
+export const portalCourseOptions: string[] = [];
 
 /**
  * "CODE - Name (variant or duration)" for a Learning Management course (rto_admin course_list), the wizard's course option for staff.

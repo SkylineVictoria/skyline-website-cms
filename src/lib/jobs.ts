@@ -2,8 +2,10 @@
 // scripts/test-staff-registration.ts covers them; the database (hr_admin_job_save, hr_job_apply) checks everything again.
 import { hrList, hrNumber, hrObject, megabytes, onHrRules } from "@/lib/hrRules";
 
-export type EmploymentType = "full_time" | "part_time";
-export const EMPLOYMENT_TYPES: readonly EmploymentType[] = ["full_time", "part_time"];
+// WEBSITE-REMAINING (owner 2027-01-02: "types of position too"): a job post can also be a Contract role. Casual stays off job posts (no offer letter).
+// rule-policy: technical website-remaining 2027-01-02 owner (WEBSITE-REMAINING): drawing and steps; wording from the database, limits checked by the server; no configurable value.
+export type EmploymentType = "full_time" | "part_time" | "contract";
+export const EMPLOYMENT_TYPES: readonly EmploymentType[] = ["full_time", "part_time", "contract"];
 /** Labels for every employment type a record may hold: job ads use full_time / part_time; staff records add contract and casual. */
 // JOB-TYPES-AU (owner 2026-12-22: "use only australian job types"): the same names as _shared/hr-template.ts JOB_TYPE_LABEL; keys unchanged.
 // rule-policy: technical job-types-au 2026-12-22 owner (JOB-TYPES-AU): the names of the job types; no configurable value.

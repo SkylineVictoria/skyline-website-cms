@@ -6847,6 +6847,15 @@ test("WEBSITE-CMS: the home page, its colours and its wording come from the CMS,
   await page.goto("/admin/website?tab=articles");
   await page.getByTestId("article-publish-zz-gap").click();
   await expect(page.getByTestId("website-error")).toContainText("gap marked in square brackets", { timeout: 40_000 });
+  // WEBSITE-REMAINING: a position page in the website's look, its labels from the site wording; a Contract role
+  sql(`delete from hr.jobs where title = 'ZZ contract trainer'; insert into hr.jobs(id, title, description, employment_type, location, status, salary, closes_on) values ('7c000000-0000-4000-8000-0000000000e1', 'ZZ contract trainer', 'ZZ teach the workshop classes.', 'contract', 'Melbourne', 'open', '$60 an hour', public.course_intake_today() + 10)`);
+  await page.goto("/careers/7c000000-0000-4000-8000-0000000000e1");
+  await expect(page.getByRole("heading", { level: 1, name: "ZZ contract trainer" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId("job-facts")).toContainText("Contract");
+  await expect(page.getByTestId("job-facts")).toContainText("Closes");
+  await expect(page.getByTestId("job-apply")).toHaveText("Apply for this position");
+  await expect(page.getByTestId("job-apply")).toHaveAttribute("href", "/careers/7c000000-0000-4000-8000-0000000000e1/apply");
+  sql(`delete from hr.jobs where id = '7c000000-0000-4000-8000-0000000000e1'`);
   // an address that is no page says so in the site's own wording
   await page.goto("/zz-no-such-page");
   await expect(page.getByTestId("not-found")).toContainText("Page not found", { timeout: 40_000 });

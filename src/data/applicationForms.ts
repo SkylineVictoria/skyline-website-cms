@@ -1,4 +1,3 @@
-import { registeredAgentsPage } from "@/data/pages";
 import type { AddedField } from "../../supabase/functions/_shared/document-form";
 import { COUNTRY_OPTIONS } from "@/pages/agency/lib/countryOptions";
 
@@ -60,12 +59,8 @@ export type AppSection = {
 
 export const countries: string[] = [...COUNTRY_OPTIONS];
 
-const registeredAgentTable = registeredAgentsPage.blocks.find((block) => block.type === "table");
-
-export const registeredAgentNames: string[] =
-  registeredAgentTable && registeredAgentTable.type === "table"
-    ? registeredAgentTable.rows.map((row) => row[0])
-    : [];
+/** The agency of an application is the signed-in agency (set and locked by the wizard); no agent names are written here. */
+export const registeredAgentNames: string[] = [];
 
 export const enrolSections: AppSection[] = [
   {

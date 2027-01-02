@@ -30,11 +30,26 @@ export default function PlannerTab({ role }: { role: SocialRole }) {
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
   const load = useCallback(() => social<Post[]>("social_posts_list", { p_from: week, p_to: addDays(week, 6) }).then((r) => { setPosts(r); setError(""); }).catch((e) => setError(messageOf(e))), [week]);
   useEffect(() => { void load(); }, [load]); useDataChanged(load);
+  // SOCIAL-AUTO-FILL (owner 2027-01-02: "social to write automatic ... schedule post"; a person approves): once a week, when an Approver
+  // or Admin opens the planner, the next two weeks are filled from the library into the chosen posting times, as drafts to read and
+  // approve. Nothing is posted by this; with no posting times chosen it does nothing.
+  // rule-policy: technical website-remaining 2027-01-02 owner (WEBSITE-REMAINING): drawing and steps; wording from the database, limits checked by the server; no configurable value.
+  const [filled, setFilled] = useState("");
+  useEffect(() => {
+    if (role === "writer") return;
+    const key = "social.autofill", last = Number(window.localStorage.getItem(key) ?? 0);
+    if (Date.now() - last < 6 * 86_400_000) return;
+    window.localStorage.setItem(key, String(Date.now()));
+    // rule-policy: technical website-remaining 2027-01-02 owner (WEBSITE-REMAINING): drawing and steps; wording from the database, limits checked by the server (fixed rules WEBSITE-REMAINING); no configurable value.
+    social<{ made: number }>("social_fill", { p_weeks: 2 }, true).then((r) => { if (r.made > 0) { setFilled(`The planner was filled for the next two weeks from the library: ${r.made} draft${r.made === 1 ? "" : "s"} to read and approve.`); void load(); } }).catch(() => undefined);
+  }, [role, load]);
   const go = (patch: Record<string, string | null>) => setParams((q) => { const n = new URLSearchParams(q); Object.entries(patch).forEach(([k, v]) => { if (v === null) n.delete(k); else n.set(k, v); }); return n; }, { replace: true });
   if (!posts) return error ? <Problem message={error} retry={() => void load()} /> : <Loading label="Loading the week" />;
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i)), loose = posts.filter((p) => !p.day);
   return <div className="space-y-4" data-testid="planner">{error ? <Problem message={error} retry={() => void load()} /> : null}
+    {/* // rule-policy: technical website-remaining 2027-01-02 owner (WEBSITE-REMAINING): drawing and steps; wording from the database, limits checked by the server (fixed rules WEBSITE-REMAINING); no configurable value. */}
+    {filled ? <p role="status" className="rounded-xl bg-[#E5F4EA] p-3 text-sm font-medium text-[#1D5B33]" data-testid="planner-filled">{filled}</p> : null}
     {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value. */}
     <div className="flex flex-wrap items-center gap-2"><Btn kind="quiet" aria-label="Week before" icon="ri-arrow-left-s-line" data-testid="week-back" onClick={() => go({ week: addDays(week, -7) })} /><h2 className="m-0 min-w-[190px] text-center font-heading text-lg font-bold">{dayName(week)} to {dayName(days[6])}</h2><Btn kind="quiet" aria-label="Week after" icon="ri-arrow-right-s-line" data-testid="week-next" onClick={() => go({ week: addDays(week, 7) })} />{week !== mondayOf(today) ? <Btn kind="quiet" onClick={() => go({ week: null })}>This week</Btn> : null}</div>
     {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value. */}

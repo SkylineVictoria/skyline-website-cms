@@ -29,7 +29,7 @@ jobs:
       - run: deno check --no-lock --node-modules-dir=none $(find supabase/functions -mindepth 2 -maxdepth 2 -name index.ts | sort)
       - run: node scripts/check-business-rules.mjs HEAD^ && node scripts/check-avetmiss.mjs HEAD^
   database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

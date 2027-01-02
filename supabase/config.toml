@@ -214,3 +214,8 @@ verify_jwt = true
 
 [functions.account-password]
 verify_jwt = true
+
+[functions.employer-register]
+# EMPLOYER-JOBS: an outside employer's sign-up. The person has no account; the gateway checks the public key the browser sends. Inside: rate
+# limits, the human check (EF_CAPTCHA_SECRET_KEY), the ABN check, then the sign-in and the employer record with the service role.
+verify_jwt = true

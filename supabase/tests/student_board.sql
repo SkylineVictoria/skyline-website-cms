@@ -10,7 +10,7 @@ do $c$ declare t text; begin for t in select tablename from pg_tables where sche
 
 -- people: 1 Admin, 2 other staff, 11-15 students (14 is 17 years old, 15 has left), 16 a student of another organisation, 21 an agent
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) select ('5b000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid,
-  'zz.board' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from unnest(array[1, 2, 11, 12, 13, 14, 15, 16, 21]) n;
+  'zz.board' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from unnest(array[1, 2, 11, 12, 13, 14, 15, 16, 21, 31, 32]) n;  -- 31, 32: outside employers (EMPLOYER-JOBS)
 insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values
  ('zz-board-1', 'Zz Board Admin', 'zz.board1@example.test', 'Admin', 'Active', '5b000000-0000-0000-0000-000000000001', false, false),
  ('zz-board-2', 'Zz Board Editor', 'zz.board2@example.test', 'Editor', 'Active', '5b000000-0000-0000-0000-000000000002', false, false);
@@ -345,6 +345,56 @@ select ok(exists (select 1 from jsonb_array_elements(public.board_jobs_admin()) 
 select ok(jsonb_array_length(public.board_overview()->'ads') > 0 and (public.board_overview()->>'liveAds')::int > 0, 'OVERVIEW: shows what is on the board');
 select is(public.board_staff_ad_save(jsonb_build_object('id',(select id from ids where name = 'slitad'),'kind','offer','category','books','title','Free cookbooks','days',7))->>'status', 'live', 'SLIT AD: an Admin''s change stays live');
 select lives_ok($$select public.board_job_close((select id from ids where name = 'slitad'))$$, 'SLIT AD: close it');
+
+-- EMPLOYER-JOBS (owner 2027-01-02): an outside employer posts a job, an Admin approves it, a student applies with an interview time
+select set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select throws_ok($$select public.board_employer_register('{"userId":"5b000000-0000-0000-0000-000000000031","businessName":"ZZ Garage","abn":"12345678901","contactName":"Zz Owner","email":"zz.board31@example.test"}')$$, '23514', 'Enter a valid 11-digit ABN.', 'EMPLOYER: an ABN that fails its check digits is refused');
+select lives_ok($$select public.board_employer_register('{"userId":"5b000000-0000-0000-0000-000000000031","businessName":"ZZ Garage","abn":"51 824 753 556","contactName":"Zz Owner","phone":"0400000000","email":"zz.board31@example.test"}')$$, 'EMPLOYER: an employer account is made for a valid ABN');
+select throws_ok($$select public.board_employer_register('{"userId":"5b000000-0000-0000-0000-000000000032","businessName":"ZZ Copy","abn":"51824753556","contactName":"Zz Other","email":"zz.board32@example.test"}')$$, '23505', null, 'EMPLOYER: one employer account for an ABN');
+select pg_temp.be(11);
+select throws_ok($$select public.board_employer_jobs()$$, '42501', 'This sign-in is not an employer account.', 'EMPLOYER: a student is not an employer');
+select is(public.board_employer_me(), null, 'EMPLOYER: the sign-in screen is told a student is not an employer, without an error');
+select pg_temp.be(31);
+select is(public.board_employer_me() ->> 'business', 'ZZ Garage', 'EMPLOYER: the employer is recognised at sign-in');
+select throws_ok($$select public.board_home('{}')$$, '42501', null, 'EMPLOYER: an employer cannot read the Student board');
+select throws_ok($$select public.board_employer_job_save(jsonb_build_object('title', 'ZZ workshop hand', 'details', 'ZZ help in the workshop', 'pay', '$30 an hour', 'place', 'Footscray', 'interviewTimes', jsonb_build_array(now() + interval '2 days')))$$, '22023', 'Enter the hours a week, from 1 to 60.', 'EMPLOYER: the hours a week are required');
+select throws_ok($$select public.board_employer_job_save(jsonb_build_object('title', 'ZZ workshop hand', 'details', 'ZZ help in the workshop', 'hoursPerWeek', 15, 'pay', '$30 an hour', 'place', 'Footscray', 'interviewTimes', jsonb_build_array(now() - interval '1 hour')))$$, '22023', 'Every interview time must still be ahead.', 'EMPLOYER: an interview time in the past is refused');
+insert into ids select 'ejob', (public.board_employer_job_save(jsonb_build_object('title', 'ZZ workshop hand', 'details', 'ZZ help in the workshop', 'hoursPerWeek', 15, 'pay', '$30 an hour', 'place', 'Footscray',
+  'interviewTimes', jsonb_build_array(date_trunc('hour', now()) + interval '2 days', date_trunc('hour', now()) + interval '3 days'))) ->> 'id')::uuid;
+select is((select status || '|' || (employer_id is not null)::text || '|' || (extra ->> 'hoursPerWeek') from public.board_ads where id = (select id from ids where name = 'ejob')), 'waiting|true|15', 'EMPLOYER: a posted job waits for an Admin');
+select pg_temp.be(11);
+select ok(not exists (select 1 from jsonb_array_elements(public.board_home('{}') -> 'ads') a where a ->> 'id' = (select id::text from ids where name = 'ejob')), 'EMPLOYER: students do not see a job before it is approved');
+select pg_temp.be(1);
+select throws_ok($$select public.board_decide(jsonb_build_object('kind', 'ad', 'id', (select id from ids where name = 'ejob'), 'action', 'approve'))$$, '22023', 'Confirm the employer''s ABN first.', 'EMPLOYER: a job is not approved before the ABN is confirmed');
+select lives_ok($$select public.board_employer_admin(jsonb_build_object('id', (select id from public.board_employers where abn = '51824753556'), 'action', 'abn_ok'))$$, 'EMPLOYER: an Admin confirms the ABN');
+select lives_ok($$select public.board_decide(jsonb_build_object('kind', 'ad', 'id', (select id from ids where name = 'ejob'), 'action', 'approve'))$$, 'EMPLOYER: then the job is approved');
+select pg_temp.be(11);
+select is((select (a ->> 'who') || '|' || (a ->> 'employer') || '|' || (a ->> 'slit') from jsonb_array_elements(public.board_home('{}') -> 'ads') a where a ->> 'id' = (select id::text from ids where name = 'ejob')), 'ZZ Garage|true|false', 'EMPLOYER: students see the job under the business name, not as a SLIT job');
+select throws_ok($$select public.board_job_apply((select id from ids where name = 'ejob'), now() + interval '5 days', 'ZZ hello', false)$$, '22023', 'Choose one of the interview times the employer offers.', 'APPLY: only a time the employer offers can be chosen');
+select is(public.board_job_apply((select id from ids where name = 'ejob'), date_trunc('hour', now()) + interval '2 days', 'ZZ I can start Monday', false) ->> 'applied', 'true', 'APPLY: a student applies with an interview time');
+select is(public.board_job_mine((select id from ids where name = 'ejob')) ->> 'message', 'ZZ I can start Monday', 'APPLY: the student sees their own application');
+select throws_ok($$select public.board_interest_toggle((select id from ids where name = 'ejob'))$$, 'P0002', null, 'APPLY: the SLIT interest button does not work on an employer job');
+select pg_temp.be(31);
+select is((select (j -> 'applicants' -> 0 ->> 'message') || '|' || (j -> 'applicants' -> 0 ->> 'phone') || '|' || jsonb_array_length(j -> 'applicants') from jsonb_array_elements(public.board_employer_jobs() -> 'jobs') j where j ->> 'id' = (select id::text from ids where name = 'ejob')),
+  'ZZ I can start Monday||1', 'EMPLOYER: the employer sees the applicant, the message and the time, and no phone number that was not shared');
+select pg_temp.be(12);
+select is(public.board_job_apply((select id from ids where name = 'ejob'), date_trunc('hour', now()) + interval '3 days', '', true) ->> 'applied', 'true', 'APPLY: a second student applies and shares their phone');
+select pg_temp.be(32);
+select throws_ok($$select public.board_employer_job_close((select id from ids where name = 'ejob'))$$, '42501', null, 'EMPLOYER: someone who is not that employer cannot close the job');
+select pg_temp.be(31);
+select is(public.board_employer_job_save(jsonb_build_object('id', (select id from ids where name = 'ejob'), 'title', 'ZZ workshop hand', 'details', 'ZZ changed', 'hoursPerWeek', 20, 'pay', '$30 an hour', 'place', 'Footscray',
+  'interviewTimes', jsonb_build_array(date_trunc('hour', now()) + interval '4 days'))) ->> 'status', 'waiting', 'EMPLOYER: a changed job waits for an Admin again');
+-- board.employer_open_jobs (default 5): the employer has one job open; four more fit, the sixth is refused
+select public.board_employer_job_save(jsonb_build_object('title', 'ZZ extra job ' || n, 'details', 'ZZ', 'hoursPerWeek', 10, 'pay', '$30', 'place', 'Footscray', 'interviewTimes', jsonb_build_array(now() + interval '2 days'))) from generate_series(1, 4) n;
+select throws_ok($$select public.board_employer_job_save(jsonb_build_object('title', 'ZZ one too many', 'details', 'ZZ', 'hoursPerWeek', 10, 'pay', '$30', 'place', 'Footscray', 'interviewTimes', jsonb_build_array(now() + interval '2 days')))$$, '22023', 'You already have the most jobs one employer can have open. Close one first.', 'EMPLOYER: one employer has at most the set number of jobs open (board.employer_open_jobs)');
+select pg_temp.be(1);
+select lives_ok($$select public.board_employer_admin(jsonb_build_object('id', (select id from public.board_employers where abn = '51824753556'), 'action', 'block', 'note', 'ZZ not a real business'))$$, 'EMPLOYER: an Admin blocks an employer with a reason');
+select is((select status from public.board_ads where id = (select id from ids where name = 'ejob')), 'removed', 'EMPLOYER: a blocked employer''s jobs leave the board');
+select pg_temp.be(31);
+select throws_ok($$select public.board_employer_jobs()$$, '42501', 'This employer account is blocked. Contact the college.', 'EMPLOYER: a blocked employer cannot use the account');
+set local role authenticated;
+select throws_ok($$select count(*) from public.board_employers$$, '42501', null, 'EMPLOYER: the employer table is reached only through its functions');
+reset role;
 
 -- 13. Warn and stop
 select pg_temp.be(1);

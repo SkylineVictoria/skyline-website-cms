@@ -78,3 +78,27 @@ export async function runMaker(q: Input, c: Context, ask: AskAi, check: Check): 
   }
   return { error: `AI could not write it within our rules. ${why} Your own words are kept.` };
 }
+
+// WEBSITE-CMS-4 (owner 2027-01-02: "automate ... blogs too"; a person approves): the AI drafts a website article from the facts it is given.
+// The same rules hold: what is not in the facts becomes a [gap], the database checks the words, and nothing is saved here. An article
+// with a gap cannot be published.
+// rule-policy: technical website-cms-4 2027-01-02 owner (WEBSITE-CMS-4): the AI drafts an article from given facts only; a person edits and publishes; no configurable value.
+export type Article = { title: string; summary: string; body: string };
+export const ARTICLE_SCHEMA = box({ title: { ...str, description: 'The headline, at most 12 words' }, summary: { ...str, description: 'One or two sentences that say what the article is about' },
+  body: { ...str, description: 'The article: 4 to 7 short paragraphs separated by a blank line. A line that starts with "## " is a heading. No lists of numbers that are not in the facts.' } });
+// rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value.
+const ARTICLE_TASK = `Write one article for the college website from the facts. It informs a person who is thinking about studying. Use two or three headings, each on its own line starting with "## ". Do not write a call to enrol, a price or a date unless it is in the facts. Do not repeat the headline in the text.`;
+export async function runArticle(c: Context, ask: AskAi, check: Check): Promise<{ article: Article } | { error: string }> {
+  const facts = factsOf(c), brand = [c.brand.voice && `How we speak: ${c.brand.voice}`, c.brand.avoid.length && `Never use these words: ${c.brand.avoid.join(', ')}`].filter(Boolean).join('\n'), input = JSON.stringify({ facts: { ...c.words, course: c.course?.name ?? undefined } });
+  let why = '';
+  for (let i = 0; i < 2; i++) {
+    const more = `${brand ? `\n${brand}` : ''}${why ? `\nYour last answer was refused: ${why} Do not do this again.` : ''}`;
+    const v = (await ask(`${RULES}\n${ARTICLE_TASK}${more}`, input, 'website_article', ARTICLE_SCHEMA) ?? {}) as Record<string, unknown>;
+    const article: Article = { title: cut(gaps(text(v.title), facts), 150), summary: cut(gaps(text(v.summary), facts), 380), body: gaps(text(v.body), facts).slice(0, 12000) };
+    if (!article.title || !article.summary || article.body.length < 200) { why = 'A part was empty or too short.'; continue; }
+    const words = [article.title, article.summary, article.body].join('\n');
+    const no = PEOPLE.test(words) ? 'It spoke to people by where they come from or what they believe.' : await check(words.slice(0, 6000));
+    if (!no) return { article }; why = no;
+  }
+  return { error: `AI could not write it within our rules. ${why} Nothing was changed.` };
+}

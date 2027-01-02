@@ -1,7 +1,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(27);
+select plan(35);
 select lives_ok($$insert into cms_pages(id,slug,title,status) values('native-trigger-page','native-trigger-page','Fixture','Published')$$,'published page insert queues without document-only field');
 -- A course is published only when reportable (20261126124153: code, field of education, ANZSCO code, qualification level, delivery mode)
 -- with an active unit and an open intake (cms_courses_needs_intake stores an insert without them as Draft): insert as Draft, add both, publish.
@@ -44,7 +44,22 @@ insert into public.cms_events(title, starts_at, status) values ('ZZ past event',
 select is((select jsonb_agg(e ->> 'title') from jsonb_array_elements(public.cms_website_public() -> 'events') e where e ->> 'title' like 'ZZ %'), '["ZZ coming event"]'::jsonb, 'WEBSITE-CMS-2: an event shows while it is published and not over');
 select is(jsonb_typeof(public.cms_website_public() -> 'policies'), 'array', 'WEBSITE-CMS-2: the feed carries the list of current, approved policies');
 select ok(not has_table_privilege('anon', 'public.cms_articles', 'select') and not has_table_privilege('authenticated', 'public.cms_events', 'insert') and not has_function_privilege('anon', 'public.cms_article_publish(uuid, boolean)', 'execute'), 'WEBSITE-CMS-2: articles and events are reached only through their functions');
-select is((select count(*)::int from public.cms_section_kinds), 20, 'WEBSITE-CMS-2: twenty kinds of section');
+select is((select count(*)::int from public.cms_section_kinds), 22, 'WEBSITE-CMS-2 / 3: twenty-two kinds of section');
+-- WEBSITE-CMS-3 (owner 2027-01-02): outside links, registered agents, job closing dates, event places; SOCIAL-TIMER-BACK
+select throws_ok($$select public.cms_layout_clean('[{"id":"zz-one","kind":"links","content":{"links":[{"label":"Form","url":"http://example.com/form.pdf"}]}}]')$$, '23514', 'A link must be a full web address starting with https://.', 'WEBSITE-CMS-3: an outside link that is not secure is refused');
+select ok(public.cms_layout_clean('[{"id":"zz-one","kind":"links","content":{"links":[{"label":"Form","url":"https://example.com/form.pdf"}]}}]') is not null, 'WEBSITE-CMS-3: a secure outside link is kept');
+select ok(jsonb_typeof(public.cms_website_public() -> 'agents') = 'array' and not has_function_privilege('anon', 'public.website_agents()', 'execute'), 'WEBSITE-CMS-3: the feed carries the agencies with an agreement in force');
+insert into hr.jobs(id, title, description, employment_type, location, status, closes_on) values
+  ('7c000000-0000-4000-8000-000000000001', 'ZZ job past its closing date', 'ZZ', 'full_time', 'Melbourne', 'open', public.course_intake_today() - 1),
+  ('7c000000-0000-4000-8000-000000000002', 'ZZ job still open', 'ZZ', 'part_time', 'Melbourne', 'open', public.course_intake_today() + 5);
+select is((select jsonb_agg(j ->> 'title') from jsonb_array_elements(public.jobs_open()) j where j ->> 'title' like 'ZZ job%'), '["ZZ job still open"]'::jsonb, 'WEBSITE-CMS-3: a job post past its closing date is not listed');
+select is(public.jobs_open('7c000000-0000-4000-8000-000000000001') -> 0 ->> 'status', 'closed', 'WEBSITE-CMS-3: at its own address it shows as closed');
+insert into public.social_campaigns(id, kind, name, code, status) values ('7c000000-0000-4000-8000-0000000000c1', 'open_day', 'ZZ open day', 'zzev0001', 'active');
+insert into public.cms_events(title, starts_at, status, takes_bookings, places, campaign_id) values ('ZZ bookable event', now() + interval '3 days', 'published', true, 1, '7c000000-0000-4000-8000-0000000000c1');
+select is((select (e ->> 'book_code') || '|' || (e ->> 'places_left') from jsonb_array_elements(public.cms_website_public() -> 'events') e where e ->> 'title' = 'ZZ bookable event'), 'zzev0001|1', 'WEBSITE-CMS-3: an event that takes bookings carries its own enquiry address and the places left');
+insert into public.social_leads(name, email, campaign_id, platform) values ('ZZ Booker', 'zz-booker@blackhole.postmarkapp.com', '7c000000-0000-4000-8000-0000000000c1', 'event');
+select is((select e ->> 'places_left' from jsonb_array_elements(public.cms_website_public() -> 'events') e where e ->> 'title' = 'ZZ bookable event'), '0', 'WEBSITE-CMS-3: each enquiry made through the event takes a place; at none left the website offers the waiting list');
+select ok(exists (select 1 from public.system_tick_tasks where task = 'social' and kind = 'tick' and enabled) and position('social_tick()' in pg_get_functiondef('public.system_tick()'::regprocedure)) > 0, 'SOCIAL-TIMER-BACK: the Social task runs on the tick again');
 -- LMS rows block deleting a course (archive, not delete, 20261125030517+): the fixture removes its own intake and unit first.
 delete from intake_groups where intake_id in (select id from course_intakes where course_id='native-trigger-course');
 delete from intake_batches where intake_id in (select id from course_intakes where course_id='native-trigger-course');

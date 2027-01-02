@@ -1,0 +1,54 @@
+name: SLIT isolated Article and Social release tests
+on:
+  push:
+    branches: [slit-blog-social-ci-20270102]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: npm ci --ignore-scripts
+      - run: npm run type-check && npm run lint && npm run build
+      - name: Offline tests
+        run: |
+          node -e 'const p=require("./package.json");for(const k of Object.keys(p.scripts))if(k.startsWith("test:")&&!/integration|local-acceptance|e2e/.test(k))console.log(k)' | while read -r t; do npm run "$t" || exit 1; done
+      - run: deno check --no-lock --node-modules-dir=none $(find supabase/functions -mindepth 2 -maxdepth 2 -name index.ts | sort)
+      - run: node scripts/check-business-rules.mjs HEAD^ && node scripts/check-avetmiss.mjs HEAD^
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: npm ci --ignore-scripts
+      - name: Create isolated Supabase lab
+        run: node scripts/lab/staff-lab.mjs up
+      - name: All database suites
+        env:
+          LAB_SQL_ONLY: '.'
+        run: node scripts/lab/staff-lab.mjs sql
+      - name: Stop isolated stack
+        if: always()
+        run: node scripts/lab/staff-lab.mjs down

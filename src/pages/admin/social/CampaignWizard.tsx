@@ -3,8 +3,8 @@ import { useInstitution } from "@/lib/digitalId";
 import { posterFile, SHAPES } from "@/lib/socialPoster";
 import { openIntakes, type OpenIntake } from "@/pages/agency/lib/intakes";
 import { Select, TextInput } from "@/pages/admin/components/ui";
-import { messageOf, social, type Brand } from "./api";
-import { AUDIENCES, campaignName, firstDay, KINDS, lastDay, makePlan, missing, NEXT, NONE, REASONS, type Answers, type Facts, type Kind, type Question } from "./campaignPlan";
+import { invoke, messageOf, social, type Brand } from "./api";
+import { AUDIENCES, campaignName, firstDay, KINDS, lastDay, makePlan, missing, NEXT, NONE, REASONS, type Answers, type Facts, type Kind, type Question, type Planned } from "./campaignPlan";
 import { Btn, input, Loading, LOOKS, Note, Panel, Problem } from "./kit";
 import type { Options } from "./LeadsTab";
 import { addDays, addMedia, clock, dayName, melbourneDay, platform, type Account } from "./model";
@@ -23,6 +23,7 @@ export default function CampaignWizard({ onClose, onMade }: { onClose: () => voi
   const [id] = useState(() => old?.id ?? crypto.randomUUID()), [a, setA] = useState<Answers | null>(old?.a ?? null), [step, setStep] = useState(old?.step ?? 0);
   const [options, setOptions] = useState<Options | null>(null), [brand, setBrand] = useState<Brand | null>(null), [accounts, setAccounts] = useState<Account[]>([]), [starts, setStarts] = useState<OpenIntake[] | null>(null), [people, setPeople] = useState<number | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(""), working = useRef(false), kind = a?.kind, courseId = a?.courseId;
+  const [aiPlan, setAiPlan] = useState<{ key: string; posts: Planned[] } | null>(null);
   const load = () => Promise.all([social<Options>("social_lead_options"), social<Brand>("social_brand_get"), social<Account[]>("social_accounts_list")]).then(([o, b, x]) => { setOptions(o); setBrand(b); setAccounts(x); setError(""); }).catch((e) => setError(messageOf(e)));
   useEffect(() => { void load(); }, []);
   useEffect(() => { let live = true; setStarts(null); if (kind === "intake" && courseId) void openIntakes(courseId).then((r) => { if (live) setStarts(r.filter((x) => !x.fallback)); }).catch((e) => { if (live) setError(messageOf(e)); }); return () => { live = false; }; }, [kind, courseId]);
@@ -35,7 +36,20 @@ export default function CampaignWizard({ onClose, onMade }: { onClose: () => voi
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   const f: Facts = { course: (options.courses.find((c) => c.id === a.courseId)?.name ?? "").replace(/^\S+ /, ""), phone: brand.phone, address: inst?.address ?? "", today, now: new Intl.DateTimeFormat("en-GB", { timeZone: "Australia/Melbourne", hour: "2-digit", minute: "2-digit" }).format(new Date()), platforms: ready.length ? ready : ["facebook", "instagram"] };
   const asks = KINDS.find((k) => k.id === a.kind)!.asks, done = step >= asks.length, q = asks[Math.min(step, asks.length - 1)], set = (p: Partial<Answers>) => put({ ...a, ...p }, step), wrong = done ? asks.map((x) => missing(x, a, f, people)).find(Boolean) ?? "" : missing(q, a, f, people);
-  const plan = a.start && asks.indexOf("start") <= step && !missing("start", a, f, people) ? makePlan(a, f) : [];
+  const basePlan = a.start && asks.indexOf("start") <= step && !missing("start", a, f, people) ? makePlan(a, f) : [];
+  const planKey = JSON.stringify(basePlan), plan = aiPlan?.key === planKey ? aiPlan.posts : basePlan;
+  const improve = async () => {
+    if (working.current) return; working.current = true; setError("");
+    try {
+      const revised: Planned[] = [];
+      for (const [i, p] of basePlan.entries()) {
+        setBusy(`Writing caption ${i + 1} of ${basePlan.length}`);
+        const r = await invoke<{ body: string }>("social-maker", { action: "rewrite", courseId: a.courseId || null, words: { message: p.body } });
+        revised.push({ ...p, body: r.body });
+      }
+      setAiPlan({ key: planKey, posts: revised });
+    } catch (e) { setError(messageOf(e)); } finally { working.current = false; setBusy(""); }
+  };
   const make = async () => {
     if (working.current) return; working.current = true; setError("");
     try {
@@ -80,11 +94,12 @@ export default function CampaignWizard({ onClose, onMade }: { onClose: () => voi
       <h2 className="m-0 mb-4 font-heading text-xl font-bold">{done ? "Is this right?" : TITLE[q]}</h2>
       {/* // rule-policy: technical social SOCIAL: fixed; no configurable value. */}
       {done ? <p className="m-0">This makes {plan.length} draft {plan.length === 1 ? "post" : "posts"} in the Planner{a.kind === "bring_back" && people ? ` and puts ${people} ${people === 1 ? "person" : "people"} on the call list` : ""}. Nothing goes out before a person approves it.{a.kind === "stories" ? " Write the student's own words in each draft first." : ""}</p> : field[q]()}
+      {done && a.kind !== "stories" && a.kind !== "bring_back" ? <div className="mt-4 space-y-2"><Btn kind="quiet" icon="ri-magic-line" disabled={!!busy || !!wrong || !plan.length} onClick={() => void improve()}>{aiPlan?.key === planKey ? "Rewrite captions again" : "Enhance captions with AI"}</Btn>{aiPlan?.key === planKey ? <><Note>AI captions are ready. Check the words in Your plan before making drafts.</Note><Btn kind="quiet" disabled={!!busy} onClick={() => setAiPlan(null)}>Use original captions</Btn></> : null}</div> : null}
       {error ? <div className="mt-4"><Note bad>{error}</Note></div> : null}
       <div className="mt-5 flex flex-wrap items-center gap-2"><Btn kind="quiet" disabled={!!busy} data-testid="camp-back" onClick={() => (step ? put(a, step - 1) : put(null, 0))}>Back</Btn>
         {done ? <Btn data-testid="camp-make" disabled={!!busy || !!wrong || !plan.length} onClick={() => void make()}>{busy || "Make the drafts"}</Btn> : <Btn data-testid="camp-next" disabled={!!wrong} onClick={() => put(a, step + 1)}>Next</Btn>}{wrong ? <span className="text-sm text-[#55595E]">{wrong}</span> : null}</div></Panel>
     <Panel title="Your plan" testId="campaign-plan"><dl className="m-0 space-y-2">{line("For", KINDS.find((k) => k.id === a.kind)!.label)}{line("Course", f.course)}{line("Course starts", a.startDate && dayName(a.startDate, true))}{line("Open day", a.date && a.place ? `${dayName(a.date, true)}, ${clock(a.time)}, ${a.place}` : "")}{line("People", a.audience && AUDIENCES[a.audience])}{line("Next step", a.next && NEXT[a.next])}{line("Follows up", options.staff.find((s) => s.id === a.ownerId)?.name ?? "")}</dl>
-      {plan.length ? <><h3 className="m-0 mt-4 font-heading text-base font-bold">{plan.length} {plan.length === 1 ? "post" : "posts"}</h3><ul className="m-0 mt-2 max-h-[420px] list-none space-y-2 overflow-y-auto p-0">{plan.map((p) => <li key={p.day} className="flex items-center gap-3 rounded-xl bg-[#ECEEF0] p-2"><span className="h-10 w-10 flex-none rounded-lg border border-[#C9CDD1]" style={{ background: LOOKS[p.look].bg }} aria-hidden="true" /><span className="min-w-0 flex-1"><b className="block break-words text-sm">{p.title}</b><span className="text-sm">{dayName(p.day)}, {clock(p.time)}</span></span></li>)}</ul>
+      {plan.length ? <><h3 className="m-0 mt-4 font-heading text-base font-bold">{plan.length} {plan.length === 1 ? "post" : "posts"}</h3><ul className="m-0 mt-2 max-h-[420px] list-none space-y-2 overflow-y-auto p-0">{plan.map((p) => <li key={p.day} className="flex items-center gap-3 rounded-xl bg-[#ECEEF0] p-2"><span className="h-10 w-10 flex-none rounded-lg border border-[#C9CDD1]" style={{ background: LOOKS[p.look].bg }} aria-hidden="true" /><span className="min-w-0 flex-1"><b className="block break-words text-sm">{p.title}</b><span className="text-sm">{dayName(p.day)}, {clock(p.time)}</span>{done ? <details className="mt-1 text-sm"><summary>Caption</summary><p className="m-0 whitespace-pre-wrap break-words">{p.body}</p></details> : null}</span></li>)}</ul>
         <p className="m-0 mt-3 flex items-center gap-2 text-xl">{f.platforms.map((x) => <i key={x} className={platform(x).icon} style={{ color: platform(x).color }} aria-label={platform(x).label} />)}</p></> : null}</Panel></div>;
 }
 export type { Kind };

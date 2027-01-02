@@ -40,3 +40,5 @@ export function useSocialState(ready = true): SocialState | null {
   }, [ready, version]);
   return state;
 }
+
+export interface BlogSource { title: string; caption: string; link: string; headings: string[] }

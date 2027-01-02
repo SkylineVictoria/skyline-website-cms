@@ -5,6 +5,8 @@
  */
 // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): display and steps; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import BlogStudio from "./BlogStudio";
+import { melbourneDay,monthStart,moveMonth,monthEnd,addDays } from "../social/days";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
 import { MediaUrlInput } from "@/pages/admin/components/ui";
@@ -44,6 +46,7 @@ function ArticleForm({ article, content, busy, onSave }: { article: Partial<Admi
   return (
     <div className="space-y-4" data-testid="article-form">
       {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
+      <BlogStudio draft={a} saved={article.id?content.articles.find(row=>row.id===article.id)??null:null} onChange={setA} onReload={()=>undefined}/>
       <Label text="Title"><input type="text" maxLength={160} value={a.title ?? ""} onChange={(e) => set("title", e.target.value)} className={input} /></Label>
       {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
       <Label text="Topic" hint="Shown as a label and used as a filter on the News page, for example Courses or College news."><input type="text" maxLength={60} value={a.topic ?? ""} onChange={(e) => set("topic", e.target.value)} className={input} /></Label>
@@ -59,6 +62,12 @@ function ArticleForm({ article, content, busy, onSave }: { article: Partial<Admi
       <Label text="The course this article is about" hint="The article then links to that course.">
         <select value={a.course_slug ?? ""} onChange={(e) => set("course_slug", e.target.value)} className={input}><option value="">No course</option>{content.courses.map((c) => <option key={c.slug} value={c.slug}>{[c.code, c.name].filter(Boolean).join(" ")}</option>)}</select>
       </Label>
+      {/* // rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): fixed editorial display; no configurable value. */}
+      <Label text="SEO title"><input maxLength={70} className={input} value={a.seo_title??""} onChange={e=>set("seo_title",e.target.value)}/></Label>
+      {/* // rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): fixed editorial display; no configurable value. */}
+      <Label text="SEO description"><input maxLength={160} className={input} value={a.seo_description??""} onChange={e=>set("seo_description",e.target.value)}/></Label>
+      {/* // rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): fixed editorial display; no configurable value. */}
+      <Label text="SEO keywords"><input maxLength={800} className={input} value={a.seo_keywords??""} onChange={e=>set("seo_keywords",e.target.value)}/></Label>
       <button type="button" className={primary} disabled={busy || (a.title ?? "").trim().length < 3} title={(a.title ?? "").trim().length < 3 ? "Give the article a title." : undefined} onClick={() => onSave(a)} data-testid="article-save">Save</button>
       <p className="text-xs text-foreground-600">Saving keeps the article as it is on the website. Publish it, or take it off, from the list.</p>
     </div>
@@ -67,6 +76,7 @@ function ArticleForm({ article, content, busy, onSave }: { article: Partial<Admi
 
 export function ArticlesTab({ open, setOpen, run, busy }: TabProps) {
   const content = useContent();
+  const [blogMonth,setBlogMonth]=useState(()=>monthStart(melbourneDay()));
   if (!content) return <p className="text-sm text-foreground-600">Loading the articles…</p>;
   // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
   const editing: Partial<AdminArticle> | undefined = open === "article:new" ? {} : open?.startsWith("article:") ? content.articles.find((a) => a.id === open.slice(8)) : undefined;
@@ -75,6 +85,12 @@ export function ArticlesTab({ open, setOpen, run, busy }: TabProps) {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-sm text-foreground-700">News and blog articles for the website. An article is a draft until a person publishes it. Published articles show on the News page and in any News section, newest first.</p>
         <button type="button" className={primary} onClick={() => setOpen("article:new")} data-testid="article-new">New article</button>
+      </div>
+      <div className="mb-4 rounded-xl border border-background-200 bg-white p-3">
+        {/* // rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): fixed editorial display; no configurable value. */}
+        <div className="mb-2 flex items-center justify-between"><button type="button" className={small} onClick={()=>setBlogMonth(m=>moveMonth(m,-1))}>Previous</button><strong>{new Date(blogMonth+"T12:00:00Z").toLocaleDateString("en-AU",{month:"long",year:"numeric",timeZone:"UTC"})} · Scheduled articles</strong><button type="button" className={small} onClick={()=>setBlogMonth(m=>moveMonth(m,1))}>Next</button></div>
+        {/* // rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): fixed editorial display; no configurable value. */}
+        <div className="grid grid-cols-7 gap-1 text-xs">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(w=><span key={w}>{w}</span>)}{Array.from({length:(new Date(blogMonth+"T12:00:00Z").getUTCDay()+6)%7},(_,i)=><span key={"empty-"+i}/>)}{Array.from({length:Number(monthEnd(blogMonth).slice(-2))},(_,i)=>addDays(blogMonth,i)).map(date=><div key={date} className="min-h-12 rounded border p-1"><b>{Number(date.slice(-2))}</b>{content.articles.filter(a=>a.blog_publish_at&&melbourneDay(new Date(a.blog_publish_at))===date).map(a=><button className="block w-full truncate text-left text-primary-700" key={a.id} onClick={()=>setOpen("article:"+a.id)}>{a.title}</button>)}</div>)}</div>
       </div>
       {content.articles.length ? (
         <div className="overflow-x-auto rounded-xl border border-background-200 bg-white">
@@ -87,7 +103,7 @@ export function ArticlesTab({ open, setOpen, run, busy }: TabProps) {
                   <td className="px-4 py-2.5"><b className="block text-foreground-950">{a.title}</b><span className="text-xs text-foreground-600">/news/{a.slug} · changed {day(a.updated_at)}{a.updated_by ? ` by ${a.updated_by}` : ""}</span></td>
                   <td className="px-4 py-2.5 text-foreground-800">{a.topic}</td>
                   {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
-                  <td className="px-4 py-2.5">{a.status === "published" ? chip("green", "Published") : chip("amber", "Draft")}</td>
+                  <td className="px-4 py-2.5">{a.status === "published" ? chip("green", "Published") : chip("amber", a.blog_publish_at?"Scheduled":"Draft")}</td>
                   <td className="px-4 py-2.5"><span className="flex flex-wrap gap-1.5">
                     <button type="button" className={small} onClick={() => setOpen(`article:${a.id}`)} data-testid={`article-edit-${a.slug}`}>Edit</button>
                     {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}

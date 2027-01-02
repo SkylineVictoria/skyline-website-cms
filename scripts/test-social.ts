@@ -1,5 +1,6 @@
 // SOCIAL: the posting worker and the sign-ins against a pretend platform (no real call is ever made).
 import assert from "node:assert/strict";
+import { monthStart, monthEnd, moveMonth } from "../src/pages/admin/social/days";
 import { runWork, type Work } from "../supabase/functions/_shared/social/work";
 import { findAccounts, platformsFor } from "../supabase/functions/_shared/social/platforms";
 import { answerReview, readReviews, runReviews, unanswerReview } from "../supabase/functions/_shared/social/google";
@@ -17,7 +18,15 @@ import { gaps, runMaker, VISA, type Context } from "../supabase/functions/_share
 import { readNumbers, runInsights } from "../supabase/functions/_shared/social/insights";
 import { handleEnquiry } from "../supabase/functions/social-enquiry/core";
 import { authorizeUrl, exchange, oauthConfig, oauthProviders, refreshToken } from "../supabase/functions/_shared/integrations/oauth";
+import { generateMotion } from "../supabase/functions/_shared/social/motion";
+import { generateVisual, isScene } from "../supabase/functions/_shared/social/visual";
 let n = 0; const test = async (name: string, f: () => Promise<void> | void) => { try { await f(); n++; } catch (e) { console.error(`FAIL ${name}\n`, e); process.exitCode = 1; } };
+await test("planner month boundaries", () => {
+  assert.equal(monthStart("2027-01-31"), "2027-01-01");
+  assert.equal(monthEnd("2028-02-15"), "2028-02-29");
+  assert.equal(moveMonth("2026-12-31", 1), "2027-01-01");
+  assert.equal(moveMonth("2027-01-01", -1), "2026-12-01");
+});
 type Hit = { url: string; method: string; body: string; headers: Record<string, string> };
 type Answer = { status?: number; body?: unknown; headers?: Record<string, string> } | "lost";
 /** A pretend platform: the first rule whose words are in "METHOD address" answers; an unknown address fails the test. */
@@ -179,5 +188,69 @@ await test("every platform: a sign-in that ended marks the account, and 'stop' s
 await test("the video: three seconds for each line, and the last picture stays", () => { assert.equal(filmSeconds({ look: "orange", scenes: [{ text: "a" }, { text: "b" }, { text: "c" }] }), 9); assert.deepEqual(sceneAt(3, 0), { index: 0, at: 0 }); assert.equal(sceneAt(3, 2.99).index, 0); assert.deepEqual(sceneAt(3, 3), { index: 1, at: 0 }); assert.equal(sceneAt(3, 9).index, 2); assert.equal(sceneAt(0, 1).index, 0);
   const parts = Array.from({ length: 9 * FILM.fps }, (_, i) => sceneAt(3, i / FILM.fps).index); assert.deepEqual([0, 1, 2].map((p) => parts.filter((x) => x === p).length), [90, 90, 90]); });
 await test("a [gap] in a video line stops the video, not the poster", () => { const d = firstDraft("tip", ["Check your oil", "Read the book", "Call us"])!; assert.equal(filmGap(d), false); const g = { ...d, scenes: ["Check your oil", "On [date]", "Call us"] }; assert.equal(filmGap(g), true); assert.equal(hasGap(g), false); });
+
+await test("AI backgrounds use only fixed scenes and validate image responses", async () => {
+  assert.equal(isScene("workshop"), true);
+  assert.equal(isScene("constructor"), false);
+  assert.equal(isScene("student name"), false);
+  const jpg = "/9j/AA==";
+  const mock = (async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    assert.match(body.prompt, /unoccupied vocational automotive workshop/);
+    assert.equal(body.n, 1);
+    assert.equal(body.model, "mock");
+    return new Response(JSON.stringify({ data: [{ b64_json: jpg }] }));
+  }) as typeof fetch;
+  assert.equal(await generateVisual("workshop", "fake", "mock", mock), jpg);
+  await assert.rejects(generateVisual("workshop", "fake", "mock", (async () => new Response(JSON.stringify({ data: [{ b64_json: "YWJj" }] }))) as typeof fetch));
+});
+const slides = [{ path: "main/media/one.jpg", alt: "One" }, { path: "main/media/two.jpg", alt: "Two" }];
+await test("Facebook carousel uploads unpublished children, then sends one feed post in order", async () => {
+  const p = pretend([["/photos", [{ body: { id: "one" } }, { body: { id: "two" } }]], ["/feed", { body: { id: "post" } }], ["?fields=", { body: {} }]]);
+  const r = await drive(work({ kind: "carousel", media: image, slides }), p.request);
+  assert.equal(r.result, "posted");
+  assert.equal(new URLSearchParams(p.hits[0].body).get("published"), "false");
+  const form = new URLSearchParams(p.hits[2].body);
+  assert.equal(form.get("attached_media[0]"), '{"media_fbid":"one"}');
+  assert.equal(form.get("attached_media[1]"), '{"media_fbid":"two"}');
+});
+await test("Instagram carousel creates ordered children and one parent before publishing", async () => {
+  const p = pretend([["POST https://graph.facebook.com/v24.0/101/media", [{ body: { id: "one" } }, { body: { id: "two" } }, { body: { id: "parent" } }, { body: { id: "post" } }]], ["status_code", { body: { status_code: "FINISHED" } }], ["permalink", { body: {} }]]);
+  const r = await drive(work({ kind: "carousel", platform: "instagram", media: image, slides }), p.request);
+  assert.equal(r.result, "posted");
+  assert.equal(new URLSearchParams(p.hits[0].body).get("is_carousel_item"), "true");
+  assert.equal(new URLSearchParams(p.hits[2].body).get("children"), "one,two");
+  assert.equal(new URLSearchParams(p.hits[4].body).get("creation_id"), "parent");
+});
+await test("Carousel cannot publish when stopped and unsupported platforms never receive a cover-only post", async () => {
+  const p = pretend([["/photos", { body: { id: "one" } }]]);
+  assert.equal((await drive(work({ kind: "carousel", media: image, slides }), p.request, false)).result, "stopped");
+  assert.equal(p.hits.length, 2);
+  const none = pretend([]);
+  assert.equal((await drive(work({ kind: "carousel", media: image, slides, platform: "linkedin" }), none.request)).result, "failed");
+  assert.equal(none.hits.length, 0);
+});
+await test("Motion sends fixed fictional prompts and rejects invalid outputs", async () => {
+  const bytes = btoa("\0\0\0\x18ftypmp42");
+  const mock = (async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    assert.match(body.input, /no audio, speech or music/);
+    assert.equal(body.response_format.duration, "3s");
+    return new Response(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "video", mime_type: "video/mp4", data: bytes }] }] }));
+  }) as typeof fetch;
+  assert.equal(await generateMotion("workshop", "fake", "mock", mock), bytes);
+  await assert.rejects(generateMotion("workshop", "fake", "mock", (async () => new Response(JSON.stringify({ output_video: { data: btoa("not video") } }))) as typeof fetch));
+});
+
+await test("Blog structured draft rejects external links and incomplete captions", async () => {
+  const { validateBlog, writeBlog } = await import("../supabase/functions/_shared/social/blog");
+  const c = { words: {topic:"Study"}, brand: {}, article:"", links:[{title:"About",path:"/about"}], courses:[] };
+  const raw = {title:"Study", seoTitle:"Study",seoDescription:"Learn more",slug:"Study Guide",keywords:["study"],intro:"Introduction",sections:[{heading:"A topic",paragraphs:["A useful paragraph"]}],links:["/about","https://evil.invalid","/admin"],topics:["Next"],captions:["a","b","c","d","e"]};
+  const checked=validateBlog(raw,c);
+  assert.equal(checked.slug,"study-guide"); assert.deepEqual(checked.links,["/about"]);
+  assert.throws(()=>validateBlog({...raw,captions:["a"]},c));
+  await assert.rejects(()=>writeBlog(c,async()=>raw,async()=>"prohibited claim"));
+  assert.equal((await writeBlog(c,async()=>raw,async()=>null)).title,"Study");
+});
 
 console.log(`Social: ${n} checks passed.`);

@@ -8,9 +8,10 @@ import { saveFile } from "@/lib/certificateIssue";
 import { FILM, videoFile } from "@/lib/socialVideo";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Select, TextInput } from "@/pages/admin/components/ui";
-import { invoke, messageOf, social, type Brand, type Look, type SocialRole } from "./api";
+import { invoke, messageOf, social, type BlogSource, type Brand, type Look, type SocialRole } from "./api";
 import { Btn, input, Loading, LOOKS, Note, Panel, Problem } from "./kit";
 import { addDays, addMedia, clock, dayName, fileUrl, melbourneDay, PLATFORMS, platform, putFile, videoSize, type Account, type Line, type PlatformId, type Post } from "./model";
+import Visual from "./Visual";
 import { FilmLines, FilmView } from "./Film";
 import { useFilm } from "./useFilm";
 import Permissions from "./Permissions";
@@ -22,11 +23,11 @@ type Words = Pick<Post, "title" | "body" | "bigWords" | "look" | "alt" | "firstC
 /** The tapped link brings the person here and the lead keeps which post it came from. */
 const ENQUIRE = "https://skyline-website-cms.vercel.app/enquire";
 const EMPTY: Words = { title: "", body: "", bigWords: "", look: "orange", alt: "", firstComment: "", linkUrl: null, courseId: null, people: null, permissionIds: [], overrides: {}, platforms: [], shape: "4:5", photo: null, video: null, film: null };
-const BLANK: Line[] = [{ text: "" }, { text: "" }, { text: "" }], startOf = (kind: Post["kind"]): Words => (kind === "short" ? { ...EMPTY, film: BLANK } : EMPTY);
+const BLANK: Line[] = [{ text: "" }, { text: "" }, { text: "" }], startOf = (kind: Exclude<Post["kind"], "carousel">): Words => (kind === "short" ? { ...EMPTY, film: BLANK } : EMPTY);
 const madeKey = (look: Look, film: Line[]) => JSON.stringify([look, ...film.map((l) => [l.text.trim(), l.path ?? ""])]);
 const KEY = { post: "social-post-draft", short: "social-short-draft" };
-const kept = (kind: Post["kind"], id: string): Words | null => { try { const w = JSON.parse(window.localStorage.getItem(KEY[kind]) ?? "null") as Words | null; return w && (w.id ?? "") === id ? { ...startOf(kind), ...w, ...(w.video && !w.film ? { film: null } : {}) } : null; } catch { return null; } };
-const keep = (kind: Post["kind"], w: Words | null) => { try { if (w) window.localStorage.setItem(KEY[kind], JSON.stringify(w)); else window.localStorage.removeItem(KEY[kind]); } catch { /* private mode: not kept */ } };
+const kept = (kind: Exclude<Post["kind"], "carousel">, id: string): Words | null => { try { const w = JSON.parse(window.localStorage.getItem(KEY[kind]) ?? "null") as Words | null; return w && (w.id ?? "") === id ? { ...startOf(kind), ...w, ...(w.video && !w.film ? { film: null } : {}) } : null; } catch { return null; } };
+const keep = (kind: Exclude<Post["kind"], "carousel">, w: Words | null) => { try { if (w) window.localStorage.setItem(KEY[kind], JSON.stringify(w)); else window.localStorage.removeItem(KEY[kind]); } catch { /* private mode: not kept */ } };
 /** The smaller words of the picture (from Ask me) are kept in the first line of the post, so the [gap] check reads them too. */
 const small = (t: string | undefined) => { const [detail, next = ""] = (t ?? "").split("\n"); return t ? { detail, next } : {}; };
 const filmOf = (p: Post): Pick<Words, "film" | "madeOf"> => { if (p.kind !== "short") return { film: null }; const film = p.lines.some((l) => l.text || l.path) ? p.lines : null; return film ? { film, ...(p.media ? { madeOf: madeKey(p.look, film) } : {}) } : { film: p.media ? null : BLANK }; };
@@ -34,7 +35,7 @@ const fromPost = (p: Post): Words => ({ ...EMPTY, ...p, ...(p.kind === "post" ? 
 
 /** Create › Post: the words, the picture and the places on the left; each place as it will look on the right. */
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
-export default function PostEditor({ role, kind }: { role: SocialRole; kind: Post["kind"] }) {
+export default function PostEditor({ role, kind }: { role: SocialRole; kind: Exclude<Post["kind"], "carousel"> }) {
   const short = kind === "short", places = PLATFORMS.filter((p) => !short || p.short);
   const [params, setParams] = useSearchParams(), postId = params.get("post") ?? "", day = params.get("day");
   const inst = useInstitution();
@@ -93,6 +94,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
         <label className="block text-sm font-semibold">Message<textarea rows={6} className={input} value={w.body} onChange={(e) => set({ body: e.target.value })} placeholder="What do you want to say?" data-testid="post-body" /></label>
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn kind="quiet" icon="ri-hashtag" data-testid="add-hashtags" disabled={!brand.hashtags.length} title={brand.hashtags.length ? undefined : "Add your usual hashtags in Accounts › Brand kit"} onClick={() => { const add = brand.hashtags.filter((h) => !w.body.toLowerCase().includes(h.toLowerCase())); if (add.length) set({ body: `${w.body.trim()}\n\n${add.join(" ")}`.trim() }); }}>Add hashtags</Btn>
+          {params.get("blog") && !postId && <Btn kind="quiet" disabled={!!busy} onClick={()=>void run("blog",async()=>{const src=await social<BlogSource>("cms_blog_source",{p_id:params.get("blog")});if((w.body||w.bigWords)&&!window.confirm("Replace the current words with the blog summary?"))return;set({title:src.title.slice(0,100),body:src.caption||src.title,bigWords:src.title.slice(0,120),linkUrl:src.link,people:null,...(short?{film:[{text:src.title},...src.headings.map(text=>({text})),{text:"Read the full article on our website"}],video:null,madeOf:undefined}: {})});})}>Import blog summary</Btn>}
           <Btn kind="quiet" icon="ri-link" data-testid="add-link" onClick={() => set({ linkUrl: w.linkUrl === null ? course ? `${window.location.origin}/courses/${course.slug}` : "https://" : null })}>{w.linkUrl === null ? "Add tracked link" : "Take the link out"}</Btn>
           <Btn kind="quiet" icon="ri-magic-line" data-testid="post-rewrite" disabled={!!busy || !w.body.trim()} onClick={() => void run("rewrite", async () => { const old = w.body, r = await invoke<{ body: string }>("social-maker", { action: "rewrite", words: { message: old } }); setBefore(old); set({ body: r.body }); })}>{busy === "rewrite" ? "Writing…" : "Rewrite with AI"}</Btn>{before !== null ? <Btn kind="quiet" icon="ri-arrow-go-back-line" data-testid="post-unwrite" onClick={() => { set({ body: before }); setBefore(null); }}>Put my words back</Btn> : null}</div>
         {w.linkUrl !== null ? <div className="mt-3"><label className="block text-sm font-semibold">Where the link goes<input className={input} value={w.linkUrl} onChange={(e) => set({ linkUrl: e.target.value })} data-testid="link-url" /><span className="font-normal text-[#55595E]">Skyline counts the taps for each place.</span></label><Btn kind="quiet" className="mt-2" data-testid="link-enquire" onClick={() => set({ linkUrl: ENQUIRE })}>Use our enquiry page</Btn></div> : null}
@@ -100,12 +102,14 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
       </Panel>
       <Panel title={short ? "Your video" : "Picture or video"}>
         {short ? <><div role="group" aria-label="Which video" className="mb-3 inline-flex flex-wrap gap-1 rounded-2xl bg-[#ECEEF0] p-1">{([["film", "From three lines"], ["own", "Own video"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={(id === "film") === !!w.film} data-testid={`short-${id}`} disabled={!!busy} onClick={() => { if ((id === "film") === !!w.film) return; const back = spare.current; spare.current = { film: w.film, video: w.video, madeOf: w.madeOf }; set(back ?? { film: id === "film" ? BLANK : null, video: null, madeOf: undefined }); }} className={`min-h-[44px] rounded-xl px-3 font-semibold ${(id === "film") === !!w.film ? "bg-[#23282D] text-white" : ""}`}>{label}</button>)}</div>
-          {w.film ? <FilmLines lines={w.film} busy={busy} set={(film) => set({ film })} add={(n, f) => void run(n, f)} /> : <p className="m-0 text-[#55595E]">A finished tall video, 3 to 90 seconds, MP4.</p>}{w.film ? <p className="m-0 mt-3 text-sm text-[#55595E]">Each line shows for 3 seconds. The video has no sound.</p> : null}{w.film ? <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Colour">{swatches}</div> : null}</> : <>
+          {/* // rule-policy: security social 2027-01-02 owner (SOCIAL-WORKSPACE): media generation requires approver or admin. */}
+          {w.film ? <FilmLines allowAI={role !== "writer" && !out} lines={w.film} busy={busy} set={(film) => set({ film, alt: "" })} add={(n, f) => void run(n, f)} /> : <p className="m-0 text-[#55595E]">A finished tall video, 3 to 90 seconds, MP4.</p>}{w.film ? <p className="m-0 mt-3 text-sm text-[#55595E]">Each line shows for 3 seconds. The video has no sound.</p> : null}{w.film ? <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Colour">{swatches}</div> : null}</> : <>
         {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value. */}
         <label className="block text-sm font-semibold">Big words for the picture<input className={input} maxLength={120} disabled={!!w.video} value={w.bigWords} onChange={(e) => set({ bigWords: e.target.value })} placeholder="Check your oil before a long drive" data-testid="post-words" /></label>
         {w.detail !== undefined ? <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block text-sm font-semibold">Smaller words<input className={input} maxLength={110} disabled={!!w.video} value={w.detail} onChange={(e) => set({ detail: e.target.value })} data-testid="post-detail" /></label><label className="block text-sm font-semibold">What to do next<input className={input} maxLength={32} disabled={!!w.video} value={w.next ?? ""} onChange={(e) => set({ next: e.target.value })} data-testid="post-next" /></label></div> : null}
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Colour">{swatches}
           <span className="mx-1 w-px bg-[#C9CDD1]" />{(["4:5", "1:1", "16:9"] as Shape[]).map((s) => <button key={s} type="button" disabled={!!w.video} aria-pressed={w.shape === s} onClick={() => set({ shape: s })} className={`min-h-[44px] rounded-xl px-3 font-semibold disabled:opacity-40 ${w.shape === s ? "bg-[#23282D] text-white" : "bg-[#ECEEF0]"}`}>{SHAPES[s].label}</button>)}</div></>}
+        {!short && role !== "writer" && !out ? <Visual disabled={!!busy} run={(job) => void run("ai-image", job)} onImage={(path) => set({ photo: path, video: null, alt: "" })} /> : null}
         {w.film ? null : <div className="mt-3 flex flex-wrap items-center gap-2"><label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#8A9097] px-4 font-semibold focus-within:outline focus-within:outline-2"><i className="ri-image-add-line" aria-hidden="true" />{busy === "file" ? "Adding…" : short ? w.video ? "Choose another video" : "Upload a video" : "Own photo or video"}<input type="file" className="sr-only" accept={short ? "video/mp4" : "image/jpeg,image/png,video/mp4"} data-testid="post-file" disabled={!!busy} onChange={(e) => { void addFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
           {w.photo || w.video ? <Btn kind="quiet" onClick={() => set({ photo: null, video: null })}>Take it out</Btn> : null}</div>}
         {poster || w.video || w.film ? <label className="mt-3 block text-sm font-semibold">{short ? "Video description" : "Picture description"}<input className={input} value={w.alt} onChange={(e) => set({ alt: e.target.value })} placeholder="A trainer checks the oil of a white car" data-testid="post-alt" /><span className="font-normal text-[#55595E]">For people who cannot see it.</span></label> : null}

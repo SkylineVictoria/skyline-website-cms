@@ -23,10 +23,10 @@ export const STATUS: Record<Status, { label: string; tone: string }> = {
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
   draft: { label: "Draft", tone: "bg-[#ECEEF0] text-[#23282D]" }, waiting: { label: "Waiting for approval", tone: "bg-amber-100 text-amber-950" }, scheduled: { label: "Scheduled", tone: "bg-sky-100 text-sky-950" }, posting: { label: "Going out", tone: "bg-sky-100 text-sky-950" },
   posted: { label: "Posted", tone: "bg-emerald-100 text-emerald-950" }, failed: { label: "Failed", tone: "bg-red-100 text-red-900" }, cancelled: { label: "Cancelled", tone: "bg-[#ECEEF0] text-[#23282D]" } };
-export interface Line { text: string; path?: string; kind?: "image" | "video"; shape?: string; mediaId?: string }
+export interface Line { text: string; path?: string; kind?: "image" | "video"; shape?: string; mediaId?: string; alt?: string; detail?: string; background?: string }
 export interface Target { platform: PlatformId; state: string; url: string | null; error: string | null; postedAt: string | null; account: string | null; clicks: number }
 export interface Media { id: string; path: string; kind: "image" | "video"; width: number | null; height: number | null; seconds: number | null }
-export interface Post { id: string; kind: "post" | "short"; title: string; body: string; bigWords: string; look: Look; alt: string; firstComment: string; lines: Line[]; courseId: string | null; linkUrl: string | null; people: "none" | "yes" | null; permissionIds: string[];
+export interface Post { id: string; kind: "post" | "short" | "carousel"; title: string; body: string; bigWords: string; look: Look; alt: string; firstComment: string; lines: Line[]; courseId: string | null; linkUrl: string | null; people: "none" | "yes" | null; permissionIds: string[];
   overrides: Record<string, string>; platforms: PlatformId[]; status: Status; goAt: string | null; day: string | null; time: string | null; version: number; note: string | null; campaign?: string | null; by: string | null; media: Media | null; targets: Target[];
   problems?: string[]; texts?: Record<string, string>; history?: { at: string; by: string | null; action: string; detail: Record<string, unknown> }[] }
 export interface Permission { id: string; name: string; under18: boolean; guardian: string | null; givenOn: string; takenBackAt: string | null; path: string; live: number }

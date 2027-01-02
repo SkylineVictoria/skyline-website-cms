@@ -148,5 +148,35 @@
     "migration": "supabase/migrations/20261208110000_suggest_week_parallel_auto.sql",
     "enforcement": "supabase/migrations/20261208110000_suggest_week_parallel_auto.sql",
     "test": "supabase/tests/continuous_enrolment.sql"
+  },
+  "website.social_timer_enabled": {
+    "menu": "social-automation",
+    "migration": "supabase/migrations/20270102120000_social_automation_media.sql",
+    "enforcement": "supabase/migrations/20270102120000_social_automation_media.sql",
+    "test": "supabase/tests/social.sql"
+  },
+  "website.social_image_monthly_limit": {
+    "menu": "social-automation",
+    "migration": "supabase/migrations/20270102120000_social_automation_media.sql",
+    "enforcement": "supabase/migrations/20270102120000_social_automation_media.sql",
+    "test": "supabase/tests/social.sql"
+  },
+  "website.social_auto_fill_weeks": {
+    "menu": "social-automation",
+    "migration": "supabase/migrations/20270102140000_social_auto_fill.sql",
+    "enforcement": "supabase/migrations/20270102140000_social_auto_fill.sql",
+    "test": "supabase/tests/social.sql"
+  },
+  "website.social_motion_monthly_limit": {
+    "menu": "social-automation",
+    "migration": "supabase/migrations/20270102150000_social_motion.sql",
+    "enforcement": "supabase/migrations/20270102150000_social_motion.sql",
+    "test": "supabase/tests/social.sql"
+  },
+  "website.blog_timer_enabled": {
+    "menu": "social-automation",
+    "migration": "supabase/migrations/20270102160000_cms_blog_studio.sql",
+    "enforcement": "supabase/migrations/20270102160000_cms_blog_studio.sql",
+    "test": "supabase/tests/social.sql"
   }
 }

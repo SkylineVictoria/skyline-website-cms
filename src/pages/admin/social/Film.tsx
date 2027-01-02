@@ -1,3 +1,4 @@
+import Visual from "./Visual";
 import { useEffect, useRef, useState } from "react";
 import type { Institution } from "@/lib/digitalId";
 import { logoOf } from "@/lib/socialPoster";
@@ -27,12 +28,13 @@ export function FilmView({ film, inst, still = false }: { film: Film; inst: Inst
 
 const fileButton = "inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#8A9097] px-3 text-sm font-semibold focus-within:outline focus-within:outline-2";
 /** The lines of a Short: words, and a photo or a clip for each. */
-export function FilmLines({ lines, set, busy, add }: { lines: Line[]; set: (l: Line[]) => void; busy: string; add: (name: string, f: () => Promise<void>) => void }) {
+export function FilmLines({ lines, set, busy, add, allowAI }: { allowAI?: boolean; lines: Line[]; set: (l: Line[]) => void; busy: string; add: (name: string, f: () => Promise<void>) => void }) {
   const now = useRef(lines); now.current = lines;
   const put = (i: number, p: Partial<Line>) => set(now.current.map((l, n) => (n === i ? { ...l, ...p } : l)));
   const file = (i: number, f: File | undefined) => { if (f) add(`line-${i}`, async () => { const kind = f.type.startsWith("video") ? "video" as const : "image" as const; if (kind === "video") await videoSize(f); put(i, { path: await putFile(f, "media"), kind }); }); };
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   return <ol className="m-0 list-none space-y-4 p-0">{lines.map((l, i) => <li key={i}><label className="block text-sm font-semibold">Line {i + 1}<input className={input} maxLength={60} value={l.text} placeholder={["Check your oil", "Pull the stick, wipe it, look", "Ask us a question", "Call us"][i]} onChange={(e) => put(i, { text: e.target.value })} data-testid={`line-${i}`} /></label>
     <div className="mt-2 flex flex-wrap items-center gap-2"><label className={fileButton}><i className={l.path ? l.kind === "video" ? "ri-film-line" : "ri-image-line" : "ri-image-add-line"} aria-hidden="true" />{busy === `line-${i}` ? "Adding…" : l.path ? l.kind === "video" ? "Change the clip" : "Change the photo" : "Add a photo or clip"}<input type="file" className="sr-only" accept="image/jpeg,image/png,video/mp4" disabled={!!busy} data-testid={`line-file-${i}`} onChange={(e) => { file(i, e.target.files?.[0]); e.target.value = ""; }} /></label>
-      {l.path ? <Btn kind="quiet" data-testid={`line-out-${i}`} onClick={() => put(i, { path: undefined, kind: undefined })}>Take it out</Btn> : null}</div></li>)}</ol>;
+      {/* // rule-policy: security social 2027-01-02 owner (SOCIAL-WORKSPACE): paid generation is available only to approvers or admins. */}
+      {l.path ? <Btn kind="quiet" data-testid={`line-out-${i}`} onClick={() => put(i, { path: undefined, kind: undefined })}>Take it out</Btn> : null}</div>{allowAI ? <Visual disabled={!!busy} run={(job) => add(`ai-line-${i}`, job)} onImage={(path) => put(i, { path, kind: "image" })} onVideo={(path) => put(i, { path, kind: "video" })} /> : null}</li>)}</ol>;
 }

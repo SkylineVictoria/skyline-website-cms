@@ -16,6 +16,17 @@ async function address(t: Tools, id: string, field: string): Promise<string | un
 
 export const facebook: Platform = async (w, t) => {
   const page = w.account!.externalId, name = 'Facebook';
+  if (w.kind === 'carousel') {
+    const fields: Record<string, string> = { message: w.text };
+    for (const [i, slide] of w.slides!.entries()) {
+      // Upload unpublished photos only before the lease-protected send.
+      const r = await call(t.request, `${GRAPH}/${page}/photos`, form(t, { url: await t.fileUrl(slide.path), published: 'false', alt_text_custom: slide.alt }), name, 10000);
+      fields[`attached_media[${i}]`] = JSON.stringify({ media_fbid: must(r.body.id, name) });
+    }
+    if (!await t.go()) throw new Stopped();
+    const id = must((await call(t.request, `${GRAPH}/${page}/feed`, form(t, fields), name)).body.id, name);
+    return { id, url: await address(t, id, 'permalink_url') ?? `https://www.facebook.com/${id}`, note: await comment(w, t, id, name) };
+  }
   if (w.media?.kind === 'video' && w.kind === 'short') {
     // a Reel: open the upload, let Facebook fetch the file (nothing is out yet), then publish
     let id = w.container;
@@ -46,8 +57,16 @@ export const instagram: Platform = async (w, t) => {
   const me = w.account!.externalId, name = 'Instagram'; if (!w.media) throw new Refused('Instagram needs a picture or a video.');
   let box = w.container;
   if (!box) {
+    if (w.kind === 'carousel') {
+      const children: string[] = [];
+      for (const slide of w.slides!) {
+        children.push(must((await call(t.request, `${GRAPH}/${me}/media`, form(t, { image_url: await t.fileUrl(slide.path), is_carousel_item: 'true', alt_text: slide.alt }), name, 10000)).body.id, name));
+      }
+      box = must((await call(t.request, `${GRAPH}/${me}/media`, form(t, { media_type: 'CAROUSEL', children: children.join(','), caption: w.text }), name, 15000)).body.id, name);
+    } else {
     const file = await t.fileUrl();
     box = must((await call(t.request, `${GRAPH}/${me}/media`, form(t, w.media.kind === 'image' ? { image_url: file, caption: w.text, alt_text: w.alt } : { media_type: 'REELS', video_url: file, caption: w.text, share_to_feed: 'true' }), name, 60000)).body.id, name);
+    }
   }
   for (let i = 0; ; i++) {
     // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.

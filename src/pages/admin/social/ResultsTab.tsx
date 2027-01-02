@@ -27,7 +27,7 @@ export default function ResultsTab() {
       <p className="m-0 text-sm text-[#55595E]" data-testid="results-days">{words}</p>
       <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{tiles(r).map(([k, label, value]) => <div key={k} className="rounded-[20px] bg-white p-4" data-testid={`tile-${k}`}><dt className="text-sm text-[#55595E]">{label}</dt><dd className="m-0 mt-1 font-heading text-xl font-bold text-[#23282D]">{value}</dd></div>)}</dl>
       {nothing(r) ? <Empty icon="ri-bar-chart-2-line" title="Nothing to count yet" note="Results show here after the first post or lead." /> : <>
-        <div className="grid items-start gap-4 lg:grid-cols-2"><Places r={r} /><Best r={r} /></div><Times r={r} /></>}</div>}
+        <div className="grid items-start gap-4 lg:grid-cols-2"><Places r={r} /><Best r={r} /></div><Times r={r} /><Recommendations r={r} /></>}</div>}
   </div>;
 }
 function Places({ r }: { r: Results }) {
@@ -49,4 +49,13 @@ function Times({ r }: { r: Results }) {
     <table className="w-full table-fixed border-separate border-spacing-0.5 text-center text-sm"><thead><tr><th className="w-14 sm:w-32"><span className="sr-only">Time</span></th>{WEEK.map((d) => <th key={d} scope="col" className="pb-1 text-xs font-semibold sm:text-sm">{d}</th>)}</tr></thead>
       <tbody>{BLOCKS.map((h) => <tr key={h}><th scope="row" className="text-left text-xs font-normal text-[#55595E]"><span className="sm:hidden">{block(h).split(" to ")[0]}</span><span className="hidden sm:inline">{block(h)}</span></th>{WEEK.map((d, i) => { const n = at.get(`${i + 1}-${h}`) ?? 0; return <td key={d} title={`${d}, ${block(h)}: ${n}`}
         className="h-9 rounded font-semibold text-[#23282D]" style={{ backgroundColor: n ? `rgba(245,130,32,${0.25 + (0.75 * n) / top})` : "#ECEEF0" }}>{n || <span className="sr-only">0</span>}</td>; })}</tr>)}</tbody></table> : null}</Panel>;
+}
+
+function Recommendations({ r }: { r: Results }) {
+  const top = [...r.platforms].filter((p) => p.leads > 0).sort((a, b) => b.leads - a.leads)[0];
+  const timing = busiest(r);
+  return <Panel title="Planning recommendations" note="Based on observed activity in this period, not a prediction.">
+    {top ? <p>Test another campaign on <strong>{placeOf(top.platform).label}</strong>, which generated {some(top.leads, "lead")} in this period.</p> : <p>Try a tracked enquiry link so you can compare lead sources.</p>}
+    {timing ? <p>{timing} Test a scheduled post in this window using Melbourne time.</p> : <p>Collect audience activity before choosing a posting window.</p>}
+  </Panel>;
 }

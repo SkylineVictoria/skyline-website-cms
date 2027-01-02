@@ -467,6 +467,12 @@ select is(public.social_fill(1)->>'made', '0', 'FILL: pressing again adds nothin
 select pg_temp.lib(7, '{"reuse":"once"}'), pg_temp.lib(8, jsonb_build_object('stop', 'date', 'stopOn', pg_temp.day(-1))), pg_temp.lib(9, '{"stop":"times","stopTimes":1}');
 select is(pg_temp.why(8), 'Its last day has passed.', 'LIBRARY: it stops on its date');
 select is(public.social_fill(1)->>'made', '2', 'FILL: the two new posts fill two empty times');
+select pg_temp.lib(10, '{"reuse":"once"}');
+reset role;
+select is(skyline_private.social_fill_core(null, 1, true)->>'made', '1', 'AUTO FILL: shared engine creates a system draft');
+select is(skyline_private.social_fill_core(null, 1, true)->>'made', '0', 'AUTO FILL: repeat is idempotent');
+select ok(exists(select 1 from public.social_posts where library_id = '5c000000-0000-0000-0000-000000000810' and status = 'draft' and approved_version is null and created_by is null and created_by_name = 'Social automation'), 'AUTO FILL: no fabricated approver, no automatic approval');
+select pg_temp.be(2);
 select is(pg_temp.why(7), 'Used once.', 'LIBRARY: once is once'); select is(pg_temp.why(9), 'Used 1 times.', 'LIBRARY: it stops after its number of times');
 select ok((public.social_fill(8)->>'made')::int between 2 and 3, 'FILL: over eight weeks only the endless post comes back, 14 days apart');
 reset role; select ok((select min(g) >= interval '14 days' from (select slot_at - lag(slot_at) over (order by slot_at) g from public.social_posts where library_id = '5c000000-0000-0000-0000-000000000801') z where g is not null), 'FILL: never sooner than 14 days');
@@ -579,6 +585,62 @@ select is((select string_agg(right(student_id::text, 1) || outcome, ',' order by
 select is((select count(*)::integer from public.notification_deliveries where event = 'ops_social_review' and recipient_email = 'zzdone1@example.invalid' and body like '%https://g.example.invalid/review%' and body like '%/stop/%'), 1, 'ASK A REVIEW: one email with the review place and a stop link');
 select public.social_stop((select stop_code from public.social_review_asks where outcome = 'sent')); select ok(exists (select 1 from public.social_stops where contact_hash = skyline_private.social_hash('zzdone1@example.invalid')), 'ASK A REVIEW: stop is stop everywhere');
 
+-- SOCIAL-WORKSPACE: safe default and role boundaries without calling any provider.
+reset role;
+select is(skyline_private.social_timer_allowed(), false, 'website.social_timer_enabled defaults to paused');
+select is(skyline_private.social_image_limit(), 0, 'website.social_image_monthly_limit defaults to no spending');
+select ok(exists(select 1 from public.system_tick_tasks where task = 'social' and enabled), 'SOCIAL: guarded task is registered');
+select pg_temp.be(1);
+select is((public.social_automation_status()->>'imageLimit')::integer, 0, 'SOCIAL: admin sees the configured image budget');
+select throws_ok('select public.social_image_reserve()', '54000', null, 'SOCIAL: zero budget refuses generation');
+select pg_temp.be(3);
+select throws_ok('select public.social_image_reserve()', '42501', null, 'SOCIAL: writer cannot reserve paid image');
+reset role;
+
+-- SOCIAL-CAROUSEL / SOCIAL-AUTO-FILL / SOCIAL-MOTION regressions, synthetic only.
+select is(skyline_private.social_auto_fill_weeks(), 0, 'website.social_auto_fill_weeks defaults to paused');
+select is(skyline_private.social_auto_fill_tick(), 'draft filling paused', 'AUTO FILL: no timer draft writes by default');
+select is(skyline_private.social_motion_limit(), 0, 'website.social_motion_monthly_limit defaults to zero');
+select ok(not has_function_privilege('authenticated', 'skyline_private.social_post_save_core(jsonb,uuid,boolean)', 'execute'), 'AUTO FILL: private core cannot be invoked by staff');
+select ok(not has_function_privilege('authenticated', 'skyline_private.social_fill_core(uuid,integer,boolean)', 'execute'), 'AUTO FILL: private tenant engine is not a browser RPC');
+select pg_temp.be(1);
+select throws_ok('select public.social_motion_reserve()', '54000', null, 'MOTION: zero budget refuses paid generation');
+select ok(pg_temp.why('{"kind":"carousel","lines":[]}') ~ '2 to 10', 'CAROUSEL: cannot approve without slides');
+select ok(pg_temp.why('{"kind":"carousel","platforms":["linkedin"],"lines":[]}') ~ 'Facebook and Instagram only', 'CAROUSEL: unsupported channel is refused');
+select ok(pg_temp.why('{"kind":"carousel","lines":[{"mediaId":"fake","path":"other/media/a.jpg","alt":"A"},{"mediaId":"fake","path":"other/media/b.jpg","alt":"B"}]}') ~ 'Review every carousel picture', 'CAROUSEL: forged or wrong-tenant paths cannot be approved');
+reset role;
+insert into public.social_media(id,path,kind,mime,width,height) values
+ ('5c000000-0000-0000-0000-000000000fa1','main/media/5c000000-0000-0000-0000-000000000fa1.jpg','image','image/jpeg',1080,1350),
+ ('5c000000-0000-0000-0000-000000000fa2','main/media/5c000000-0000-0000-0000-000000000fa2.jpg','image','image/jpeg',1080,1350);
+select is(skyline_private.social_carousel_problems(jsonb_populate_record(null::public.social_posts,
+ '{"kind":"carousel","platforms":["facebook"],"media_id":"5c000000-0000-0000-0000-000000000fa1","lines":[{"mediaId":"5c000000-0000-0000-0000-000000000fa1","path":"main/media/5c000000-0000-0000-0000-000000000fa1.jpg","alt":"First"},{"mediaId":"5c000000-0000-0000-0000-000000000fa2","path":"main/media/5c000000-0000-0000-0000-000000000fa2.jpg","alt":"Second"}]}'::jsonb)), '{}'::text[], 'CAROUSEL: two valid owned images in order pass slide validation');
+select pg_temp.be(3);
+select throws_ok('select public.social_motion_reserve()', '42501', null, 'MOTION: writer cannot use paid video');
+reset role;
+
+-- BLOG-STUDIO: no enabled timer on migration, no anonymous management or direct counters.
+select is(skyline_private.blog_tick(), 'paused', 'website.blog_timer_enabled defaults to false');
+select ok(not has_function_privilege('anon','public.cms_blog_schedule(text,timestamptz,jsonb)','execute'), 'BLOG: anonymous scheduling denied');
+select ok(not has_function_privilege('anon','public.cms_blog_context(text,text)','execute'), 'BLOG: anonymous AI denied');
+select ok(not has_table_privilege('anon','public.cms_blog_views','insert'), 'BLOG: direct counter writes denied');
+select ok(not has_function_privilege('authenticated','skyline_private.blog_tick()','execute'), 'BLOG: timer inaccessible to browsers');
+select pg_temp.be(1);
+reset role;
+insert into public.cms_articles(id,title,slug,summary,body,seo_title,seo_description,status)
+values ('5c000000-0000-0000-0000-00000000ba01','Test blog','zz-blog-test','Test article',E'Test article\n\n## Study tips','Test blog','Test article','draft');
+select pg_temp.be(1);
+select throws_ok($q$select public.cms_blog_schedule('5c000000-0000-0000-0000-00000000ba01', now()+interval '1 day', '{}'::jsonb)$q$, 'PT409', null, 'BLOG: stale content cannot be approved');
+select throws_ok($q$select public.cms_blog_schedule('5c000000-0000-0000-0000-00000000ba01', now()+interval '1 day', jsonb_build_object('updated_at',now()))$q$, 'P0001', null, 'BLOG: timer paused refuses schedule');
+select pg_temp.be(3);
+select throws_ok($q$select public.cms_blog_schedule('5c000000-0000-0000-0000-00000000ba01',null,null)$q$, '42501', null, 'BLOG: writer cannot schedule or cancel');
+select pg_temp.be(1);
+reset role;
+update public.cms_articles set status='published',published_at=now() where id='5c000000-0000-0000-0000-00000000ba01';
+select pg_temp.be(1);
+select is(public.cms_blog_social('5c000000-0000-0000-0000-00000000ba01','["One","Two","Three","Four","Five"]'::jsonb),5,'BLOG: five social drafts created');
+select throws_ok($q$select public.cms_blog_social('5c000000-0000-0000-0000-00000000ba01','["One","Two","Three","Four","Five"]'::jsonb)$q$,'P0001',null,'BLOG: repeated batch refuses duplicate drafts');
+select is(public.cms_blog_source('5c000000-0000-0000-0000-00000000ba01')->'headings','["Study tips"]'::jsonb,'BLOG: source headings for carousel and short');
+reset role;
 -- LAST: every table and function of every part
 select is((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'social\_%' and c.relkind = 'r'
   and (not c.relrowsecurity or has_table_privilege('authenticated', c.oid, 'select, insert, update, delete') or has_table_privilege('anon', c.oid, 'select, insert, update, delete'))), null, 'RLS: every Social table has RLS and no browser grants');

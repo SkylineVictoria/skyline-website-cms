@@ -22,7 +22,7 @@ export interface Website {
   events: WebsiteEvent[];
 }
 export interface WebsitePolicy { slug: string; title: string; area: string; version: string; approved_on: string; review_on: string }
-export interface WebsiteArticle { slug: string; title: string; summary: string; body: string; topic: string; image: string; image_alt: string; author: string; course_slug: string; published_at: string }
+export interface WebsiteArticle { seo_title?: string; seo_description?: string; slug: string; title: string; summary: string; body: string; topic: string; image: string; image_alt: string; author: string; course_slug: string; published_at: string }
 export interface WebsiteEvent { id: string; title: string; kind: string; starts_at: string; ends_at: string; place: string; summary: string; button_label: string; button_target: string }
 
 export const emptyWebsite: Website = { theme: null, fonts: [], texts: {}, flows: {}, layouts: {}, starts: {}, policies: [], articles: [], events: [] };

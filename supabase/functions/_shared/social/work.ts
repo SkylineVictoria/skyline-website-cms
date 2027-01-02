@@ -1,10 +1,10 @@
 // SOCIAL: takes the posts that are due and sends each to its platform. Everything before "go" is safe to repeat (nothing is out yet). After
 // "go" one send is made; without a clear answer the place is marked "we could not tell" and is never sent again by itself.
 export type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
-export type Work = { target: string; lease: string; platform: string; attempts: number; container: string | null; kind: 'post' | 'short'; title: string; text: string; alt: string; firstComment: string; link: string | null;
+export type Work = { target: string; lease: string; platform: string; attempts: number; container: string | null; kind: 'post' | 'short' | 'carousel'; slides?: { path: string; alt: string }[] | null; title: string; text: string; alt: string; firstComment: string; link: string | null;
   media: { path: string; kind: 'image' | 'video'; mime: string; seconds: number | null } | null; account: { id: string; externalId: string; connection: string; connector: string; version: string } | null };
 export type Sent = { id: string; url?: string; note?: string };
-export type Tools = { request: typeof fetch; token: string; fileUrl: () => Promise<string>; file: () => Promise<Blob>; /** The last look; false = stop. */ go: (container?: string) => Promise<boolean>; wait: (ms: number) => Promise<void> };
+export type Tools = { request: typeof fetch; token: string; fileUrl: (path?: string) => Promise<string>; file: () => Promise<Blob>; /** The last look; false = stop. */ go: (container?: string) => Promise<boolean>; wait: (ms: number) => Promise<void> };
 export type Platform = (w: Work, t: Tools) => Promise<Sent>;
 
 /** The platform said no (sure), or nothing is out yet and it may be tried later. */
@@ -39,10 +39,16 @@ export async function runWork(d: { rpc: Rpc; request: typeof fetch; platforms: R
     try {
       if (!w.account) throw new Refused('This account is not connected.', false);
       // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
-      const send = d.platforms[w.platform]; if (!send) throw new Refused('Waiting for approval from this platform.');
+      const send = d.platforms[w.platform];
+      // rule-policy: technical social 2027-01-02 owner (SOCIAL-CAROUSEL): supported transport only, no silent single-image fallback.
+      if (w.kind === "carousel" && (!["facebook", "instagram"].includes(w.platform) || !w.slides || w.slides.length < 2 || w.slides.length > 10)) throw new Refused("Carousel pictures or platform are unsupported."); if (!send) throw new Refused('Waiting for approval from this platform.');
       const token = await d.tokenOf(w);
       const sent = await send(w, { request: d.request, token, wait: d.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
-        fileUrl: () => d.fileUrl(w.media!.path), file: () => d.file(w.media!.path),
+        fileUrl: (path) => {
+          // rule-policy: security social 2027-01-02 owner (SOCIAL-CAROUSEL): signed path restricted to approved ordered slides.
+          if (path && !w.slides?.some((slide) => slide.path === path)) throw new Refused('This carousel picture was not approved.');
+          return d.fileUrl(path ?? w.media!.path);
+        }, file: () => d.file(w.media!.path),
         go: async (container) => { const r = await d.rpc('social_work_go', { p_target: w.target, p_lease: w.lease, p_container: container ?? null }); if (r.error || r.data !== true) return false; gone = true; return true; } });
       if (!gone) throw Error('sent_without_go');
       await done('posted', { p_external: sent.id, p_url: sent.url ?? null, p_error: sent.note ?? null }); return { platform: w.platform, result: 'posted' };

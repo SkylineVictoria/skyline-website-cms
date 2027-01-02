@@ -426,6 +426,7 @@ export const FIXED_RULES: FixedRule[] = [
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "A social post goes out only when an Admin or an Approver approved exactly these words", why: "A changed post needs approval again. A post not approved in time does not go out.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Bulk social approval requires review of each selected post version", why: "Each version passes its own server approval and permission checks.", source: "system", ref: "SOCIAL-WORKSPACE", since: "2027-01-02" },
   { topic: "website", name: "A social post is never sent twice to the same place", why: "Each place keeps its own result. Try again works only where it failed. When we cannot tell, a person looks at the page first.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "A social post that shows or names a student needs their saved written permission", why: "A parent or guardian signs for a student under 18. When permission is taken back, waiting posts stop and the live ones are listed.", source: "system", ref: "SOCIAL", since: "2026-12-23" },

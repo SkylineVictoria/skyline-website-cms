@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2027-01-02 HELPER-GRANTS: tidy grants of internal database functions (migration 20261231050000, no Edge Function, no screen changed)
+- Functions that only other database functions use are granted to the database and the service role; "My team" lists the pay periods for Admins and staff.
+- No screen, rule, table, access rule or record changed.
+- Three suites (acm, assessment_management, student_payments) ask these functions as their owner; no expected answer changed.
+- Found while testing, the same without this change: staff_attendance 210 fails on a weekend, acm 580 fails in January.
+- rules-register: none grants of internal functions, changes no rule
+
 ## 2026-12-31 COMPLIANCE-VALUES-WIRED: every value on Compliance › Rules is really used, and five more CRICOS / AVETMISS numbers are values (migration 20261231040000, no Edge Function)
 Owner: "find all rules which you find for AVETMISS and CRICOS and implement it"; "check also do we need to maintain anything so if compliance officer comes we have no problem"; "finish all and then release".
 - Inventory (read-only, whole repo): about 74 CRICOS / ESOS and 45 AVETMISS / USI rules are described in All rules. It found that six of the fifteen values released earlier today were read by no check, and that the PRISMS days value did not set the task deadline (a literal 14 did).

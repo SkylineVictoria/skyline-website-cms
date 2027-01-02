@@ -1,4 +1,5 @@
 -- BLOG-STUDIO: extend the existing cms_articles model; Social continues to own posts.
+-- rules-register: WEBSITE-CMS-2 (preserve existing article draft/review/publish workflow; enforce already registered blog schedule approval)
 begin;
 -- rule-policy: business website.blog_timer_enabled Opt-in automatic publishing of explicitly approved drafts.
 select public.business_rule_add_setting('website.blog_timer_enabled','Blog scheduled publishing','Website','social-automation','social','boolean','false'::jsonb,'{}','Publish approved SLIT blog drafts at their scheduled Melbourne time. Off pauses publishing.');
@@ -41,7 +42,8 @@ begin
     update public.cms_articles set slug = v_slug, title = btrim(coalesce(p ->> 'title', '')), summary = coalesce(p ->> 'summary', ''), body = coalesce(p ->> 'body', ''),
       seo_title=coalesce(p->>'seo_title',seo_title), seo_description=coalesce(p->>'seo_description',seo_description), seo_keywords=coalesce(p->>'seo_keywords',seo_keywords),
       topic = coalesce(p ->> 'topic', ''), image = coalesce(p ->> 'image', ''), image_alt = coalesce(p ->> 'image_alt', ''), author = coalesce(p ->> 'author', ''),
-      course_slug = coalesce(p ->> 'course_slug', ''), updated_at = now(), updated_by = who where id = v_id;
+      -- rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): explicit AI refresh saves the existing article as draft; no configurable value.
+      course_slug = coalesce(p ->> 'course_slug', ''), status = case when p->>'ai_draft'='true' then 'draft' else status end, updated_at = clock_timestamp(), updated_by = who where id = v_id;
     if not found then raise exception 'That article does not exist.' using errcode = '23514'; end if;
   end if;
   return v_id;
@@ -83,7 +85,7 @@ revoke all on function skyline_private.blog_ready(public.cms_articles) from publ
 create or replace function skyline_private.blog_guard() returns trigger language plpgsql security definer set search_path='' as $$
 begin
  -- rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): any edit or publication cancels an outstanding schedule.
- if tg_op='UPDATE' and (new.updated_at is distinct from old.updated_at or new.status is distinct from old.status) then
+ if tg_op='UPDATE' and (new.updated_at is distinct from old.updated_at or row(new.status,new.slug,new.title,new.summary,new.body,new.topic,new.image,new.image_alt,new.author,new.course_slug,new.seo_title,new.seo_description,new.seo_keywords) is distinct from row(old.status,old.slug,old.title,old.summary,old.body,old.topic,old.image,old.image_alt,old.author,old.course_slug,old.seo_title,old.seo_description,old.seo_keywords)) then
   new.blog_publish_at:=null; new.blog_approved_by:=null;
  end if;
  -- rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): bounds, review, and existing article integrity; no configurable value.

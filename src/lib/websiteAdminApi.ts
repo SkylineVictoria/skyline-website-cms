@@ -53,7 +53,7 @@ export function themeProblems(theme: WebsiteTheme): ThemeProblem[] {
 
 // WEBSITE-CMS-2 (owner 2027-01-02): articles and events written in the CMS.
 // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): display and steps; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
-export interface AdminArticle { seo_title?: string; seo_description?: string; seo_keywords?: string; blog_publish_at?: string | null; blog_approved_by?: string | null; id: string; slug: string; title: string; summary: string; body: string; topic: string; image: string; image_alt: string; author: string; course_slug: string; status: string; published_at: string | null; updated_at: string; updated_by: string }
+export interface AdminArticle { ai_draft?: boolean; seo_title?: string; seo_description?: string; seo_keywords?: string; blog_publish_at?: string | null; blog_approved_by?: string | null; id: string; slug: string; title: string; summary: string; body: string; topic: string; image: string; image_alt: string; author: string; course_slug: string; status: string; published_at: string | null; updated_at: string; updated_by: string }
 export interface AdminEvent { id: string; title: string; kind: string; starts_at: string; ends_at: string | null; place: string; summary: string; button_label: string; button_target: string; status: string; updated_at: string }
 export interface WebsiteContent { articles: AdminArticle[]; events: AdminEvent[]; courses: { slug: string; name: string; code: string | null }[] }
 export const websiteContent = () => call<WebsiteContent>("cms_website_content_admin");

@@ -69,7 +69,7 @@ function ArticleForm({ article, content, busy, onSave }: { article: Partial<Admi
       {/* // rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): fixed editorial display; no configurable value. */}
       <Label text="SEO keywords"><input maxLength={800} className={input} value={a.seo_keywords??""} onChange={e=>set("seo_keywords",e.target.value)}/></Label>
       <button type="button" className={primary} disabled={busy || (a.title ?? "").trim().length < 3} title={(a.title ?? "").trim().length < 3 ? "Give the article a title." : undefined} onClick={() => onSave(a)} data-testid="article-save">Save</button>
-      <p className="text-xs text-foreground-600">Saving keeps the article as it is on the website. Publish it, or take it off, from the list.</p>
+      <p className="text-xs text-foreground-600">{a.ai_draft ? "Saving this AI revision takes the article off the website and saves it as a draft. Publish again after review." : "Saving keeps the current publication state. Publish it, or take it off, from the list."}</p>
     </div>
   );
 }

@@ -1012,6 +1012,13 @@ select is((select (r ->> 'chosen') || '|' || (r ->> 'inText') from jsonb_array_e
 select is((select (p ->> 'title') || '|' || (p ->> 'studio') from jsonb_array_elements(public.compliance_values_list() -> 'values') v, jsonb_array_elements(v -> 'policies') p where v ->> 'key' = 'privacy.request_days' and p ->> 'id' = (select id::text from zz where k = 'RV1')),
   'ZZ rel RV1|true', 'RULE VARIABLES: Compliance > Rules lists the policy under the value it uses');
 select is(jsonb_array_length(public.studio_item_rules_set((select id from zz where k = 'RV1'), array[]::text[])), 1, 'RULE VARIABLES: unticking a rule that is not in the text removes the link; the written one stays');
+-- WEBSITE-REMAINING: a value a Studio policy uses cannot be removed
+select ok(public.compliance_setting_remove_block('complaints.start_working_days') is not null, 'RULE VARIABLES: a value with a legal limit was already protected');
+create temp table zz_free as select s.key from public.compliance_settings s where s.removed_at is null and public.compliance_setting_remove_block(s.key) is null order by s.key limit 1;
+select public.studio_item_rules_set((select id from zz where k = 'RV1'), array[(select key from zz_free)]);
+select ok(public.compliance_setting_remove_block((select key from zz_free)) like '1 Document Studio policy uses it%', 'RULE VARIABLES: a value a Studio policy uses cannot be removed until the policy stops using it');
+select public.studio_item_rules_set((select id from zz where k = 'RV1'), array[]::text[]);
+select is(public.compliance_setting_remove_block((select key from zz_free)), null, 'RULE VARIABLES: once no policy uses it, it can be removed again');
 select pg_temp.be(2);
 select throws_ok($$select public.studio_item_rules_set((select id from zz where k = 'RV1'), array['privacy.request_days'])$$, '42501', 'Only an Admin can do this.', 'RULE VARIABLES: only an Admin sets a policy''s rules');
 reset role;

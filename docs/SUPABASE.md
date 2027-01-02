@@ -259,6 +259,8 @@ Business rule `hrms.casual_no_paid_leave` (boolean, on; `hr.casual_rule()`). `hr
 Job type (`hr.need_job_type`): needed by `hr_admin_emp_save` for a new person (`employmentType`), `people_staff_add(cms, first, last, link, job type)`, `hr_admin_staff_activate(id, note, job type)`, `hr_admin_staff_activate_account` and `axcelerate_trainers_import` for new trainers. `hr_admin_staff_employment_save` never blanks it for active staff and takes `casual` only for active or inactive people. `hr_admin_staff_list` rows carry `employmentType`. `hrms.employment_types` lists Casual again.
 HELPER-GRANTS (migration `20261231050000_helper_grants`, no Edge Function changed): grants of internal functions; `hr_my_team` lists pay periods for Admins and staff.
 
+WEBSITE-REMAINING (migration `20270102080000_website_remaining`, no Edge Function changed): job posts allow `contract`; site wordings `job.*`; `compliance_setting_remove_block` counts `studio_item_rules`.
+
 POLICY-RULE-VARIABLES (migration `20270102070000_policy_rule_variables`, no Edge Function changed): `compliance_value_words`, data fields `compliance.<key>` (trigger `studio_compliance_sources_sync` on `compliance_settings`), `studio_organisation_values()` gains them, table `studio_item_rules` (trigger `zz_studio_item_rules_track` on `studio_versions`), `studio_rule_variables`, `studio_item_rules`, `studio_item_rules_set`, `compliance_values_list()` lists Studio policies.
 
 WEBSITE-MENU (migration `20270102060000_website_menu`): site wording `header.more`; menu rows tidied (nameless entry off, Contact last, News and Events added off).

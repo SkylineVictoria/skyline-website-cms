@@ -9,7 +9,7 @@ import { useAudience } from "@/lib/audience";
 import { cmsPageAtPath } from "@/lib/cmsPath";
 import { list, str, targetPath, type Website, type WebsiteSection } from "@/lib/website";
 import { Band, CourseTile, Paragraphs, Picture, SearchResults, SiteButton } from "@/components/website/parts";
-import { Articles, Booking, CourseCatalogue, Documents, Events, Jobs, PageBody, PageHead, Policies } from "@/components/website/PageKinds";
+import { AgentsList, Articles, Booking, CourseCatalogue, Documents, Events, Jobs, OutsideLinks, PageBody, PageHead, Policies } from "@/components/website/PageKinds";
 import { SitePageContext, type SitePage } from "@/components/website/siteKit";
 import type { Course } from "@/data/courses";
 
@@ -282,7 +282,7 @@ const KINDS: Record<string, (props: { section: WebsiteSection; site: Website }) 
   hero: Hero, intake: Intake, course_list: CourseList, steps: Steps, cards: Cards, picture_text: PictureText, text: TextBlock,
   partners: Partners, questions: Questions, cta: CallToAction, contact: ContactDetails,
   page_head: PageHead, page_body: PageBody, course_catalogue: CourseCatalogue, policies: Policies, documents: Documents, jobs: Jobs,
-  booking: Booking, articles: Articles, events: Events,
+  booking: Booking, articles: Articles, events: Events, links: OutsideLinks, agents_list: AgentsList,
 };
 
 /** The sections of one section list, in order. A kind this code cannot draw is skipped. */

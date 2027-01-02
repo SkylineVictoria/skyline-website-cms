@@ -168,10 +168,11 @@ export function Jobs({ section }: Props) {
                 <span className="flex min-w-0 flex-col gap-2">
                   <span className="flex flex-wrap gap-2">
                     {t(`jobs.type.${job.employmentType}`) ? <span className="rounded-full bg-[var(--w-badge-bg)] px-3 py-1 text-sm font-semibold text-[var(--w-link)]">{t(`jobs.type.${job.employmentType}`)}</span> : null}
+                    {job.role ? <span className="rounded-full bg-[var(--w-badge-bg)] px-3 py-1 text-sm font-semibold text-[var(--w-link)]">{job.role}</span> : null}
                     {job.department ? <span className="rounded-full bg-[var(--w-badge-bg)] px-3 py-1 text-sm font-semibold text-[var(--w-link)]">{job.department}</span> : null}
                   </span>
                   <span className={`${HEADING} text-xl font-semibold`}>{job.title}</span>
-                  <span className="text-sm text-[var(--w-muted-text)]">{[job.location, job.salary, t("jobs.posted") && `${t("jobs.posted")} ${formatDay(job.postedAt.slice(0, 10))}`].filter(Boolean).join(" · ")}</span>
+                  <span className="text-sm text-[var(--w-muted-text)]">{[job.location, job.salary, job.closesOn && t("jobs.closes") ? `${t("jobs.closes")} ${formatDay(job.closesOn)}` : t("jobs.posted") && `${t("jobs.posted")} ${formatDay(job.postedAt.slice(0, 10))}`].filter(Boolean).join(" · ")}</span>
                 </span>
                 {t("jobs.view") ? <Link to={jobPath(job.id)} className={`${LINK} py-2`}>{t("jobs.view")}</Link> : null}
               </li>
@@ -265,7 +266,11 @@ export function Events({ section, site }: Props) {
         <ul className="grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]" data-testid="event-list">
           {shown.map((event) => {
             const at = formatDateTime(event.starts_at);
-            const to = targetPath(site, event.button_target);
+            // an event that takes bookings opens its own address in the existing enquiry flow; when full, the waiting list
+            const full = event.places_left === "0";
+            const to = event.book_code ? `/enquire/${event.book_code}` : targetPath(site, event.button_target);
+            const label = event.book_code ? (full ? t("events.waitlist") : event.button_label || t("events.book")) : event.button_label;
+            const places = event.book_code && event.places_left !== "" ? (full ? t("events.full") : `${event.places_left} ${t("events.places")}`.trim()) : "";
             return (
               <li key={event.id} className="flex items-start gap-4 rounded-[var(--w-radius)] border border-[var(--w-border)] bg-[var(--w-page-bg)] p-5">
                 <span className="min-w-[64px] rounded-[var(--w-radius)] bg-[var(--w-dark-bg)] px-3 py-2 text-center text-[var(--w-dark-text)]" title={at.full}>
@@ -274,14 +279,52 @@ export function Events({ section, site }: Props) {
                 <span className="flex min-w-0 flex-col gap-1.5">
                   {event.kind ? <span className="self-start rounded-full bg-[var(--w-badge-bg)] px-3 py-1 text-sm font-semibold text-[var(--w-link)]">{event.kind}</span> : null}
                   <span className={`${HEADING} text-lg font-semibold`}>{event.title}</span>
-                  <span className="text-sm text-[var(--w-muted-text)]">{[at.full, at.time, event.place].filter(Boolean).join(" · ")}</span>
+                  <span className="text-sm text-[var(--w-muted-text)]">{[at.full, at.time, event.place, places].filter(Boolean).join(" · ")}</span>
                   {event.summary ? <span className="text-[var(--w-muted-text)]">{event.summary}</span> : null}
-                  {to && event.button_label ? <Link to={to} className={`${LINK} pt-1`}>{event.button_label}</Link> : null}
+                  {to && label ? <Link to={to} className={`${LINK} pt-1`}>{label}</Link> : null}
                 </span>
               </li>
             );
           })}
         </ul>
+      </div>
+    </Band>
+  );
+}
+
+/** Outside links (documents and other websites), each opening in a new tab. */
+export function OutsideLinks({ section }: Props) {
+  const links = (Array.isArray(section.content.links) ? (section.content.links as Record<string, unknown>[]) : []).filter((link) => str(link.label) && str(link.url).startsWith("https://"));
+  if (!links.length) return null;
+  return (
+    <Band tone="page" id={section.id}>
+      <div className="flex max-w-3xl flex-col gap-4">
+        {str(section.content.heading) ? <h2 className={H2}>{str(section.content.heading)}</h2> : null}
+        <ul className="flex flex-col divide-y divide-[var(--w-border)] rounded-[var(--w-radius)] border border-[var(--w-border)]">
+          {links.map((link, index) => <li key={index}><a href={str(link.url)} target="_blank" rel="noopener noreferrer" className="block px-4 py-3 font-semibold text-[var(--w-link)] hover:bg-[var(--w-soft-bg)]">{str(link.label)}</a></li>)}
+        </ul>
+      </div>
+    </Band>
+  );
+}
+
+/** The agencies whose signed agreement is in force, from the agency records. */
+export function AgentsList({ section, site }: Props) {
+  const t = useSiteText();
+  return (
+    <Band tone="page" id={section.id}>
+      <div className="flex max-w-4xl flex-col gap-4">
+        {str(section.content.heading) ? <h2 className={H2}>{str(section.content.heading)}</h2> : null}
+        <Paragraphs text={str(section.content.intro)} className="text-lg text-[var(--w-muted-text)]" />
+        {site.agents.length ? (
+          <div className="overflow-x-auto rounded-[var(--w-radius)] border border-[var(--w-border)]" data-testid="agents-list">
+            <table className="w-full min-w-[420px] text-left">
+              <thead className="bg-[var(--w-soft-bg)] text-sm"><tr><th className="px-4 py-2.5 font-semibold">{t("agents.agency")}</th><th className="px-4 py-2.5 font-semibold">{t("agents.country")}</th><th className="px-4 py-2.5 font-semibold">{t("agents.city")}</th></tr></thead>
+              <tbody>{site.agents.map((agent, index) => <tr key={index} className="border-t border-[var(--w-border)]"><td className="px-4 py-2.5 font-semibold">{agent.name}</td><td className="px-4 py-2.5">{agent.country}</td><td className="px-4 py-2.5">{agent.city}</td></tr>)}</tbody>
+            </table>
+          </div>
+        // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value.
+        ) : t("agents.none") ? <p role="status" className="text-[var(--w-muted-text)]">{t("agents.none")}</p> : null}
       </div>
     </Band>
   );

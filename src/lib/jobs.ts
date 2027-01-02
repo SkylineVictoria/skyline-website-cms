@@ -13,7 +13,9 @@ export type JobStatus = "draft" | "open" | "closed";
 export type JobApplicationStatus = "applied" | "hired" | "declined" | "withdrawn";
 export const JOB_APPLICATION_STATUS_LABEL: Record<JobApplicationStatus, string> = { applied: "Applied", hired: "Hired", declined: "Declined", withdrawn: "Withdrawn" };
 
-export interface JobForm { title: string; description: string; employmentType: EmploymentType; salary: string; location: string; status: JobStatus; department?: string; vacancies?: number }
+// WEBSITE-CMS-3 (owner 2027-01-02: "types of position too"): a post may carry a role type and a closing date; it leaves the website after that date.
+// rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): the role type and closing date of a job post; the database checks both; no configurable value.
+export interface JobForm { title: string; description: string; employmentType: EmploymentType; salary: string; location: string; status: JobStatus; department?: string; vacancies?: number; closesOn?: string | null; roleKey?: string | null }
 export let EMPTY_JOB: JobForm = { title: "", description: "", employmentType: "full_time", salary: "", location: "", status: "draft", department: "", vacancies: 1 };
 
 /** Employment types a staff record may be given, and the ones a job ad may use (Business Rule hrms.employment_types; the database

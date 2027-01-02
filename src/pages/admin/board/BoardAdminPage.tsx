@@ -15,7 +15,7 @@ import AdPreview, { AdBlock } from "./AdPreview";
 import BoardOverview from "./BoardOverview";
 import BoardPost from "./BoardPost";
 import type { PostKind } from "./forms";
-import { Decide, Loadable, Words } from "./shared";
+import { Decide, EmployerBox, Loadable, Words } from "./shared";
 import BoardSettingsTab from "./BoardSettingsTab";
 
 import { BOARD_TABS, boardTabsFor, type BoardTab as Tab } from "./tabs";
@@ -82,7 +82,8 @@ function ApproveTab() {
   return <div>
     {subs.length > 1 ? <SectionTabs tabs={subs} active={sub} onChange={setSub} /> : null}
     <Loadable q={q} empty={() => !subs.length} none={<Nothing icon="ri-check-double-line" title="All done" text="Nothing is waiting for an Admin. New ads, questions and reports from students show here." />}>{(data) => <div className="space-y-3">
-      {sub === "ads" ? (data.ads.length ? data.ads.map((a) => <Card key={a.id} className={`space-y-3 p-4 ${a.unsafe ? "border-red-300" : ""}`}><AdBlock a={a} /><Decide kind="ad" id={a.id} onDone={q.again} /></Card>) : null) : null}
+      {/* // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value. */}
+      {sub === "ads" ? (data.ads.length ? data.ads.map((a) => <Card key={a.id} className={`space-y-3 p-4 ${a.unsafe ? "border-red-300" : ""}`}><AdBlock a={a} />{a.employerInfo ? <EmployerBox info={a.employerInfo} onDone={q.again} /> : null}<Decide kind="ad" id={a.id} sendBack={!a.employerInfo} approveWhy={a.employerInfo && a.employerInfo.abnOk !== true ? "confirm the employer's ABN first." : undefined} onDone={q.again} /></Card>) : null) : null}
       {sub === "reportedAds" ? (data.reportedAds.length ? data.reportedAds.map((a) => <Card key={a.id} className="space-y-3 p-4"><AdBlock a={a} />
         {a.hidden ? <p className="text-xs font-semibold text-amber-800">Hidden: two students reported it.</p> : null}<Reports list={a.reportList} />
         {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}

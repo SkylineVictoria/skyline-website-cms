@@ -532,7 +532,8 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
     formRows.length > 0;
 
   if (!seeded && !tenantSite) {
-    return fallbackSiteData();
+    // the theme and site wording are in the database even before any content is
+    return { ...fallbackSiteData(), website: readWebsite(snapshot?.website) };
   }
 
   const { courses, featured } = buildCourseResults(courseRows, sectionRows, unitRows, attachmentRows);

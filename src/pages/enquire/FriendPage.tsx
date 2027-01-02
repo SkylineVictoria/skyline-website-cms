@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import StaffCaptcha from "@/components/feature/StaffCaptcha";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { PRIVACY_PATH } from "@/data/privacyPolicy";
+import { PRIVACY_PATH } from "@/lib/paths";
 import { rememberInvite } from "@/lib/friends";
 import { Shell } from "./EnquirePage";
 

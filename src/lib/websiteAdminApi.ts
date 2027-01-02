@@ -54,8 +54,8 @@ export function themeProblems(theme: WebsiteTheme): ThemeProblem[] {
 // WEBSITE-CMS-2 (owner 2027-01-02): articles and events written in the CMS.
 // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): display and steps; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
 export interface AdminArticle { id: string; slug: string; title: string; summary: string; body: string; topic: string; image: string; image_alt: string; author: string; course_slug: string; status: string; published_at: string | null; updated_at: string; updated_by: string }
-export interface AdminEvent { id: string; title: string; kind: string; starts_at: string; ends_at: string | null; place: string; summary: string; button_label: string; button_target: string; status: string; updated_at: string }
-export interface WebsiteContent { articles: AdminArticle[]; events: AdminEvent[]; courses: { slug: string; name: string; code: string | null }[] }
+export interface AdminEvent { id: string; title: string; kind: string; starts_at: string; ends_at: string | null; place: string; summary: string; button_label: string; button_target: string; status: string; updated_at: string; takes_bookings: boolean; places: number | null; booked: number; book_code: string | null }
+export interface WebsiteContent { articles: AdminArticle[]; events: AdminEvent[]; courses: { id: string; slug: string; name: string; code: string | null; duration: string | null; mode: string | null; level: string | null }[] }
 export const websiteContent = () => call<WebsiteContent>("cms_website_content_admin");
 // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
 export const saveArticle = (article: Partial<AdminArticle>) => call<string>("cms_article_save", { p: article });
@@ -64,3 +64,14 @@ export const deleteArticle = (id: string) => call<null>("cms_article_delete", { 
 // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
 export const saveEvent = (event: Partial<AdminEvent>) => call<string>("cms_event_save", { p: event });
 export const deleteEvent = (id: string) => call<null>("cms_event_delete", { p_id: id });
+
+/** WEBSITE-CMS-4: asks the AI for an article draft from the facts given. Nothing is saved; the person edits, saves and publishes. */
+export async function askArticleDraft(words: Record<string, unknown>, courseId: string | null): Promise<{ title: string; summary: string; body: string }> {
+  const { data, error } = await supabase.functions.invoke("social-maker", { body: { action: "article", words, courseId } });
+  if (error) {
+    let message = "The AI could not write a draft just now. Nothing was changed.";
+    if (error.context instanceof Response) { try { message = ((await error.context.json()) as { error?: string }).error || message; } catch { /* keep the plain message */ } }
+    throw new Error(message);
+  }
+  return (data as { article: { title: string; summary: string; body: string } }).article;
+}

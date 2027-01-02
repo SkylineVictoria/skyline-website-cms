@@ -7,7 +7,7 @@ import type { StaffStatus } from "@/lib/staffStatus";
 
 export interface Job {
   id: string; title: string; description: string; employmentType: EmploymentType; salary: string; location: string; status: JobStatus; postedAt: string; updatedAt: string;
-  department?: string; vacancies?: number; publishedAt?: string | null;
+  department?: string; vacancies?: number; publishedAt?: string | null; closesOn?: string | null; roleKey?: string | null; role?: string | null;
 }
 export interface AdminJob extends Job { candidateCount?: number; applied: number; hired: number; declined: number }
 /** One row of the Applicants tab: the application with the person it belongs to. */
@@ -52,7 +52,12 @@ export async function adminListJobApplications(jobId: string | null): Promise<Jo
 export async function adminSaveJob(id: string | null, form: JobForm): Promise<Job> {
   const { data, error } = await supabase.rpc("hr_admin_job_save", { p_id: id, p_job: { ...form, title: form.title.trim(), description: form.description.trim(), salary: form.salary.trim(), location: form.location.trim() } });
   if (error) fail(error, "The job could not be saved.");
-  return data as Job;
+  // WEBSITE-CMS-3: the closing date and role type are kept by the same Admin, right after the save
+  // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): stores the role type and closing date of a job post; the database checks who may; no configurable value.
+  if (form.closesOn === undefined && form.roleKey === undefined) return data as Job;
+  const extras = await supabase.rpc("hr_admin_job_extras", { p_id: (data as Job).id, p_job: { closesOn: form.closesOn ?? "", roleKey: form.roleKey ?? "" } });
+  if (extras.error) fail(extras.error, "The closing date and role could not be saved.");
+  return extras.data as Job;
 }
 
 export async function adminSetJobStatus(id: string, status: JobStatus): Promise<void> {

@@ -3,7 +3,6 @@ import { Outlet, useLocation } from "react-router-dom";
 import SiteHeader from "./SiteHeader";
 import SiteFooter from "./SiteFooter";
 import { StructuredData } from "./Seo";
-import { organizationSchema, websiteSchema } from "@/data/seo";
 import { PublicSiteProvider } from "@/hooks/usePublicSite";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 import PublicAssistant from "./PublicAssistant";
@@ -119,10 +118,10 @@ function SiteLayoutInner() {
   const style = themed ? { ...tenantThemeStyle(data.theme), ...websiteThemeStyle(data.website.theme, data.website.fonts) } : tenantThemeStyle(data.theme);
   return (
     <div className={`site-public flex min-h-screen flex-col font-body text-base ${themed ? "bg-[var(--w-page-bg)] text-[var(--w-text)] [font-size:calc(1rem*var(--w-scale,1))]" : "bg-background-50"}`} data-tenant-site={data.tenantSite?.tenantId} style={style}>
-      {!data.tenantSite ? <StructuredData data={[organizationSchema, websiteSchema]} /> : <StructuredData data={[
+      <StructuredData data={[
         { "@context": "https://schema.org", "@type": "EducationalOrganization", name: data.settings.name, url: window.location.origin, logo: data.settings.logo, email: data.settings.email, telephone: data.settings.phone, address: data.settings.address },
         { "@context": "https://schema.org", "@type": "WebSite", name: data.settings.name, url: window.location.origin },
-      ]} />}
+      ]} />
       {themed ? <ThemeFonts /> : null}
       <ScrollProgress />
       <ScrollToTop />

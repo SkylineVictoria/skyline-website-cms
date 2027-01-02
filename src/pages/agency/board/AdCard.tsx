@@ -12,7 +12,7 @@ export function AdCard({ ad, onOpen }: { ad: Ad; onOpen: () => void }) {
         <span className="shrink-0 font-heading font-bold text-[#23282D]">{priceWords(ad)}</span></span>
       <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-foreground-600">
         {ad.pinned ? <span className="rounded-full bg-[#23282D] px-2 text-[11px] font-semibold text-white">Pinned</span> : null}
-        {ad.kind === "job" ? <span className="rounded-full bg-[#FFF5D6] px-2 text-[11px] font-semibold text-[#7A5A00]">SLIT job</span>
+        {ad.kind === "job" ? <span className="rounded-full bg-[#FFF5D6] px-2 text-[11px] font-semibold text-[#7A5A00]">{ad.employer ? "Employer job" : "SLIT job"}</span>
           : <>{ad.slit ? <span className="rounded-full bg-[#FDECDC] px-2 text-[11px] font-semibold text-[#9A4A06]">SLIT</span> : null}<span className="rounded-full bg-background-100 px-2 text-[11px] font-semibold">{ad.kind === "need" ? "Looking for" : "Offering"}</span></>}
         {ad.suburb ? <span><i className="ri-map-pin-line" aria-hidden /> {ad.suburb}</span> : null}
         <span>Ends {day(ad.endsOn)}</span></span>

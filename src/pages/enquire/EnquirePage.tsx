@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import StaffCaptcha from "@/components/feature/StaffCaptcha";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { PRIVACY_PATH } from "@/data/privacyPolicy";
+import { PRIVACY_PATH } from "@/lib/paths";
 
 /** SOCIAL (owner 2026-12-23): the public enquiry page, one address per campaign (/enquire/<code>). It makes a lead and says thank you. It is
  * closed while the Social module is off. The consent box always starts empty. */

@@ -138,6 +138,12 @@ export default function LoginPage() {
         return;
       }
     }
+    // EMPLOYER-JOBS (owner 2027-01-02): an outside employer has no staff, agency or student access; their sign-in opens the employer workspace.
+    // rule-policy: technical employer-jobs 2027-01-02 owner (EMPLOYER-JOBS): an employer account signs in to its own workspace; the database says who is one; no configurable value.
+    if (decision.kind === "blocked") {
+      const employer = await supabase.rpc("board_employer_me");
+      if (!employer.error && employer.data) { markSessionSeen(true); navigate("/employer", { replace: true }); return; }
+    }
     if (decision.kind === "blocked") {
       // Nothing usable: end the session so no half-signed-in state is left behind.
       await supabase.auth.signOut({ scope: "local" });

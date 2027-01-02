@@ -6858,13 +6858,13 @@ test("PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION: privacy policy, bre
   const mig = read("supabase/migrations/20261223000000_privacy_registers.sql");
   assert.match(mig, /elsif new\.kind in \('data_breach', 'privacy_request'\) then new\.due_on := new\.opened_on \+ 30/);
   assert.match(mig, /Enter the day the OAIC was notified/);
-  const pp = await import("../src/data/privacyPolicy.ts");
-  const text = JSON.stringify(pp.privacySections({ name: "SLIT", legal: "X PTY LTD", address: "1 King St", phone: "03 1", email: "p@example.com" }));
-  for (const need of ["computer programs", "United States", "Privacy Officer", "p@example.com", "www.oaic.gov.au", "NCVER", "data breach", "30 years"]) assert.ok(text.includes(need), need);
-  for (const f of ["src/pages/careers/apply/page.tsx", "src/pages/login/CompleteAgentProfile.tsx", "src/pages/login/EnrolWizard.tsx", "src/pages/login/CompleteStudentProfile.tsx", "src/pages/form/page.tsx", "src/pages/become-an-agent/page.tsx"])
+  // WEBSITE-CMS-3 (2027-01-02): the privacy policy is a page of the CMS now (/privacy-policy), seeded with the text published on 29 Dec 2026
+  const text = read("supabase/migrations/20270102030000_website_wording_agents_jobs_events.sql");
+  for (const need of ["computer programs", "United States", "Privacy Officer", "info@slit.edu.au", "www.oaic.gov.au", "NCVER", "data breach", "30 years", "'/privacy-policy'"]) assert.ok(text.includes(need), need);
+  for (const f of ["src/pages/careers/apply/page.tsx", "src/pages/login/CompleteAgentProfile.tsx", "src/pages/login/EnrolWizard.tsx", "src/pages/login/CompleteStudentProfile.tsx", "src/pages/form/page.tsx"])
     assert.match(read(f), /\/privacy-policy|PRIVACY_PATH/, f);
-  for (const f of ["src/pages/form/page.tsx", "src/pages/become-an-agent/page.tsx"]) assert.doesNotMatch(read(f), /readdy\.ai\/api\/form/, f);
-  assert.match(read("src/router/config.tsx"), /path: "privacy-policy"/);
+  assert.doesNotMatch(read("src/pages/form/page.tsx"), /readdy\.ai\/api\/form/);
+  assert.equal(existsSync(path.resolve("src/data/privacyPolicy.ts")), false, "the policy text is not kept in the code any more");
   assert.doesNotMatch(read("src/data/pages.ts"), /first 6 months of your course/);
   const cc = await import("../src/lib/complianceCheck.ts");
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
@@ -7960,4 +7960,38 @@ test("COMPLIANCE-VALUES: a value reads in plain words, shows what the law allows
   assert.match(it({ noShows: 0, attendanceWarning: 2, attendanceWarningLimit: 85 }, "progress").detail, /2 CoE students under the 85% attendance warning, still above 80%/);
   assert.equal(it({ noShows: 0, attendanceWarning: 2, attendanceLow: 1 }, "progress").state, "fix", "under the limit still comes first");
   assert.equal(it({ noShows: 0, attendanceWarning: 0 }, "progress").state, "ok");
+});
+
+// EMPLOYER-JOBS (owner 2027-01-02): the employer sign-up steps
+test("employer sign-up: human check first, a bad ABN and an existing sign-in are refused, the sign-in is removed when the record cannot be stored", async () => {
+  const { handleRegister } = await import("../supabase/functions/employer-register/core");
+  const calls: string[] = [];
+  const deps = (over: Record<string, unknown> = {}) => ({
+    captcha: { verify: async (t: unknown) => (t === "mock-ok" ? { ok: true as const } : { ok: false as const, reason: "rejected" }) },
+    lookupAbn: async () => ({ abn: "51824753556", legalName: "ZZ GARAGE PTY LTD", businessNames: [], entityType: "", abnStatus: "Active from 01 Jan 2020", gstStatus: "", state: "VIC", postcode: "3000", sourceUrl: "" }),
+    findUser: async () => ({ exists: false, error: null }),
+    createUser: async () => { calls.push("create"); return { id: "u1", error: null }; },
+    deleteUser: async () => { calls.push("delete"); },
+    register: async (row: Record<string, unknown>) => { calls.push(`register:${row.abnOk}:${row.abnEntity}`); return { error: null }; },
+    emailLimit: async () => true, ...over,
+  });
+  const good = { businessName: "ZZ Garage", abn: "51 824 753 556", contactName: "Zz Owner", phone: "0400 000 000", email: "zz.owner@example.test", password: "a-long-password", agreed: true, captchaToken: "mock-ok" };
+  assert.equal((await handleRegister({ ...good, captchaToken: "" }, null, deps())).status, 400, "no human check");
+  assert.deepEqual(calls, [], "nothing is made before the human check");
+  assert.equal((await handleRegister({ ...good, website: "http://spam" }, null, deps())).body.ok, true, "a robot gets a pretend success");
+  assert.deepEqual(calls, []);
+  assert.equal((await handleRegister({ ...good, abn: "12345678901" }, null, deps())).body.field, "abn");
+  assert.equal((await handleRegister({ ...good, password: "short" }, null, deps())).body.field, "password");
+  assert.equal((await handleRegister({ ...good, agreed: false }, null, deps())).body.field, "agreed");
+  assert.equal((await handleRegister(good, null, deps({ findUser: async () => ({ exists: true, error: null }) }))).status, 409);
+  assert.equal((await handleRegister(good, null, deps({ emailLimit: async () => false }))).status, 429);
+  assert.deepEqual(calls, [], "none of these made a sign-in");
+  const ok = await handleRegister(good, null, deps());
+  assert.deepEqual([ok.status, ok.body.abnChecked], [200, true]); assert.deepEqual(calls, ["create", "register:true:ZZ GARAGE PTY LTD"]);
+  calls.length = 0;
+  const unread = await handleRegister(good, null, deps({ lookupAbn: async () => { throw new Error("register down"); } }));
+  assert.deepEqual([unread.status, unread.body.abnChecked], [200, false]); assert.deepEqual(calls, ["create", "register:null:"], "an unread register leaves the ABN for the Admin to check");
+  calls.length = 0;
+  const taken = await handleRegister(good, null, deps({ register: async () => ({ error: { code: "23505", message: "This ABN already has an employer account." } }) }));
+  assert.equal(taken.status, 409); assert.deepEqual(calls, ["create", "delete"], "the sign-in does not stay without its employer record");
 });

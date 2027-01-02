@@ -167,12 +167,16 @@ export function adStatusWords(a: { status?: string; live?: boolean; ended?: bool
   return { label: "On the board", chip: "bg-emerald-100 text-emerald-800" };
 }
 
+export interface EmployerInfo { id: string; business: string; abn: string; abnEntity: string; abnOk: boolean | null; contact: string; phone: string; email: string; status: string }
+
 export interface Ad {
   id: string; kind: "offer" | "need" | "job"; slit?: boolean; category: Category; title: string; details: string; extra: Record<string, unknown>;
   priceKind: "amount" | "free" | "ask" | "none"; price: number | null; suburb: string; endsOn: string; pinned: boolean; photo: string | null;
   createdAt: string; who: string; mine: boolean; live: boolean; status?: string; sendBackNote?: string | null; sendBackFields?: string[]; removedReason?: string | null;
   showDays?: number; hidden?: boolean; ended?: boolean; chats?: number; saved?: boolean; interested?: boolean; chatId?: string | null; reported?: boolean;
   studentName?: string | null; studentId?: string | null; staffName?: string | null; hiddenReason?: string | null; warningHits?: string[]; unsafe?: boolean; reports?: number;
+  /** EMPLOYER-JOBS: true on an outside employer's job (its `who` is the business name); staff also get the employer's details. */
+  employer?: boolean; employerInfo?: EmployerInfo | null;
   history?: { action: string; note: string; by: string | null; at: string }[] | null; reportList?: { reason: string; note: string; at: string }[];
   interestedList?: { studentId: string; name: string; at: string; invitedAt: string | null; chatId: string | null; replied?: boolean }[]; canEdit?: boolean;
 }

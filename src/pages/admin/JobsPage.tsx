@@ -15,6 +15,7 @@ import WizardSteps from "@/pages/admin/components/WizardSteps";
 import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, EMPTY_JOB, JOB_AD_EMPLOYMENT_TYPES, jobPath, jobProblems, typeOptions, type JobForm } from "@/lib/jobs";
 import { adminListJobs, adminSaveJob, adminSetJobStatus, type AdminJob } from "@/lib/jobsApi";
 import { STAFF_CANDIDATES_PATH } from "@/pages/admin/lib/staffRoutes";
+import { listStaffRoleTypes, type StaffRoleType } from "@/lib/staffRolesApi";
 
 type Problems = Partial<Record<keyof JobForm, string>>;
 const STEPS = ["Role", "Description", "Review and post"];
@@ -145,6 +146,8 @@ function JobWizard({ id, initial, onClose, onSaved }: { id: string | null; initi
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const patch = (next: Partial<JobForm>) => setForm((f) => ({ ...f, ...next }));
+  const [roles, setRoles] = useState<StaffRoleType[]>([]);
+  useEffect(() => { listStaffRoleTypes().then(setRoles, () => setRoles([])); }, []);
 
   const next = () => {
     const found = jobProblems(form);
@@ -184,6 +187,14 @@ function JobWizard({ id, initial, onClose, onSaved }: { id: string | null; initi
             <F label="Salary range" problem={problems.salary} hint="As shown on the website, e.g. $75,000 – $85,000 + super."><TextInput value={form.salary} onChange={(e) => patch({ salary: e.target.value })} maxLength={120} data-testid="job-salary" /></F>
             <F label="Department" problem={problems.department}><TextInput maxLength={120} value={form.department ?? ""} onChange={(e) => patch({ department: e.target.value })} /></F>
             <F label="Vacancies" required problem={problems.vacancies}><TextInput type="number" min={1} max={10000} value={Number.isNaN(form.vacancies) ? "" : form.vacancies ?? 1} onChange={(e) => patch({ vacancies: e.target.valueAsNumber })} /></F>
+            {/* WEBSITE-CMS-3 (owner 2027-01-02: "types of position too"): the role type and the closing date shown on Careers */}
+            {/* // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): the role type and closing date fields of a job post; the database checks both; no configurable value. */}
+            <F label="Role type" hint="Shown on Careers, for example Trainer or Admin.">
+              <Select value={form.roleKey ?? ""} onChange={(e) => patch({ roleKey: e.target.value })} data-testid="job-role"><option value="">Not set</option>{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</Select>
+            </F>
+            <F label="Closing date" hint="The post leaves Careers after this day. Leave blank to keep it open until you close it.">
+              <TextInput type="date" value={form.closesOn ?? ""} onChange={(e) => patch({ closesOn: e.target.value })} data-testid="job-closes" />
+            </F>
             <F label="Status" problem={problems.status}>
               <Select value={form.status} onChange={(e) => patch({ status: e.target.value as JobForm["status"] })}><option value="draft">Draft</option><option value="open">Open (published to Careers)</option><option value="closed">Closed</option></Select>
             </F>

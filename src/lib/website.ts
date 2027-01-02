@@ -20,12 +20,15 @@ export interface Website {
   policies: WebsitePolicy[];
   articles: WebsiteArticle[];
   events: WebsiteEvent[];
+  /** WEBSITE-CMS-3: the agencies whose signed agreement is in force. */
+  agents: { name: string; country: string; city: string }[];
 }
 export interface WebsitePolicy { slug: string; title: string; area: string; version: string; approved_on: string; review_on: string }
 export interface WebsiteArticle { slug: string; title: string; summary: string; body: string; topic: string; image: string; image_alt: string; author: string; course_slug: string; published_at: string }
-export interface WebsiteEvent { id: string; title: string; kind: string; starts_at: string; ends_at: string; place: string; summary: string; button_label: string; button_target: string }
+// rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value.
+export interface WebsiteEvent { id: string; title: string; kind: string; starts_at: string; ends_at: string; place: string; summary: string; button_label: string; button_target: string; /** the event's own enquiry address code when it takes bookings, and the places still free ("" = no limit) */ book_code: string; places_left: string }
 
-export const emptyWebsite: Website = { theme: null, fonts: [], texts: {}, flows: {}, layouts: {}, starts: {}, policies: [], articles: [], events: [] };
+export const emptyWebsite: Website = { theme: null, fonts: [], texts: {}, flows: {}, layouts: {}, starts: {}, policies: [], articles: [], events: [], agents: [] };
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -52,7 +55,7 @@ export function readWebsite(raw: unknown): Website {
   const starts = isRecord(raw.starts) ? Object.fromEntries(Object.entries(raw.starts).filter(([, v]) => isRecord(v)).map(([slug, v]) => [slug, textMap(v)])) : {};
   const rows = <T,>(value: unknown): T[] => (Array.isArray(value) ? value.filter(isRecord).map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v == null ? "" : String(v)])) as T) : []);
   return { theme: readTheme(raw.theme), fonts, texts: textMap(raw.texts), flows: textMap(raw.flows), layouts, starts,
-    policies: rows<WebsitePolicy>(raw.policies), articles: rows<WebsiteArticle>(raw.articles), events: rows<WebsiteEvent>(raw.events) };
+    policies: rows<WebsitePolicy>(raw.policies), articles: rows<WebsiteArticle>(raw.articles), events: rows<WebsiteEvent>(raw.events), agents: rows<{ name: string; country: string; city: string }>(raw.agents) };
 }
 
 /** How a stored size or shape is drawn. The choice is the database's; these are only the drawing of each choice. */

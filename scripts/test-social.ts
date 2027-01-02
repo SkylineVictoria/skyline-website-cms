@@ -13,7 +13,7 @@ import { firstWords, pagePost, picturePost, sheetPosts } from "../src/pages/admi
 import { busiest, inWords, nothing, numbersOf, type Results } from "../src/pages/admin/social/results";
 import { filmGap, firstDraft, hasGap, push, START, step, TOPICS } from "../src/pages/admin/social/askMeFlow";
 import { FILM, filmSeconds, sceneAt } from "../src/lib/socialVideo";
-import { gaps, runMaker, VISA, type Context } from "../supabase/functions/_shared/social/maker";
+import { gaps, runArticle, runMaker, VISA, type Context } from "../supabase/functions/_shared/social/maker";
 import { readNumbers, runInsights } from "../supabase/functions/_shared/social/insights";
 import { handleEnquiry } from "../supabase/functions/social-enquiry/core";
 import { authorizeUrl, exchange, oauthConfig, oauthProviders, refreshToken } from "../supabase/functions/_shared/integrations/oauth";
@@ -128,6 +128,15 @@ await test("AI never invents: a date, price, number, quote or offer it was not t
   for (const [a, b] of [["Start on 1 March 2027 for $500.", "Start on 1 March 2027 for $500."], ["Start on 5 April 2027.", "Start on [date] 2027."], ["It costs $450 now.", "It costs [price] now."], ["Save 20% today.", "Save [number] today."], ["Join 300 students.", "Join [number] students."], ["It takes twelve weeks.", "It takes [number] weeks."],
     ["Bring two photos on Saturday at 9:00.", "Bring two photos on Saturday at 9:00."], ["Come on Friday.", "Come on [day]."], ["See you tomorrow.", "See you [day]."], ["Sam says \"This changed my life\".", "Sam says [their own words]."], ["He says \"I love it here\".", "He says \"I love it here\"."], ["The course is free.", "The course is [price]."], ["Feel free to ask.", "Feel free to ask."],
     ["We are the best college in Melbourne.", "We are the [can we prove this?]."], ["1. Stop the car\n2. Lift the bonnet", "1. Stop the car\n2. Lift the bonnet"], ["Drive a 4x4 or a V8.", "Drive a 4x4 or a V8."], ["Ask us.\nRTO 12345 | CRICOS 0999Z", "Ask us."], ["Keep [price] here.", "Keep [price] here."], ["We start in May.", "We start in [date]."], ["You may ask us.", "You may ask us."]]) assert.equal(gaps(a, f), b); });
+// WEBSITE-CMS-4: the website article draft keeps the same rules
+await test("AI article: only the facts it was given stay; an invented date or price becomes a gap; a refused draft is tried once more", async () => {
+  const body = "## What you learn\n\n" + "You learn to service light vehicles in a real workshop. ".repeat(5) + "\n\nThe course runs for 66 weeks and starts on 3 March for $4,000.";
+  const made = await runArticle(ctx({ topic: "Courses", weeks: "66 weeks" }), async () => ({ title: "Learn to service cars", summary: "What the course covers.", body }), async () => null);
+  assert.ok("article" in made); const art = (made as { article: { title: string; body: string } }).article;
+  assert.equal(art.title, "Learn to service cars"); assert.match(art.body, /66 weeks/); assert.doesNotMatch(art.body, /3 March|\$4,000/); assert.match(art.body, /\[[a-z ]+\]/);
+  let n = 0; const bad = await runArticle(ctx(), async () => { n++; return { title: "T t t", summary: "S s", body }; }, async () => "It promised a job."); assert.equal(n, 2); assert.match((bad as { error: string }).error, /promised a job/);
+  assert.ok("error" in await runArticle(ctx(), async () => ({ title: "T", summary: "", body: "short" }), async () => null));
+});
 await test("AI: refused words are tried once more, then it says no; people are never spoken to by where they come from", async () => {
   let n = 0; const bad = await runMaker({ action: "make" }, ctx(), async () => { n++; return DRAFT; }, async () => "It promised a job."); assert.equal(n, 2); assert.match((bad as { error: string }).error, /promised a job/);
   const ok = await runMaker({ action: "make" }, ctx(), async () => DRAFT, async () => null); assert.equal((ok as { draft: { big: string } }).draft.big, "Check your oil");

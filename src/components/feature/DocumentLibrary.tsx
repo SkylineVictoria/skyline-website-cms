@@ -1,5 +1,5 @@
 import { formsPoliciesPage } from "@/data/pages";
-import { PRIVACY_PATH } from "@/data/privacyPolicy";
+import { PRIVACY_PATH } from "@/lib/paths";
 import { useEffect, useState } from "react";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 import { supabase } from "@/pages/admin/lib/supabase";

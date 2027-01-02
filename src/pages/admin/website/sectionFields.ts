@@ -43,6 +43,8 @@ export const SECTION_FIELDS: Record<string, SectionField[]> = {
   articles: [heading, ...link, { key: "limit", label: "How many articles to show (blank = all)", type: "number" }, { key: "filters", label: "Show the topic filters", type: "toggle" }],
   // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
   events: [heading, ...link, { key: "limit", label: "How many events to show (blank = all)", type: "number" }, { key: "show_empty", label: "Say so when no event is coming up", type: "toggle" }],
+  links: [heading, { key: "links", label: "Links", type: "list", item: "link", fields: [{ key: "label", label: "Label", type: "text" }, { key: "url", label: "Web address (starts with https://)", type: "text" }] }],
+  agents_list: [heading, { key: "intro", label: "Line under the heading", type: "long", hint: "Lists every agency whose signed agreement is in force. Nothing is typed here." }],
   contact: [{ ...heading, hint: "The address, phone, emails and map come from Website Settings." }, ...button(1), ...button(2)],
 };
 

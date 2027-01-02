@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import FormFieldControl from "@/components/feature/FormFieldControl";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
-import { PRIVACY_PATH } from "@/data/privacyPolicy";
+import { PRIVACY_PATH } from "@/lib/paths";
 import { breadcrumbSchema } from "@/data/seo";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 

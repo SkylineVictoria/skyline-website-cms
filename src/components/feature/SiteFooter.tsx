@@ -1,6 +1,6 @@
 import { usePublicSite } from "@/hooks/publicSiteContext";
 import SiteFooterView, { type FooterViewModel } from "@/components/feature/SiteFooterView";
-import { PRIVACY_PATH } from "@/data/privacyPolicy";
+import { PRIVACY_PATH } from "@/lib/paths";
 import { footerLogos } from "@/config/brandFallbacks";
 
 export default function SiteFooter() {

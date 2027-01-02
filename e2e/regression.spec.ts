@@ -6802,6 +6802,78 @@ test("WEBSITE-CMS: the home page, its colours and its wording come from the CMS,
   await page.goto("/events");
   await expect(page.getByTestId("event-list")).toContainText("ZZ open day", { timeout: 40_000 });
   await expect(page.getByRole("link", { name: "ZZ book a place" })).toHaveAttribute("href", "/enquire");   // an existing flow, not a form
+  // WEBSITE-CMS-3: the event takes bookings with one place; its button opens the enquiry steps under the event's own address
+  await page.goto("/admin/website?tab=events");
+  await page.getByTestId("event-edit").first().click();
+  await page.getByTestId("event-bookings").check();
+  await page.getByTestId("event-places").fill("1");
+  await page.getByTestId("event-save").click();
+  await expect(page.getByTestId("website-notice")).toContainText("Event saved");
+  await page.goto("/events");
+  await expect(page.getByTestId("event-list")).toContainText("1 places left", { timeout: 40_000 });
+  await expect(page.getByRole("link", { name: "ZZ book a place" })).toHaveAttribute("href", /^\/enquire\/[0-9a-f]{8}$/);
+  sql(`insert into public.social_leads(name, email, campaign_id, platform) select 'ZZ Booker', 'zz-booker@blackhole.postmarkapp.com', campaign_id, 'event' from public.cms_events where title = 'ZZ open day'`);
+  await page.goto("/events");
+  await expect(page.getByTestId("event-list")).toContainText("Full", { timeout: 40_000 });
+  await expect(page.getByRole("link", { name: "Join the waiting list" })).toBeVisible();   // full: the waiting list, through the same steps
+  sql(`delete from public.social_leads where email = 'zz-booker@blackhole.postmarkapp.com'`);
+  // an article with a gap in square brackets cannot be published
+  sql(`insert into public.cms_articles(slug, title, summary, body) values ('zz-gap', 'ZZ gap article', 'ZZ summary', 'ZZ starts on [date].')`);
+  await page.goto("/admin/website?tab=articles");
+  await page.getByTestId("article-publish-zz-gap").click();
+  await expect(page.getByTestId("website-error")).toContainText("gap marked in square brackets", { timeout: 40_000 });
+  // an address that is no page says so in the site's own wording
+  await page.goto("/zz-no-such-page");
+  await expect(page.getByTestId("not-found")).toContainText("Page not found", { timeout: 40_000 });
   sql(`delete from public.cms_articles where slug like 'zz-%'; delete from public.cms_events where title like 'ZZ %'`);
   sql(`update public.cms_theme set draft = jsonb_set(draft, '{colours,button}', '"#b8460b"'); update public.cms_theme set published = draft; update public.cms_site_texts set value = 'Apply now' where key = 'header.apply'; update public.cms_site_texts set value = '' where key = 'cookie.text'`);
+});
+
+// EMPLOYER-JOBS (owner 2027-01-02): an outside employer posts a job; an Admin confirms the ABN and approves it
+test("EMPLOYER-JOBS: an employer signs in to their workspace and posts a job; it is approved only after an Admin confirms the ABN", async ({ page }) => {
+  test.setTimeout(240_000);
+  sql(`insert into public.board_settings(enabled) select true where not exists (select 1 from public.board_settings where tenant_id is null); update public.board_settings set enabled = true where tenant_id is null`);   // lab only: the board on
+  const email = `zz.employer.${Date.now()}@blackhole.postmarkapp.com`;
+  const userId = await createAuthUser(email);
+  const abn = "51824753556";
+  sql(`delete from public.board_ads where employer_id in (select id from public.board_employers where abn = '${abn}'); delete from public.board_employers where abn = '${abn}'`);
+  sql(`select public.board_employer_register('{"userId":"${userId}","businessName":"ZZ Garage","abn":"${abn}","contactName":"Zz Owner","email":"${email}"}'::jsonb)`);
+  // the sign-up page explains itself and refuses a wrong ABN before anything is sent
+  await page.goto("/employer/sign-up");
+  await expect(page.getByTestId("employer-sign-up")).toBeVisible({ timeout: 40_000 });
+  await page.getByTestId("employer-abn").fill("12345678901");
+  await page.getByTestId("employer-submit").click();
+  await expect(page.getByText("Enter your 11-digit ABN.")).toBeVisible();
+  // the employer signs in and lands in the employer workspace, not a staff or student one
+  await signInThroughTheForm(page, email);
+  await expect(page).toHaveURL(/\/employer$/, { timeout: 40_000 });
+  await expect(page.getByTestId("employer-page")).toContainText("ZZ Garage");
+  await page.getByTestId("employer-job-new").click();
+  await expect(page).toHaveURL(/open=job(:|%3A)new/);
+  await page.getByTestId("employer-job-title").fill("ZZ workshop hand");
+  await page.getByTestId("employer-job-details").fill("ZZ help the mechanics in the workshop.");
+  await expect(page.getByTestId("employer-job-save")).toBeDisabled();                    // hours, pay, suburb and a time are still missing
+  await page.getByTestId("employer-job-hours").fill("15");
+  await page.getByTestId("employer-job-pay").fill("$30 an hour");
+  await page.getByTestId("employer-job-place").fill("Footscray");
+  const soon = new Date(Date.now() + 2 * 86_400_000); soon.setHours(10, 0, 0, 0);
+  await page.getByTestId("employer-job-time-0").fill(new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
+  await page.getByTestId("employer-job-save").click();
+  await expect(page.getByTestId("employer-notice")).toContainText("The college checks the job");
+  await expect(page.getByTestId("employer-job-state")).toHaveText("Waiting for the college");
+  expect(sql(`select status || '|' || (extra ->> 'hoursPerWeek') from public.board_ads where employer_id = (select id from public.board_employers where abn = '${abn}')`)).toBe("waiting|15");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  // the Admin: Approve is greyed until the ABN is confirmed
+  const admin = await createAdmin("employer-jobs");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/board?tab=approve");
+  await expect(page.getByTestId("board-employer")).toContainText("ZZ Garage", { timeout: 40_000 });
+  await expect(page.getByTestId("board-approve")).toBeDisabled();
+  await expect(page.getByTestId("board-approve-why")).toContainText("confirm the employer's ABN first");
+  await page.getByTestId("board-employer-abn-ok").click();
+  await expect(page.getByTestId("board-employer-abn")).toHaveText("ABN confirmed.");
+  await page.getByTestId("board-approve").click();
+  await expect.poll(() => sql(`select status from public.board_ads where employer_id = (select id from public.board_employers where abn = '${abn}')`)).toBe("live");
+  sql(`delete from public.board_ads where employer_id in (select id from public.board_employers where abn = '${abn}'); delete from public.board_employers where abn = '${abn}'`);
 });

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
 import { MediaUrlInput } from "@/pages/admin/components/ui";
-import { deleteArticle, deleteEvent, publishArticle, saveArticle, saveEvent, websiteContent, type AdminArticle, type AdminEvent, type WebsiteAdmin, type WebsiteContent } from "@/lib/websiteAdminApi";
+import { askArticleDraft, deleteArticle, deleteEvent, publishArticle, saveArticle, saveEvent, websiteContent, type AdminArticle, type AdminEvent, type WebsiteAdmin, type WebsiteContent } from "@/lib/websiteAdminApi";
 
 // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value.
 const btn = "min-h-[44px] rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed";
@@ -41,8 +41,35 @@ function useContent(): WebsiteContent | null {
 function ArticleForm({ article, content, busy, onSave }: { article: Partial<AdminArticle>; content: WebsiteContent; busy: boolean; onSave: (a: Partial<AdminArticle>) => void }) {
   const [a, setA] = useState<Partial<AdminArticle>>(article);
   const set = (key: keyof AdminArticle, value: string) => setA((now) => ({ ...now, [key]: value }));
+  // WEBSITE-CMS-4 (owner 2027-01-02: "automate ... blogs too", a person approves): the AI writes a first draft from the facts given here
+  // and the chosen course's record. It fills the boxes below; nothing is saved or published until a person does it.
+  // rule-policy: technical website-cms-4 2027-01-02 owner (WEBSITE-CMS-4): asks for an AI draft; the server limits, checks and never saves; no configurable value.
+  const [about, setAbout] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [aiNote, setAiNote] = useState("");
+  const askAi = async () => {
+    setAsking(true); setAiNote("");
+    const course = content.courses.find((c) => c.slug === a.course_slug);
+    try {
+      const draft = await askArticleDraft({ topic: a.topic ?? "", about, course: course ? { name: course.name, code: course.code ?? "", level: course.level ?? "", duration: course.duration ?? "", delivery: course.mode ?? "" } : undefined }, course?.id ?? null);
+      setA((now) => ({ ...now, title: now.title?.trim() ? now.title : draft.title, summary: draft.summary, body: draft.body }));
+      setAiNote("Draft written. Read it, fill any gap in square brackets, then save. It is not on the website until you publish it.");
+    } catch (e) { setAiNote((e as Error).message); } finally { setAsking(false); }
+  };
   return (
     <div className="space-y-4" data-testid="article-form">
+      <fieldset className="rounded-lg border border-background-200 bg-background-50 p-3">
+        <legend className="px-1 text-sm font-semibold text-foreground-950">Ask the AI for a draft</legend>
+        <Label text="What should the article say?" hint="Give the facts: the AI uses only these and the chosen course's name, level, duration and delivery. What it is not told it leaves as a gap in square brackets.">
+          {/* // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value. */}
+          <textarea rows={3} maxLength={1500} value={about} onChange={(e) => setAbout(e.target.value)} className={`${input} py-2`} data-testid="article-about" />
+        </Label>
+        <button type="button" className={`${secondary} mt-2`} disabled={busy || asking || about.trim().length < 20} title={about.trim().length < 20 ? "Write at least a sentence about what the article should say." : undefined} onClick={() => void askAi()} data-testid="article-ask-ai">{asking ? "Writing…" : "Write a draft"}</button>
+        {/* // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value. */}
+        {aiNote ? <p role="status" className="mt-2 text-sm text-foreground-800" data-testid="article-ai-note">{aiNote}</p> : null}
+        {/* // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value. */}
+        <p className="mt-2 text-xs text-foreground-600">Available to the Social team (the same daily limit as Social). The draft replaces the summary and text below.</p>
+      </fieldset>
       {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
       <Label text="Title"><input type="text" maxLength={160} value={a.title ?? ""} onChange={(e) => set("title", e.target.value)} className={input} /></Label>
       {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
@@ -143,8 +170,17 @@ function EventForm({ event, admin, busy, onSave, onDelete }: { event: Partial<Ad
       {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
       <Label text="Short description"><textarea rows={3} maxLength={600} value={e.summary ?? ""} onChange={(x) => set("summary", x.target.value)} className={`${input} py-2`} /></Label>
       {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
-      <Label text="Button label" hint="For example Book a place."><input type="text" maxLength={60} value={e.button_label ?? ""} onChange={(x) => set("button_label", x.target.value)} className={input} /></Label>
-      <Label text="The button opens" hint="A page or one of the existing flows, such as Book a time or Enquiry. It cannot open a form on the website.">
+      <fieldset className="rounded-lg border border-background-200 p-3">
+        <legend className="px-1 text-sm font-semibold text-foreground-950">Bookings</legend>
+        <label className="flex min-h-[44px] items-center gap-3 text-sm font-medium text-foreground-900"><input type="checkbox" className="h-5 w-5" checked={e.takes_bookings === true} onChange={(x) => setE((now) => ({ ...now, takes_bookings: x.target.checked }))} data-testid="event-bookings" />People book a place for this event</label>
+        <p className="text-xs text-foreground-600">The button then opens the enquiry steps with this event named, so each booking arrives as an enquiry under Social, Enquiries. When the event is full the button offers the waiting list.</p>
+        {/* // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value. */}
+        {e.takes_bookings ? <div className="mt-3"><Label text="Number of places (blank = no limit)"><input type="number" min={1} max={5000} value={e.places ?? ""} onChange={(x) => setE((now) => ({ ...now, places: x.target.value ? Number(x.target.value) : null }))} className={input} data-testid="event-places" /></Label></div> : null}
+        {event.book_code ? <p className="mt-2 text-xs text-foreground-700">Booked so far: <b>{event.booked ?? 0}</b>{event.places ? ` of ${event.places}` : ""}. Booking address: /enquire/{event.book_code}</p> : null}
+      </fieldset>
+      {/* // rule-policy: technical website-cms-3 2027-01-02 owner (WEBSITE-CMS-3): drawing and steps of the website, its CMS screens and the employer job board; the database checks every value (fixed rules WEBSITE-CMS-3, EMPLOYER-JOBS); no configurable value. */}
+      <Label text="Button label" hint="For example Book a place. With bookings on and this blank, the button uses the site wording."><input type="text" maxLength={60} value={e.button_label ?? ""} onChange={(x) => set("button_label", x.target.value)} className={input} /></Label>
+      <Label text="The button opens (when the event does not take bookings)" hint="A page or one of the existing flows, such as Book a time or Enquiry. It cannot open a form on the website.">
         <select value={e.button_target ?? ""} onChange={(x) => set("button_target", x.target.value)} className={input}>
           <option value="">Nothing (no button)</option>
           <optgroup label="A flow">{admin.flows.map((f) => <option key={f.key} value={`flow:${f.key}`}>{f.label}</option>)}</optgroup>
@@ -186,7 +222,7 @@ export function EventsTab({ admin, open, setOpen, run, busy }: TabProps) {
                 <td className="px-4 py-2.5 text-foreground-800">{day(e.starts_at)}</td>
                 {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): drawing and steps of the website and its CMS screens; the database checks every value (fixed rules WEBSITE-CMS-2); no configurable value. */}
                 <td className="px-4 py-2.5">{over(e) ? chip("grey", "Over") : e.status === "published" ? chip("green", "On the website") : chip("amber", "Draft")}</td>
-                <td className="px-4 py-2.5 text-right"><button type="button" className={small} onClick={() => setOpen(`event:${e.id}`)}>Edit</button></td>
+                <td className="px-4 py-2.5 text-right"><button type="button" className={small} onClick={() => setOpen(`event:${e.id}`)} data-testid="event-edit">Edit</button></td>
               </tr>
             ))}</tbody>
           </table>

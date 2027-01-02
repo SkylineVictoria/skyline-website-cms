@@ -75,7 +75,7 @@ export default function PostDrawer({ id, onClose, onDone }: { id: string | null;
             <i className={`${x.icon} text-xl`} aria-hidden />{x.label}</button>)}</div>
         {f.category === "jobs" && f.kind === "offer" ? <label className="flex min-h-[48px] items-start gap-3 rounded-2xl bg-[#FFF5D6] p-3 text-[15px] text-[#5A4300]">
           <input type="checkbox" checked={f.ownWorkplace} onChange={(e) => setF((p) => ({ ...p, ownWorkplace: e.target.checked }))} className="mt-0.5 h-5 w-5 accent-[#F58220]" data-testid="board-post-own-workplace" />
-          <span>This job is at my own workplace. (Outside employers cannot post.)<span className="mt-1 block text-sm">{JOB_NOTICE}</span></span></label> : null}
+          <span>This job is at my own workplace. (An outside employer posts from their own employer account.)<span className="mt-1 block text-sm">{JOB_NOTICE}</span></span></label> : null}
       </div>;
       case "title": return <label className="block"><span className="font-heading text-xl font-bold">Give it a short title</span>
         <input autoFocus value={f.title} maxLength={80} onChange={(e) => setF((p) => ({ ...p, title: e.target.value }))} className={`${field} h-12`} data-testid="board-post-title" placeholder={c?.id === "rooms" ? "e.g. Room near the station" : "e.g. Study desk"} />

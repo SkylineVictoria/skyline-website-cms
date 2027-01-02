@@ -16,9 +16,9 @@ import SiteLayout from "@/components/feature/SiteLayout";
 import Home from "@/pages/home/page";
 import CmsPageRoute from "@/pages/content/CmsPageRoute";
 import ArticlePage from "@/pages/news/ArticlePage";
+import EmployerSignUpPage from "@/pages/employer/SignUpPage";
+import EmployerPage from "@/pages/employer/EmployerPage";
 import CourseDetailPage from "@/pages/course-detail/page";
-import EnrollPage from "@/pages/enroll/page";
-import BecomeAnAgentPage from "@/pages/become-an-agent/page";
 import CareerDetailPage from "@/pages/careers/detail/page";
 import CareerApplyPage from "@/pages/careers/apply/page";
 import CmsFormPage from "@/pages/form/page";
@@ -106,7 +106,6 @@ import TipPage from "@/pages/enquire/TipPage";
 import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
-import PrivacyPolicyPage from "@/pages/privacy/page";
 import QiSurveyPage from "@/pages/survey/QiSurveyPage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
 import CandidatesPage, { CandidateDetailPage } from "@/pages/admin/CandidatesPage";
@@ -180,12 +179,9 @@ const routes: RouteObject[] = [
       // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): route of an article page; no configurable value.
       { path: "news/:slug", element: <ArticlePage /> },
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
-      { path: "privacy-policy", element: <PrivacyPolicyPage /> },
       { path: "forms/:id", element: <CmsFormPage /> },
-      { path: "become-an-agent", element: <BecomeAnAgentPage /> },
       { path: "careers/:id", element: <CareerDetailPage /> },
       { path: "careers/:id/apply", element: <CareerApplyPage /> },
-      { path: "enroll-now", element: <EnrollPage /> },
       { path: "*", element: <CmsPageRoute /> },
     ],
   },
@@ -222,6 +218,10 @@ const routes: RouteObject[] = [
   { path: "/admin/text-invite", element: <TextInvitePage /> },
   { path: "/agency/text-invite", element: <TextInvitePage fn="portal-admin-users" /> },
   // BOOK-01: the booking module. /book/... and /booking work signed out (the emailed token is in the URL fragment).
+  // EMPLOYER-JOBS (owner 2027-01-02): an outside employer's sign-up and workspace (the database decides what the account may do)
+  // rule-policy: technical employer-jobs 2027-01-02 owner (EMPLOYER-JOBS): routes of the employer sign-up and workspace; no configurable value.
+  { path: "/employer/sign-up", element: <EmployerSignUpPage /> },
+  { path: "/employer", element: <EmployerPage /> },
   { path: "/bookings", element: <BookingsPage /> },
   { path: "/book/:handle", element: <PublicBookingPage /> },
   { path: "/book/:handle/:type", element: <PublicBookingPage /> },

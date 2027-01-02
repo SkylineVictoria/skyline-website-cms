@@ -9,6 +9,8 @@ insert into _i select 'every table has row security', count(*) = 0, string_agg(t
 insert into _i select 'every owned or child table has its isolation policy and guard', count(*) = 0, string_agg(t.table_name, ', ') from tenancy.tables t where t.kind in ('owned','child') and (
   not exists (select 1 from pg_policy p where p.polrelid = t.table_name::regclass and p.polname = 'tenant_isolation' and not p.polpermissive and p.polcmd = '*' and pg_get_expr(p.polqual, p.polrelid) = pg_get_expr(p.polwithcheck, p.polrelid) and cardinality(p.polroles) = 4)
   or not exists (select 1 from pg_trigger g where g.tgrelid = t.table_name::regclass and g.tgname = 'a0000_tenant' and g.tgenabled <> 'D'));
+-- a row that takes its RTO from another record must always have that record, or it would belong to nobody
+insert into _i select 'every child table always has its parent', count(*) = 0, string_agg(t.table_name, ', ') from tenancy.tables t join pg_attribute x on x.attrelid = t.table_name::regclass and x.attname = t.parent_column where t.kind = 'child' and not x.attnotnull;
 insert into _i select 'every owner column is required and linked to an RTO', count(*) = 0, string_agg(t.table_name, ', ') from tenancy.tables t where t.kind = 'owned' and not exists (
   select 1 from pg_attribute a join pg_constraint c on c.conrelid = a.attrelid and c.contype = 'f' and c.confrelid = 'public.tenants'::regclass and a.attnum = any(c.conkey) where a.attrelid = t.table_name::regclass and a.attname = t.owner_column and a.attnotnull);
 insert into _i select 'no function goes around row security without a listed reason', count(*) = 0, string_agg(distinct s.nspname || '.' || p.proname, ', ') from pg_proc p join pg_namespace s on s.oid = p.pronamespace join pg_roles r on r.oid = p.proowner

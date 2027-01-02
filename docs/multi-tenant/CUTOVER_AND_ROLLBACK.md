@@ -30,7 +30,7 @@ The whole system was tested on made-up data (TEST_REPORT.md). These things are l
 2. **Required, just before any merge:** `node scripts/multi-tenant/check-merge-order.mjs`. It reads the latest `main` and fails when two different migrations share a number or a migration of this branch is older than main's latest. When it fails, give this branch's migrations new numbers; never main's. Do not merge while it fails.
 3. Then `node scripts/multi-tenant/order-test.mjs <lab database container> <empty copy>`: main's state with rows that have no owner, then every migration of this branch. Every line must say PASS.
 4. Run every check again if main moved. One known case stays: phase2_authorization_red 117, the same on main.
-5. Rehearse on a copy of MAIN (a new Supabase branch **with** data, deleted afterwards): apply the 65 migrations, note the time each takes, run the checks below. (Done on 2 January 2027; an empty project filled through a read-only connection was used instead of a branch, so that nothing ran on MAIN.)
+5. Rehearse on a copy of MAIN (a new Supabase branch **with** data, deleted afterwards): apply the 66 migrations, note the time each takes, run the checks below. (Done on 2 January 2027; an empty project filled through a read-only connection was used instead of a branch, so that nothing ran on MAIN.)
 6. Decide every address that opens SLIT. The migrations register slit.edu.au, www.slit.edu.au and skyline-website-cms.vercel.app. Staff who work on `localhost` against MAIN, or on a preview address, need that address registered as well.
 
 - When records are loaded into an empty database, load the code lists first, then courses, students, enrolments and locations: those tables check their codes as they are written.
@@ -40,7 +40,7 @@ The whole system was tested on made-up data (TEST_REPORT.md). These things are l
 1. **Stop writes.** Tell staff. Switch the timer off: `select cron.alter_job(jobid, active := false) from cron.job where jobname = 'system-tick';` Before this day MAIN has the larger database size (row 17).
 2. **Back up MAIN.** Full database backup (roles, schema, data) and all storage files; write down the row counts and the last migration. Restore the backup into an empty project and compare the counts before going on.
 3. **Prove the target**: project `xcpydisstlvtvcsqnjob`, system identifier `7692130048193495360`.
-4. **Migrations** 20270301010000 to 20270302380000 (65), in order, each in its own transaction with its history row. Send several small ones per connection: one call per migration took 314 s in the rehearsal, the same work in bundles 108 s. Set `statement_timeout = 0` and `lock_timeout = '20s'` in each. 010000 makes the SLIT organisation, registers its addresses and fills the owner of every existing row **before** 020000 and 030000 make the rules strict. It stops by itself when a count does not add up; `tenancy.backfill_log` holds the counts per table.
+4. **Migrations** 20270301010000 to 20270302390000 (66), in order, each in its own transaction with its history row. Send several small ones per connection: one call per migration took 314 s in the rehearsal, the same work in bundles 100 s. Set `statement_timeout = 0` and `lock_timeout = '20s'` in each. 010000 makes the SLIT organisation, registers its addresses and fills the owner of every existing row **before** 020000 and 030000 make the rules strict. It stops by itself when a count does not add up; `tenancy.backfill_log` holds the counts per table.
    Straight after them run `analyze;`. Without fresh statistics the ownership rules read far more rows than they need.
 5. **Extra addresses** (localhost, previews): insert them into `tenant_domains` with `verified_at` and a note of the evidence.
 6. **First platform administrator**: `insert into public.platform_admins(auth_user_id, active) values ('<that person's sign-in id>', true);`
@@ -49,31 +49,32 @@ The whole system was tested on made-up data (TEST_REPORT.md). These things are l
 9. **Frontend**: push; wait until Vercel says READY. Ask staff to close old tabs.
 10. **Check by hand**: website, chatbot, enquiry form, sign-in as Admin, trainer, agent and student, one old application with its files, one signed document opens unchanged, one payment list, HR and attendance, the desktop app 1.0.6 punches in and out. Approve one test agency and make one student letter: both use a background call.
 11. **Timer on again**, then watch the error list for an hour.
-12. **Later migrations** of anyone must be numbered after 20270302380000 from this day on.
+12. **Later migrations** of anyone must be numbered after 20270302390000 from this day on.
 13. **Desktop app 1.1.0** some days later. An installation that updates keeps its link and opens SLIT without asking.
 14. Update CLAUDE.md (its "One database, one RTO" facts, the function count, and that MAIN is now multi-tenant).
 
 A second organisation is made only after some quiet days: from then on the backfill can no longer be undone.
 
 ## The rehearsal (2 January 2027, real records, copy deleted)
-A temporary empty project of the same size as MAIN was filled with everything of one moment of MAIN: 729 tables, 117,342 rows, 95 counters, all equal by checksum. Nothing could leave the copy: no timer, no keys, no Edge Functions, outgoing calls replaced by a stub, no sign-up, no stored files. MAIN was only read. The last run went from start to finish without help.
+A temporary empty project of the same size as MAIN was filled with everything of one moment of MAIN: 738 tables, 117,515 rows, 95 counters, all equal by checksum. Nothing could leave the copy: no timer, no keys, no Edge Functions, outgoing calls replaced by a stub, no sign-up, no stored files. MAIN was only read. The last run went from start to finish without help.
 
 | Part | Time |
 |---|---|
-| Empty project: structure | 41 s |
-| Load all records from MAIN and prove them equal | 173 s |
-| The 65 migrations, `analyze` and the checks | 108 s (the database worked 43 s; longest: own_day 11 s, isolation 9 s) |
-| Compare every table, total, document and number with before | 17 s |
-| What 23 accounts see, 9,798 answers | 358 s before, 70 s after |
-| The way back: old structure and old records in place again | 51 s |
+| Empty project: structure | 56 s |
+| Load all records from MAIN and prove them equal | 215 s |
+| The 66 migrations, `analyze` and the checks | 100 s (the database worked 43 s; longest: own_day 11 s, isolation 9 s) |
+| Compare every table, total, document and number with before | 18 s |
+| What 23 accounts see, 9,936 answers, with all figures of before | 340 s before, 66 s after |
+| The way back: old structure and old records in place again (three runs) | 51 to 86 s |
 
 **How long the site is unavailable.** From the first migration until the new website is up: the migrations about 2 minutes, the 64 Edge Functions about 6 minutes (45 took 251 s on the BRANCH), the website about 1 to 2 minutes: **about 10 minutes**. The backup before it (records about 3 minutes; 442 files, 325 MB, not timed) and the checks by hand after it come on top. Only the migrations and the way back were timed on real records.
 
-**Nothing was lost.** 728 tables: no row gone, no original value changed. 104 tables only had their empty owner filled (16,941 rows); 28,129 rows got an owner in all, none is without one. New rows: 1 organisation, 3 addresses, 6 memberships, 5 agency links. 739 of 741 totals, counts, document checksums and next numbers are equal; the other two are NAT00085 and NAT00100: the same lines in another order (the build gives no order, on main too). All 442 file references are unchanged.
+**Nothing was lost.** 737 tables: no row gone, no original value changed. 103 tables only had their empty owner filled (16,955 rows); 28,143 rows got an owner in all, none is without one. New rows: 1 organisation, 3 addresses, 6 memberships, 5 agency links. 739 of 741 totals, counts, document checksums and next numbers are equal; the other two are NAT00085 and NAT00100: the same lines in another order (the build gives no order, on main too). All 442 file references are unchanged.
 
-**Access.** No account sees less. Admins and RTO Managers see the website assistant's own texts (137 parts, 114 sources) that main hid by mistake, Admins also its use. The list of CMS users comes with the start data for Admins only. A made-up second organisation saw 0 of 29,386 rows of SLIT, SLIT 0 of its 1,410.
+**Access.** No account sees less. Admins and RTO Managers see the website assistant's own texts (137 parts, 114 sources) that main hid by mistake, Admins also its use. The list of CMS users comes with the start data for Admins only. A made-up second organisation saw 0 of 29,501 rows of SLIT, SLIT 0 of its 1,515.
 
 **What failed on real records, and its correction**
+- Main released its new website (theme, sections, wording, articles, events) on the day of the rehearsal, written for one organisation: after the move every website, SLIT's too, would have opened without theme, sections and course fees. Corrected by 20270302390000 and rehearsed again from a fresh copy: a visitor gets exactly the same website and fees as before, and another organisation starts with its own. Lesson: read every new migration of main for `tenant_id is null` and for new tables before the day; the merge check looks only at numbers.
 - Searches for migration agents made before the business is on the list have no agency. They were shown to nobody and new ones were refused. Corrected by 20270302380000; the isolation check now looks for every table where this could happen.
 - `tenancy.backfill_founding_undo()` no longer works after the later migrations. It is not used any more (see "Undo").
 
@@ -81,7 +82,7 @@ A temporary empty project of the same size as MAIN was filled with everything of
 - A new Supabase project can have the same system identifier as another one. It proves MAIN, but not a new project: prove that one by its ref, its own password and a marker written into it.
 - MAIN differs from its own migration files: 102 function bodies (10 of them in more than a comment or spacing), 3 functions only on MAIN, 3 only in the files, 7 own-row rules. The migrations of the move cope with it: the moved MAIN has the same structure as the BRANCH. A restore must take the structure from MAIN, not from the files. One of the missing functions (`agency_offices_get`) makes the office part of a business show an error on the live site today; the move adds it.
 - Load the code lists (`avetmiss_codes`) before everything else.
-- **Not enough memory on the present database size (1 GB).** Opening all 101 screens one after another made the moved copy read from swap all the time (427,000 pages, main 120,000 or fewer) and restart by itself in two of four runs; main never did, but already used 810 of 1,024 MB of swap. Cause: for the same 22 calls one connection keeps 28.6 MB after the move and 22.3 MB before (every stored plan now carries the ownership rules), and the API keeps up to 20 connections. In the first two minutes, while there was memory, both versions were equally fast (about 0.3 to 0.4 s per request). The rules are not to be weakened for this: MAIN needs the next database size (2 GB) **before** the move, then the screens are timed again. The larger size itself was not tried.
+- **Not enough memory on the present database size (1 GB).** Opening all 101 screens one after another made the moved copy read from swap all the time (427,000 pages, main 120,000 or fewer) and restart by itself in two of five runs (in the last one it stayed up with all 1,024 MB of swap in use); main never did, but already used 810 of 1,024 MB of swap. Cause: for the same 22 calls one connection keeps 28.6 MB after the move and 22.3 MB before (every stored plan now carries the ownership rules), and the API keeps up to 20 connections. In the first two minutes, while there was memory, both versions were equally fast (about 0.3 to 0.4 s per request). The rules are not to be weakened for this: MAIN needs the next database size (2 GB) **before** the move, then the screens are timed again. The larger size itself was not tried.
 - After hours of heavy work a small database is also slowed down by the provider. Do no other heavy work on the day.
 - Dropping everything at once exceeds the lock limit: in parts, with commits between them.
 
@@ -90,17 +91,17 @@ A temporary empty project of the same size as MAIN was filled with everything of
 2. **Also undo what is not in any table:** `alter role authenticator reset pgrst.db_pre_request;` then `drop owned by` and `drop role` for tenant_definer and tenant_service. Without the first one the API keeps calling a function that is gone and the whole site stays down.
 3. Structure from the backup, then the records with triggers off (code lists first), the counters and the migration history.
 4. `notify pgrst, 'reload config'; notify pgrst, 'reload schema';`
-5. Compare counts and checksums with those taken before the move. In the rehearsal all 728 tables and 741 figures were equal again.
+5. Compare counts and checksums with those taken before the move. In the rehearsal all 737 tables and 741 figures were equal again.
 
 Supabase's own daily backup brings back the roles as well, but only to the time of that night, and was not tried. Point-in-time restore is not switched on for MAIN.
 
 ### Screens with real records (one person, same machine size, development computer)
 | | main | moved |
 |---|---|---|
-| Middle of 101 admin screens | 3.1 to 3.2 s | 3.4 to 3.6 s |
+| Middle of 101 admin screens | 3.1 to 3.2 s | 3.4 to 3.6 s (three runs) |
 | Requests, time in the database | 8,754 in 355 s | 13,671 (with the address check of every call) in 592 s |
 
-Slowest after the move: one intake 14 s, compliance 14 s, letter requests 11 s, one application 8 s, employees 8 s, rooms 7 s, staff list 7 s, studio 7 s, staff 6 s, one batch 6 s; on main the same screens took 3 to 11 s. The long ones were waiting for memory, see below. Screens that need an Edge Function were opened without it.
+Slowest in the last run, main in brackets: compliance 11.5 s (10.7), one step of a course 10.6 (3.0), staff leave 9.8 (3.3), staff Xero export 8.9 (3.8), staff templates 7.4 (3.5), intakes 7.3 (4.0), candidates 7.2 (3.0), one batch 7.1 (4.0), employees 6.8 (4.7), one qualification 6.7 (4.3). Which ones are slow changes from run to run (a course step took 3.1 s in the run before). The 14 public pages and a course page took 2 to 3.5 s. The long ones were waiting for memory, see below. Screens that need an Edge Function were opened without it.
 
 ## Undo
 | Where it went wrong | What to do |

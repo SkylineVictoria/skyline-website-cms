@@ -13,6 +13,12 @@ create function pg_temp.rto_files() returns void language sql as $rto$ insert in
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
 select plan(888);
+-- HELPER-GRANTS: these are used only by other functions, the suite asks them as their owner; the answers are the same
+create function pg_temp.asm_late_allowed(uuid) returns boolean language sql security definer as $w$ select public.asm_late_allowed($1) $w$; grant execute on function pg_temp.asm_late_allowed(uuid) to public;
+create function pg_temp.asm_attempt_date_rule(uuid) returns jsonb language sql security definer as $w$ select public.asm_attempt_date_rule($1) $w$; grant execute on function pg_temp.asm_attempt_date_rule(uuid) to public;
+create function pg_temp.asm_late_until_for(uuid, uuid) returns timestamptz language sql security definer as $w$ select public.asm_late_until_for($1, $2) $w$; grant execute on function pg_temp.asm_late_until_for(uuid, uuid) to public;
+create function pg_temp.asm_office_pending(uuid) returns boolean language sql security definer as $w$ select public.asm_office_pending($1) $w$; grant execute on function pg_temp.asm_office_pending(uuid) to public;
+create function pg_temp.batch_staff_ready(uuid) returns boolean language sql security definer as $w$ select public.batch_staff_ready($1) $w$; grant execute on function pg_temp.batch_staff_ready(uuid) to public;
 -- unit_completion_needs is used only by other functions (MULTI-TENANT): the suite asks it as its owner, the answers are the same
 create function pg_temp.unit_needs(p uuid) returns jsonb language sql security definer as $w$ select public.unit_completion_needs(p) $w$;
 grant execute on function pg_temp.unit_needs(uuid) to public;
@@ -674,7 +680,7 @@ select throws_ok(format($$update public.asm_attempts set responses = '{}' where 
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.asm_admin('settings_save', '{"lateSubmission": "allow"}')$$, 'T4 fixture: back to allow');
 select throws_like(format($$select public.asm_admin('assignment_create', '{"assessmentId": "%s", "batchIds": ["f5000000-0000-0000-0000-000000000012"], "dueAt": "%s"}')$$, pg_temp.v('assessment'), now() + interval '9 days'), '%set "Late until"%', 'LATE late work allowed: a new assignment without "late until" is refused');
-select ok(public.asm_late_allowed(pg_temp.v('assessment')), 'LATE the assignment form is told that late work is allowed (late until required)');
+select ok(pg_temp.asm_late_allowed(pg_temp.v('assessment')), 'LATE the assignment form is told that late work is allowed (late until required)');
 -- max_attempts: NYS decisions open attempts only under the limit (institution 3, voids not counted); the assessor cannot reopen beyond it, the admin only with overrideLimit
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('s3a'), 'results', pg_temp.all_marks('NYS'), 'taskResults', '[{"taskId":"1","outcome":"NYS"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'T4 the trainer marks attempt 2');
@@ -684,7 +690,7 @@ select is((select attempt_no || '|' || state from public.asm_attempts where id =
 select pg_temp.as_postgres();
 select ok((select due_at = public.asm_student_end(assignment_id, student_id) and due_at < now() + interval '5 days' from public.asm_attempts where id = pg_temp.v('s3b')), 'T4 the reassessment window (5 days) is capped at the end date (Late until, tomorrow)');
 -- ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): attempts 2 and 3 carry the student's date, on or after the previous marking date, not after the submission day
-select is(public.asm_attempt_date_rule(pg_temp.v('s3b'))->>'kind' || '|' || (public.asm_attempt_date_rule(pg_temp.v('s3b'))->>'min'), 'student|' || (select marked_on::text from public.asm_attempts where id = pg_temp.v('s3a')), 'DATE-RULES the submit page offers attempt 2 a date from the previous marking date');
+select is(pg_temp.asm_attempt_date_rule(pg_temp.v('s3b'))->>'kind' || '|' || (pg_temp.asm_attempt_date_rule(pg_temp.v('s3b'))->>'min'), 'student|' || (select marked_on::text from public.asm_attempts where id = pg_temp.v('s3a')), 'DATE-RULES the submit page offers attempt 2 a date from the previous marking date');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
 select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3b'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'attempt_date', 'DATE-RULES attempt 2 needs the student''s attempt date');
 select throws_like(format($$select public.asm_student('submit', jsonb_build_object('attemptId', '%s', 'attemptOn', '%s', 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb))$$, pg_temp.v('s3b'), (select marked_on - 1 from public.asm_attempts where id = pg_temp.v('s3a'))), '%before the previous attempt''s marking date%', 'DATE-RULES attempt 2 cannot be dated before attempt 1''s marking date');
@@ -1545,7 +1551,7 @@ select pg_temp.put('single', public.asm_assign_single_student(jsonb_build_object
 select pg_temp.as_postgres();
 select is(array(select public.asm_assignment_eligible(pg_temp.v('single'))), array['e5000000-0000-0000-0000-000000000018'::uuid], 'SINGLE only that student takes it, not the rest of the intake');
 select is((select late_until from public.asm_assignments where id = pg_temp.v('single')),
-  (select case when public.asm_late_allowed(assessment_id) then due_at + make_interval(days => public.asm_late_days_after_batch_end()) end from public.asm_assignments where id = pg_temp.v('single')),
+  (select case when pg_temp.asm_late_allowed(assessment_id) then due_at + make_interval(days => public.asm_late_days_after_batch_end()) end from public.asm_assignments where id = pg_temp.v('single')),
   'SINGLE late work until the end + the business rule''s days');
 select ok((select only_student_id is not null and unit_batch_id is null and reassign_rule = 'keep' and not window_from_master from public.asm_assignments where id = pg_temp.v('single')), 'SINGLE it never follows the batch or the Master');
 select ok(public.asm_trainer_on_assignment(pg_temp.v('single'), 'b5000000-0000-0000-0000-000000000003') and not public.asm_trainer_on_assignment(pg_temp.v('single'), 'b5000000-0000-0000-0000-000000000004'),
@@ -1573,8 +1579,8 @@ select pg_temp.as_postgres();
 select is(public.asm_due_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011'), (select due_at - interval '3 days' from public.asm_assignments where id = pg_temp.v('assignment')),
   'OVERRIDE an end earlier than the class is kept exactly');
 select is(public.asm_available_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011'), (select due_at - interval '10 days' from public.asm_assignments where id = pg_temp.v('assignment')), 'OVERRIDE the student''s own start');
-select is(public.asm_late_until_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011'),
-  (select case when public.asm_late_allowed(assessment_id) then due_at - interval '3 days' + make_interval(days => public.asm_late_days_after_batch_end()) end from public.asm_assignments where id = pg_temp.v('assignment')),
+select is(pg_temp.asm_late_until_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011'),
+  (select case when pg_temp.asm_late_allowed(assessment_id) then due_at - interval '3 days' + make_interval(days => public.asm_late_days_after_batch_end()) end from public.asm_assignments where id = pg_temp.v('assignment')),
   'OVERRIDE late work until the student''s end + the rule''s days');
 select ok(exists (select 1 from public.asm_held_notifications where event = 'extended' and email = 'asm.student1@example.test' and title like 'Your dates changed%'), 'OVERRIDE the student is told (held for review)');
 select ok(exists (select 1 from public.asm_audit_log where action = 'student_dates_override' and detail->>'reason' = 'agreed earlier finish' and detail ? 'old'), 'OVERRIDE audited with the old and new dates');
@@ -1597,7 +1603,7 @@ select ok(not exists (select 1 from public.asm_office_use u join public.lms_unit
   where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30')), 'OFFICE nothing final is reported before office use (no 20 / 30)');
 select pg_temp.put('ou_att', (select t.id::text from public.asm_office_use u join public.asm_assignments a on a.assessment_id = u.assessment_id
   join public.asm_attempts t on t.assignment_id = a.id and t.student_id = u.student_id where u.id = pg_temp.v('ou') and t.marked_on is not null and t.state <> 'void' order by t.attempt_no limit 1));
-select ok(public.asm_office_pending(pg_temp.v('ou_att')), 'OFFICE the student''s attempt is "being finalised" until office use');
+select ok(pg_temp.asm_office_pending(pg_temp.v('ou_att')), 'OFFICE the student''s attempt is "being finalised" until office use');
 select ok(not exists (select 1 from public.asm_office_use u cross join lateral public.rto_unit_outcome(u.student_id, u.unit_id) r where u.id = pg_temp.v('ou') and r.outcome = u.outcome), 'OFFICE prerequisites, completion and the Units tab do not count the result yet');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select throws_ok($$select public.asm_office_use_queue('{}')$$, '42501', null, 'OFFICE only an Admin or RTO Manager sees the queue');
@@ -1636,12 +1642,12 @@ select pg_temp.as_postgres();
 -- without its trainer and room (that rule is for placing students: Regular CoE / VoE batches and batches waiting for their first student)
 select pg_temp.put('ou_batch', (select public.intake_default_batch(coalesce(u.intake_id, e.intake_id))::text from public.asm_office_use u join public.intake_enrolments e on e.student_id = u.student_id where u.id = pg_temp.v('ou') limit 1));
 select pg_temp.put('ou_cal', (select coalesce(calendar, '') from public.intake_batches where id = pg_temp.v('ou_batch')));
-select ok(public.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a Regular batch without a CoE / VoE calendar takes students without its own trainer and room');
-select ok(public.batch_staff_ready(gen_random_uuid()), 'STAFF no batch is never refused');
+select ok(pg_temp.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a Regular batch without a CoE / VoE calendar takes students without its own trainer and room');
+select ok(pg_temp.batch_staff_ready(gen_random_uuid()), 'STAFF no batch is never refused');
 update public.intake_batches set waiting_students = true where id = pg_temp.v('ou_batch');
-select ok(not public.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a batch waiting for its first student needs its trainer and room (CHANGE-TO-WAITING-BATCH)');
+select ok(not pg_temp.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a batch waiting for its first student needs its trainer and room (CHANGE-TO-WAITING-BATCH)');
 update public.intake_batches set waiting_students = false, calendar = 'coe' where id = pg_temp.v('ou_batch');
-select ok(not public.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a Regular CoE batch needs its trainer and room (BATCH-NEEDS-STAFF)');
+select ok(not pg_temp.batch_staff_ready(pg_temp.v('ou_batch')), 'STAFF a Regular CoE batch needs its trainer and room (BATCH-NEEDS-STAFF)');
 select pg_temp.put('ou_mark', (select marked_on::text from public.asm_attempts where id = pg_temp.v('ou_att')));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select pg_temp.put('ou_start', pg_temp.unit_needs(pg_temp.v('ou'))->>'firstAttemptDate');
@@ -1651,7 +1657,7 @@ select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('o
   'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', pg_temp.s('ou_day'), 'markedOn', pg_temp.s('ou_mark'), 'reason', 'paper copy dated a day earlier')),
   'activity', jsonb_build_object('startDate', pg_temp.s('ou_start'), 'locationId', pg_temp.unit_needs(pg_temp.v('ou'))->>'suggestedLocationId'), 'note', 'no batch for this unit'))::text);
 select pg_temp.as_postgres();
-select is((select (x.batch_id = pg_temp.v('ou_batch'))::text || ':' || public.batch_staff_ready(x.batch_id)::text from public.lms_unit_students x join public.asm_office_use u on u.student_id = x.student_id join public.asm_assessments a on a.id = u.assessment_id and a.unit_id = x.unit_id where u.id = pg_temp.v('ou')),
+select is((select (x.batch_id = pg_temp.v('ou_batch'))::text || ':' || pg_temp.batch_staff_ready(x.batch_id)::text from public.lms_unit_students x join public.asm_office_use u on u.student_id = x.student_id join public.asm_assessments a on a.id = u.assessment_id and a.unit_id = x.unit_id where u.id = pg_temp.v('ou')),
   'true:false', 'STAFF office use records the unit in a Regular CoE batch without its trainer and room (a result, not a placement)');
 update public.intake_batches set calendar = nullif(pg_temp.s('ou_cal'), '') where id = pg_temp.v('ou_batch');
 select is((select status || '/' || initials || '/' || office_date::text from public.asm_office_use where id = pg_temp.v('ou')), 'done/AB/' || (now() at time zone 'Australia/Melbourne')::date::text, 'OFFICE done: initials (upper case) and the office-use date are recorded');
@@ -1665,7 +1671,7 @@ select is((select attempt_on from public.asm_attempts where id = pg_temp.v('ou_a
 select ok(pg_temp.s('ou_res')::jsonb->>'avetmiss' in ('20', '30', 'no_unit_enrolment', 'ambiguous_unit_enrolment'), 'OFFICE after office use the final outcome is applied (or parked without a unit enrolment)');
 select ok(not exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
   where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30') and l.actual_end_date <> (select max(t.marked_on) from public.asm_attempts t join public.asm_assignments a on a.id = t.assignment_id where t.student_id = u.student_id and a.assessment_id = u.assessment_id and t.state <> 'void')), 'OFFICE the AVETMISS end date is the final marking date');
-select ok(not public.asm_office_pending(pg_temp.v('ou_att')), 'OFFICE the student sees the result once office use is done');
+select ok(not pg_temp.asm_office_pending(pg_temp.v('ou_att')), 'OFFICE the student sees the result once office use is done');
 select ok(exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
   where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30') and l.actual_start_date = pg_temp.s('ou_start')::date and l.location_id is not null and l.actual_end_date >= l.actual_start_date),
   'EXCEPTION the unit row was made at office use: outcome, the start date entered, the location, the end date (final marking date)');
@@ -1764,7 +1770,7 @@ select ok(jsonb_typeof(public.asm_result_notice_catch_up(false)) = 'array', 'CAT
 select is((select count(*)::text from public.asm_attempts where result_notified_at is not null), pg_temp.s('cu_before'), 'CATCH-UP the dry run sends nothing');
 select ok(not exists (select 1 from jsonb_array_elements(public.asm_result_notice_catch_up(false)) e where e->>'action' not in ('notice_now', 'notice_after_office_use', 'superseded')
   or (e->>'action' = 'superseded' and not exists (select 1 from public.asm_attempts l join public.asm_attempts t on t.id = (e->>'attemptId')::uuid where l.assignment_id = t.assignment_id and l.student_id = t.student_id and l.attempt_no > t.attempt_no and l.submitted_at is not null))
-  or (e->>'action' = 'notice_after_office_use' and not public.asm_office_pending((e->>'attemptId')::uuid))), 'CATCH-UP each waiting result moves on: notice now, after office use, or superseded by a later attempt');
+  or (e->>'action' = 'notice_after_office_use' and not pg_temp.asm_office_pending((e->>'attemptId')::uuid))), 'CATCH-UP each waiting result moves on: notice now, after office use, or superseded by a later attempt');
 -- ASM-QUAL-ASSIGN (owner, client decision 2026-12-02): assessments reach students from their Qualification, on their own unit dates
 select pg_temp.as_postgres();
 select set_config('asm.qual_sync', 'on', true);
@@ -1805,7 +1811,7 @@ select throws_ok(format($$select public.asm_qual_override('{"assessmentId": "%s"
 select lives_ok(format($$select public.asm_qual_override('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "availableFrom": "2026-06-01T00:00:00+10:00", "dueAt": "2026-06-30T23:59:00+10:00", "reason": "Approved extension"}')$$, pg_temp.v('assessment')), 'QUAL an admin overrides one student''s dates with a reason');
 select pg_temp.as_postgres();
 select is(to_char(public.asm_due_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-06-30 23:59', 'QUAL the override wins');
-select is(to_char(public.asm_late_until_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-07-03 23:59', 'QUAL an override''s late until = the new due + the grace days (ASM-OVERRIDE-LATE-GRACE), not the batch rule');
+select is(to_char(pg_temp.asm_late_until_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-07-03 23:59', 'QUAL an override''s late until = the new due + the grace days (ASM-OVERRIDE-LATE-GRACE), not the batch rule');
 update public.intake_units set end_date = date '2026-12-18' where intake_id = 'f5000000-0000-0000-0000-000000000011' and unit_id = 'unit-asm-1';
 select is(to_char(public.asm_due_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-06-30 23:59', 'QUAL an overridden student''s dates stay when the calendar moves');
 select ok(not public.asm_trainer_on_assignment(pg_temp.v('qa'), 'b5000000-0000-0000-0000-000000000003'), 'QUAL an intake trainer who does not teach the student''s class for the unit is not their assessor');

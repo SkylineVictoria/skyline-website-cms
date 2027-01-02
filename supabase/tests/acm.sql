@@ -14,6 +14,8 @@ create function pg_temp.rto_files() returns void language sql as $rto$ insert in
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
 select plan(876);
+-- HELPER-GRANTS: these are used only by other functions, the suite asks them as their owner; the answers are the same
+create function pg_temp.payment_template_json(uuid, boolean default false) returns jsonb language sql security definer as $w$ select public.payment_template_json($1, $2) $w$; grant execute on function pg_temp.payment_template_json(uuid, boolean) to public;
 -- acm_payment_readiness is used only by other functions (MULTI-TENANT): the suite asks it as its owner, the answers are the same
 create function pg_temp.readiness(p uuid) returns jsonb language sql security definer as $w$ select public.acm_payment_readiness(p) $w$;
 grant execute on function pg_temp.readiness(uuid) to public;
@@ -1150,7 +1152,7 @@ select is((select p.commission_eligible::text || ':' || string_agg(i.commission_
 select is((select p.commission_eligible::text || ':' || string_agg(i.commission_eligible::text, ',' order by i.seq) from public.student_payment_plans p
            join public.payment_plan_instalments i on i.plan_id = p.id where p.id = '9fa00000-0000-0000-0000-000000000012' group by p.id), 'false:false,false',
   'PLANS a student plan set to Commission eligible = No: the plan and every instalment are No');
-select is(public.payment_template_json('5fa00000-0000-0000-0000-000000000011')->>'commissionEligible', 'true', 'PLANS the library plan shows its switch (preview and approvers)');
+select is(pg_temp.payment_template_json('5fa00000-0000-0000-0000-000000000011')->>'commissionEligible', 'true', 'PLANS the library plan shows its switch (preview and approvers)');
 select pg_temp.as_user(pg_temp.v('u_admin'));
 select is((public.payment_library_admin('new_version', jsonb_build_object('id', '5fa00000-0000-0000-0000-000000000011'))->>'commissionEligible'), 'true', 'PLANS a new version keeps the plan''s switch');
 -- turn off "this and all later instalments" mid-plan (RTO Manager), with a reason and evidence

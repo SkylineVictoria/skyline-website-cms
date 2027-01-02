@@ -1,6 +1,6 @@
 # Moving SLIT's live system to the multi-tenant version
 
-A plan for later. **Nothing here was run.** Do it out of hours with one person in charge, and allow for a short time in which the live site shows no data: the new database answers only when it knows the organisation, and pages opened before the change do not say it. MAIN on 1 January 2027: 1,400 migrations up to 20261231040000, 198 MB, no organisation row, 5 agencies, one timer.
+A plan for later. **Nothing here was run.** Do it out of hours with one person in charge, and allow for a short time in which the live site shows no data: the new database answers only when it knows the organisation, and pages opened before the change do not say it. MAIN on 2 January 2027: 1,401 migrations up to 20261231050000, 198 MB, no organisation row, 5 agencies, one timer.
 
 ## What is still between us and real organisations
 The whole system was tested on made-up data (TEST_REPORT.md). These things are left. None can be done by testing more.

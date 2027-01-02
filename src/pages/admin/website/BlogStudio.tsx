@@ -33,7 +33,7 @@ export default function BlogStudio({ draft, saved, onChange, onReload }: { draft
     <h3 className="text-base font-semibold">AI Blog Studio</h3>
     {/* // rule-policy: technical website 2027-01-02 owner (BLOG-STUDIO): fixed display or draft workflow; no configurable value. */}
     <p className="text-xs text-foreground-600">AI uses approved CMS and course information and the existing Social AI allowance. Review all facts and claims before publishing. No content is posted automatically by AI.</p>
-    <Field label="Topic or article brief"><TextInput value={topic} onChange={e=>setTopic(e.target.value)} placeholder="e.g. Preparing for vocational study in Australia" /></Field>
+    <Field label="Article brief"><TextInput value={topic} onChange={e=>setTopic(e.target.value)} placeholder="e.g. Preparing for vocational study in Australia" /></Field>
     <div className="flex flex-wrap gap-2"><Button disabled={busy||!topic.trim()} onClick={()=>generate()} icon="ri-magic-line">{saved?"Generate refreshed article":"Generate article & SEO"}</Button><Button variant="outline" disabled={busy} onClick={()=>{setTopic("Suggest relevant blog topics for prospective vocational students");void run(async()=>{setGenerated(await invoke<Result>("social-maker",{action:"blog",topic:"Suggest relevant blog topics for prospective vocational students"}));});}}>Suggest topics</Button></div>
     {generated && <div className="space-y-2 rounded-md bg-background-100 p-3">
       <p className="font-semibold">{generated.draft.title}</p><p className="text-sm">{generated.draft.seoDescription}</p>

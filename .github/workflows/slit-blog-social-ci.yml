@@ -49,6 +49,12 @@ jobs:
         env:
           LAB_SQL_ONLY: '.'
         run: node scripts/lab/staff-lab.mjs sql
+      - name: Install browser
+        if: always()
+        run: npx playwright install --with-deps chromium
+      - name: Browser article and Social workflow
+        if: always()
+        run: node scripts/lab/staff-lab.mjs e2e e2e/article-social.spec.ts --retries=1
       - name: Stop isolated stack
         if: always()
         run: node scripts/lab/staff-lab.mjs down

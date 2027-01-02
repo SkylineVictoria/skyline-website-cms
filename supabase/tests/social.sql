@@ -606,7 +606,7 @@ select ok(not has_function_privilege('authenticated', 'skyline_private.social_fi
 select pg_temp.be(1);
 select throws_ok('select public.social_motion_reserve()', '54000', null, 'MOTION: zero budget refuses paid generation');
 select ok(pg_temp.why('{"kind":"carousel","lines":[]}'::jsonb) ~ '2 to 10', 'CAROUSEL: cannot approve without slides');
-select ok(pg_temp.why('{"kind":"carousel","platforms":["linkedin"],"lines":[]}') ~ 'Facebook and Instagram only', 'CAROUSEL: unsupported channel is refused');
+select ok(pg_temp.why('{"kind":"carousel","platforms":["linkedin"],"lines":[]}'::jsonb) ~ 'Facebook and Instagram only', 'CAROUSEL: unsupported channel is refused');
 select ok(pg_temp.why('{"kind":"carousel","lines":[{"mediaId":"fake","path":"other/media/a.jpg","alt":"A"},{"mediaId":"fake","path":"other/media/b.jpg","alt":"B"}]}'::jsonb) ~ 'Review every carousel picture', 'CAROUSEL: forged or wrong-tenant paths cannot be approved');
 reset role;
 insert into public.social_media(id,path,kind,mime,width,height) values

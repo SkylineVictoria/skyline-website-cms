@@ -11,7 +11,7 @@ select is(has_table_privilege('authenticated','public.admin_menu_items','update'
 select is(has_table_privilege('authenticated','public.admin_menu_items','delete'),false,'browser cannot delete menu');
 select is((select relrowsecurity from pg_class where oid='public.admin_menu_items'::regclass),true,'menu has RLS');
 -- 32 seeded rows plus later menu migrations (businesses, agents, students, staff item, Staff group, Jobs, HRMS pages, ...) on a full repo replay.
-select is((select count(*)::int from public.admin_menu_items),75,'desired menu seeded (75 with Finance › Commissions 20261211003000 on a full replay, 74 before it; 71 with aXcelerate Import 20261205160000; 70 with Finance › Invoices 20261128131517; 69 with Admissions › Qualifications 20261128003517; 68 with Finance + Payments 20261116170000 and Business Rules & Policies 20261120220000; 65 with Tickets, Bookings, Assessments 20261113430000; 49 with Document signing 20261110154917 and HRMS Locations 20261113090000, 58 with the External Integrations group and its eight pages 20261113180001, 59 with Application statuses 20261113280000)');
+select is((select count(*)::int from public.admin_menu_items),76,'desired menu seeded (76 with Website › Sections, theme and wording 20270102010000; 75 with Finance › Commissions 20261211003000 on a full replay, 74 before it; 71 with aXcelerate Import 20261205160000; 70 with Finance › Invoices 20261128131517; 69 with Admissions › Qualifications 20261128003517; 68 with Finance + Payments 20261116170000 and Business Rules & Policies 20261120220000; 65 with Tickets, Bookings, Assessments 20261113430000; 49 with Document signing 20261110154917 and HRMS Locations 20261113090000, 58 with the External Integrations group and its eight pages 20261113180001, 59 with Application statuses 20261113280000)');
 -- Seeded hidden: students (unimplemented group), media (unimplemented). 20261102095335: agent_users and agency_directory
 -- (replaced by Agencies > Businesses / Agents / Students). 20261103090000: courses (the group emptied when Course Catalogue
 -- moved under Website).
@@ -1060,6 +1060,7 @@ select is(
     ('public.cms_is_admin()'),
     ('public.cms_is_staff()'),
     ('public.cms_public_revision()'),
+    ('public.cms_website_public()'), -- WEBSITE-CMS-1: the published theme, wording and page sections of the public website
     ('public.cms_public_snapshot()'),
     ('public.course_batch_choices(text, text, date)'),
     ('public.course_enrolment_open(text, text)'),

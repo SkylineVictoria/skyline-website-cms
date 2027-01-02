@@ -386,7 +386,8 @@ select pg_temp.be(8);
 select public.hr_att_punch('break_start', 'lunch');
 select is(pg_temp.here('out')->>'state', 'out', 'punch out on lunch');
 select is(pg_temp.pay(8), 'punch_in/web,break_start/mobile,break_end/web,break_start/web,break_end/web,punch_out/web', 'every press once in pay, whichever way it came');
-select is((select row(count(*), bool_or(is_open), string_agg(array_to_string(flags, ','), ''))::text from hr.shifts(pg_temp.p(8), pg_temp.ago(1), pg_temp.ago(0))), '(1,f,"")', 'one closed pay shift with nothing to check');
+-- run on a Saturday or Sunday the shift carries the weekend flag, which is not something to check here
+select ok((select row(count(*), bool_or(is_open), string_agg(array_to_string(flags, ','), ''))::text from hr.shifts(pg_temp.p(8), pg_temp.ago(1), pg_temp.ago(0))) in ('(1,f,"")', '(1,f,weekend)'), 'one closed pay shift with nothing to check');
 -- if one of the two fails, neither is saved
 create function pg_temp.no() returns trigger language plpgsql as $$ begin raise exception 'pay is not available'; end $$;
 create trigger zz_no before insert on hr.time_events for each row execute function pg_temp.no();

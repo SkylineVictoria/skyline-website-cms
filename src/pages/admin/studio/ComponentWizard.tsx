@@ -10,6 +10,7 @@ import StudioContentEditor from "./StudioContent";
 import VersionLegend from "./VersionLegend";
 import { compliance, loadRegister, type RegRequirement, type RegSource } from "@/lib/studioCompliance";
 import PartPicker from "./PartPicker";
+import { setItemRules } from "@/lib/policyRules";
 import { policySteps } from "./PolicySteps";
 import LetterheadPicker from "./LetterheadPicker";
 import { KIND_LABEL, PICTURE_KINDS, pictureUrl, blankContent, byNumber, versionInUse, defaultOf, freeName, numberOf, studio, type ReleaseClass, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
@@ -40,7 +41,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
   const latest = (id: string, k: StudioKind) => (versions.filter((v) => v.item_id === id).sort(byNumber)[0]?.content ?? blankContent(k)) as StudioContent;
   const t0 = firstTarget(kinds[0]);
   // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
-  const [a, set, clear, resumed] = useWizardDraft(`studio-part2-${kinds.join("-")}${presetName ? `-${presetName}` : ""}`, { kind: kinds[0], target: t0, cls: "minor" as ReleaseClass, note: "", name: "", description: "", requirements: [] as string[], submit: true, publish: true, logoAsk: {} as LogoAnswers, content: (t0 ? latest(t0, kinds[0]) : blankContent(kinds[0])) as StudioContent });
+  const [a, set, clear, resumed] = useWizardDraft(`studio-part2-${kinds.join("-")}${presetName ? `-${presetName}` : ""}`, { kind: kinds[0], target: t0, cls: "minor" as ReleaseClass, note: "", name: "", description: "", requirements: [] as string[], rules: [] as string[], submit: true, publish: true, logoAsk: {} as LogoAnswers, content: (t0 ? latest(t0, kinds[0]) : blankContent(kinds[0])) as StudioContent });
   const targets = targetsOf(a.kind);
   const target = targets.find((i) => i.id === a.target);
   const [busy, setBusy] = useState(false);
@@ -127,6 +128,9 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
       // a new policy takes the approved letterhead that applies to it by itself (the server puts it on)
       const r = await studio<{ item: string }>("create", { kind: a.kind, name: a.name.trim(), description: a.description.trim(), content: a.content });
       for (const q of answers ? a.requirements : []) await compliance("link", { requirement: q, item: r.item });
+      // POLICY-RULE-VARIABLES: the rules ticked on the second page are kept with the policy (the server also reads its text for them)
+      // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value.
+      if (policyFlow && (a.rules ?? []).length) await setItemRules(r.item, a.rules ?? []).catch(() => undefined);
       // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
       if (a.submit || policyFlow) await studio("submit", { item: r.item, note: "Sent from the wizard" });
       // POLICY-STEPS: Publish it now makes it version 1.0.0.0 (the server checks who may approve)
@@ -139,7 +143,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
   const policyFlow = a.kind === "policy" && !target && kinds.length === 1;
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
-  const steps: WizardStep[] = policyFlow ? policySteps({ name: a.name, content: a.content, set: (c) => set({ content: c }), items, versions, onError: setError, publish: a.publish, setPublish: (v) => set({ publish: v }), defaults: shared.defaults }) : [
+  const steps: WizardStep[] = policyFlow ? policySteps({ name: a.name, content: a.content, set: (c) => set({ content: c }), items, versions, onError: setError, publish: a.publish, setPublish: (v) => set({ publish: v }), defaults: shared.defaults, rules: a.rules ?? [], setRules: (keys) => set({ rules: keys }) }) : [
     { id: "what", title: "What", needs: target ? (a.note.trim().length < 3 ? "Say what changed" : undefined) : a.name.trim().length < 2 ? "Give it a name" : nameTaken ? "That name is taken: pick another" : undefined, body: <>
       {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
       {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { const t = firstTarget(k); set({ kind: k, target: t, content: t ? latest(t, k) : blankContent(k) as StudioContent, requirements: [] }); }} data-testid={`part-kind-${k}`}

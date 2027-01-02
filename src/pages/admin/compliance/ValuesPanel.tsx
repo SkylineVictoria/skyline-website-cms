@@ -5,7 +5,7 @@
  */
 // rule-policy: technical compliance-values 2026-12-31 owner (COMPLIANCE-VALUES): display and steps; the database checks who may change a value and the legal limit (fixed rules COMPLIANCE-VALUES); no configurable value.
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
 import { isDefault, limitText, valueProblem, valueText, type ComplianceValue, type ValuePolicy, type ValuesList } from "@/lib/complianceValues";
@@ -44,7 +44,10 @@ export default function ValuesPanel({ readOnly, open, onOpen, onClose }: { readO
   const openPolicy = (id: string) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", "policies"); n.set("open", `policy:${id}`); return n; });
   const policies = (v: ComplianceValue) => v.policies.length
     // rule-policy: technical compliance-values-table 2026-12-31 owner (COMPLIANCE-VALUES-TABLE): display and steps of the compliance values table; the database decides what may be removed; no configurable value.
-    ? <ul className="flex flex-wrap gap-1">{v.policies.map((p) => <li key={p.id}><button type="button" onClick={() => openPolicy(p.id)} title="Open this policy" className="rounded-full border border-primary-200 bg-primary-50 px-2.5 py-1 text-left text-xs font-semibold text-primary-800 hover:bg-primary-100" data-testid={`value-policy-${v.key}`}>{p.title}{p.retired ? " (retired)" : ""}</button></li>)}</ul>
+    ? <ul className="flex flex-wrap gap-1">{v.policies.map((p) => <li key={p.id}>{p.studio
+      ? <Link to={`/admin/studio?open=${p.id}`} title="Open this policy in Document Studio" className="inline-block rounded-full border border-primary-200 bg-white px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-50" data-testid={`value-studio-policy-${v.key}`}>{p.title}</Link>
+      // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value.
+      : <button type="button" onClick={() => openPolicy(p.id)} title="Open this policy" className="rounded-full border border-primary-200 bg-primary-50 px-2.5 py-1 text-left text-xs font-semibold text-primary-800 hover:bg-primary-100" data-testid={`value-policy-${v.key}`}>{p.title}{p.retired ? " (retired)" : ""}</button>}</li>)}</ul>
     : <span className="text-xs text-foreground-500">None linked</span>;
 
   return (
@@ -183,7 +186,11 @@ function ValueDrawer({ v, all, canChange, why, onClose, onSaved, onPolicy }: { v
           <h4 className="font-semibold text-foreground-900">Policies that depend on this value</h4>
           {/* // rule-policy: technical compliance-values-table 2026-12-31 owner (COMPLIANCE-VALUES-TABLE): display and steps of the compliance values table; the database decides what may be removed; no configurable value. */}
           <p className="text-xs text-foreground-600">When you change the value, read these policies again: their wording may state the old number. A value with a policy linked cannot be deleted.</p>
-          {v.policies.length ? <ul className="space-y-1">{v.policies.map((p) => <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-background-200 bg-white px-3 py-2">
+          {/* POLICY-RULE-VARIABLES: Document Studio policies that use this value as a variable (kept by the policy itself, so not unlinked here) */}
+          {/* // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value. */}
+          {v.policies.some((p) => p.studio) ? <ul className="space-y-1" data-testid="value-studio-policies">{v.policies.filter((p) => p.studio).map((p) => <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-background-200 bg-white px-3 py-2">
+            <Link to={`/admin/studio?open=${p.id}`} className="font-medium text-primary-700 underline">{p.title}</Link><span className="text-xs text-foreground-600">Uses this value in Document Studio. It always prints the current value.</span></li>)}</ul> : null}
+          {v.policies.some((p) => !p.studio) ? <ul className="space-y-1">{v.policies.filter((p) => !p.studio).map((p) => <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-background-200 bg-white px-3 py-2">
             {/* // rule-policy: technical compliance-values-table 2026-12-31 owner (COMPLIANCE-VALUES-TABLE): display and steps of the compliance values table; the database decides what may be removed; no configurable value. */}
             <button type="button" className="text-left font-medium text-primary-700 underline" onClick={() => onPolicy(p.id)} data-testid="value-policy-open">{p.title}{p.retired ? " (retired)" : ""}</button>
             {/* // rule-policy: technical compliance-values-table 2026-12-31 owner (COMPLIANCE-VALUES-TABLE): display and steps of the compliance values table; the database decides what may be removed; no configurable value. */}

@@ -1,6 +1,7 @@
 // STUDIO-ONE-ENGINE (owner 2026-12-28): one exact policy version as it prints (title, its own version number, start date, wording with what
 // it includes, on the letterhead linked in that version), and its PDF. The same renderer makes the PDF, so what is shown is what prints.
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): a policy version as it prints, and what is missing (fixed rules STUDIO-ONE-ENGINE); display only, the server checks what is made.
+import PolicyRules from "./PolicyRules";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/pages/admin/components/ui";
 import { assemble, issueDocument, policyPdf, policyPrint } from "@/lib/studioTemplates";
@@ -61,5 +62,8 @@ export default function PolicyLook({ item, version, items, versions, onNotice, o
     {print.ask.some((v) => !typed[v.key]) ? <div className="grid gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs sm:grid-cols-3" data-testid="policy-look-ask"><p className="text-amber-900 sm:col-span-3">Not in the records: type them in to print it.</p>
       {print.ask.filter((v) => !typed[v.key] || document.activeElement?.getAttribute("name") === v.key).map((v) => <label key={v.id}>{v.label}<input name={v.key} className={FIELD} type={v.type === "date" ? "date" : "text"} value={typed[v.key] ?? ""} onChange={(e) => setTyped({ ...typed, [v.key]: e.target.value })} /></label>)}</div> : null}
     <LetterheadPreview content={lh?.content ?? { page: undefined }} versions={versions} body={body} />
+    {/* // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value. */}
+    {/* POLICY-RULE-VARIABLES (owner 2027-01-02): the rules this policy uses, with the value each has now */}
+    <PolicyRules item={item.id} canChange />
   </div>;
 }

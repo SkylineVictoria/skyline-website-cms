@@ -14,7 +14,7 @@ export interface ComplianceValue {
   // COMPLIANCE-VALUES-WIRED: what reads the value, in plain words (null = no check reads it yet)
   used_by: string | null;
 }
-export interface ValuePolicy { id: string; title: string; retired?: boolean }
+export interface ValuePolicy { id: string; title: string; retired?: boolean; /** POLICY-RULE-VARIABLES: a Document Studio policy that uses the value (its id is the Studio item) */ studio?: boolean }
 export interface ValuesList { admin: boolean; values: ComplianceValue[]; policies: ValuePolicy[] }
 
 /** A value as people read it: "10 working days", "80%", "permanent". */

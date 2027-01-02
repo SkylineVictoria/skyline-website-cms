@@ -6670,6 +6670,7 @@ test("WEBSITE-CMS: the home page, its colours and its wording come from the CMS,
   put("zz-courses", [{ id: "c-head", kind: "page_head", hidden: false, content: { intro: "ZZ courses intro" } }, { id: "c-all", kind: "course_catalogue", hidden: false, content: {} }]);
   put("zz-news", [{ id: "n-head", kind: "page_head", hidden: false, content: {} }, { id: "n-list", kind: "articles", hidden: false, content: { filters: true } }]);
   put("zz-events", [{ id: "e-head", kind: "page_head", hidden: false, content: {} }, { id: "e-list", kind: "events", hidden: false, content: { show_empty: true } }]);
+  sql(`delete from public.cms_navigation_items where id like 'zzm%'; insert into public.cms_navigation_items(id, parent_id, label, to_path, external, visible, sort) values ('zzm01',null,'ZZ Home','/',false,true,1),('zzm02',null,'ZZ Courses','/our-courses',false,true,2),('zzm03',null,'ZZ About the college','/about-us',false,true,3),('zzm04',null,'ZZ Students','',false,true,4),('zzm04a','zzm04','ZZ Student visa','/student-visa',false,true,1),('zzm05',null,'ZZ News and articles','/news',false,true,5),('zzm06',null,'ZZ Events and open days','/events',false,true,6),('zzm07',null,'ZZ Another long menu item','/about-us',false,true,7),('zzm08',null,'ZZ One more long menu item','/about-us',false,true,8),('zzm09',null,'ZZ Yet another menu item','/about-us',false,true,9),('zzm10',null,'ZZ Still one more item','/about-us',false,true,10),('zzm11',null,'','/about-us',false,true,11),('zzm12',null,'ZZ Last item','/events',false,true,12)`);
   sql(`delete from public.cms_articles where slug like 'zz-%'; delete from public.cms_events where title like 'ZZ %'`);
   sql(`update public.cms_theme set draft = jsonb_set(jsonb_set(draft, '{colours,button}', '"#b8460b"'), '{colours,button_text}', '"#ffffff"'); update public.cms_theme set published = draft; update public.cms_site_texts set value = 'Apply now' where key = 'header.apply'; update public.cms_site_texts set value = '' where key = 'cookie.text'`);
 
@@ -6689,8 +6690,32 @@ test("WEBSITE-CMS: the home page, its colours and its wording come from the CMS,
   await page.reload();
   await expect(page.getByRole("button", { name: "Local student" })).toHaveAttribute("aria-pressed", "true", { timeout: 40_000 });
   // search finds a page
-  await page.locator("header").getByRole("searchbox").fill("about");
-  await expect(page.locator("header").getByRole("link", { name: "About Us" })).toBeVisible();
+  await page.getByTestId("site-search-open").click();
+  await page.getByTestId("site-search-input").fill("about");
+  await expect(page.locator("#site-search").getByRole("link", { name: "About Us" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#site-search")).toHaveCount(0);
+  // WEBSITE-MENU: one row; what does not fit is under the last group; a group opens, and closes on Escape; the phone has the Menu button
+  const menu = page.getByTestId("site-menu");
+  await expect(menu.getByRole("link", { name: "ZZ Home" })).toBeVisible();
+  const box = async (name: string) => (await menu.getByText(name, { exact: true }).first().boundingBox())!;
+  expect((await box("ZZ Home")).y, "the menu is one row").toBe((await box("ZZ Courses")).y);
+  await expect(page.getByTestId("site-menu-more")).toBeVisible();                            // twelve items do not fit on one row
+  await menu.getByRole("button", { name: "ZZ Students" }).click();
+  await expect(page.getByTestId("site-menu-panel").getByRole("link", { name: "ZZ Student visa" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("site-menu-panel")).toHaveCount(0);
+  await page.getByTestId("site-menu-more").click();
+  await expect(page.getByRole("link", { name: "ZZ Last item" })).toBeVisible();              // an item that did not fit is still reachable
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId("site-menu")).toHaveCount(0);
+  await page.getByTestId("site-menu-open").click();
+  await expect(page.getByTestId("site-menu-list").getByRole("link", { name: "ZZ Last item" })).toBeVisible();
+  await page.getByTestId("site-menu-list").getByRole("button", { name: "ZZ Students" }).click();
+  await expect(page.getByTestId("site-menu-list").getByRole("link", { name: "ZZ Student visa" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), "no sideways scroll on a phone").toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // the CMS: edit the hero in the draft; visitors do not see it until Publish
   const admin = await createAdmin("website-cms");
@@ -6876,4 +6901,46 @@ test("EMPLOYER-JOBS: an employer signs in to their workspace and posts a job; it
   await page.getByTestId("board-approve").click();
   await expect.poll(() => sql(`select status from public.board_ads where employer_id = (select id from public.board_employers where abn = '${abn}')`)).toBe("live");
   sql(`delete from public.board_ads where employer_id in (select id from public.board_employers where abn = '${abn}'); delete from public.board_employers where abn = '${abn}'`);
+});
+
+// POLICY-RULE-VARIABLES (owner 2027-01-02: "when you start wizard second page give variables which are used in policy ... those must go on policy rules page")
+test("POLICY-RULE-VARIABLES: the policy wizard's second page offers the rules as variables; a policy shows its rules and Compliance, Rules shows the policy", async ({ page }) => {
+  test.setTimeout(240_000);
+  const admin = await createAdmin("policy-rules");
+  const client = await signedInClient(admin.email);
+  await letterheadInUse(client);
+  const tag = Date.now().toString(36);
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "policy", name: `ZZ Complaints policy ${tag}`, content: { html: "<p>We start assessing a complaint within {{compliance_complaints_start_working_days}}.</p>" } } });
+  expect(made.error, made.error?.message ?? "").toBeNull();
+  const item = (made.data as { item: string }).item;
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // the wizard: page two lists the rules with their values now, each with the variable to write
+  await page.goto("/admin/studio?s=library&a=policies");
+  await page.getByTestId("studio-new").click();
+  await page.getByTestId("studio-new-wizard").click();
+  await expect(page.getByTestId("wizard-step-rules")).toBeVisible({ timeout: 40_000 });
+  await page.getByTestId("wizard-next").click();
+  await expect(page.getByTestId("policy-rule-picker")).toBeVisible();
+  await expect(page.getByTestId("policy-rule-picker")).toContainText("{{compliance_privacy_request_days}}");
+  await expect(page.getByTestId("policy-rule-picker")).toContainText("30 days after the request");
+  await page.getByTestId("policy-rule-privacy.request_days").check();
+  await expect(page.getByTestId("policy-rule-picker")).toContainText("1 chosen");
+  await page.getByTestId("wizard-next").click();
+  await page.getByTestId("wizard-next").click();
+  await expect(page.getByTestId("policy-rule-chips")).toContainText("{{compliance_privacy_request_days}}");   // on the Write page: what to type
+  // a policy written with a rule variable shows that rule on its own page, with the value now
+  expect(sql(`select string_agg(setting_key || ':' || in_text, ',') from public.studio_item_rules where item_id = '${item}'`)).toBe("complaints.start_working_days:true");
+  await page.goto(`/admin/studio?s=library&a=policies&open=${item}`);
+  await expect(page.getByTestId("policy-rules")).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId("policy-rule-row-complaints.start_working_days")).toContainText("Written in the policy as a variable");
+  await page.getByTestId("policy-rules-change").click();
+  await page.getByTestId("policy-rules-drawer").getByTestId("policy-rule-privacy.request_days").check();
+  await page.getByTestId("policy-rules-save").click();
+  await expect(page.getByTestId("policy-rule-row-privacy.request_days")).toContainText("Chosen; not written in the text yet");
+  // the rules page names the policy under each value it uses
+  await page.goto("/admin/compliance?tab=rules");
+  await expect(page.getByTestId("values-table")).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId("value-row-complaints.start_working_days")).toContainText(`ZZ Complaints policy ${tag}`);
+  await expect(page.getByTestId("value-row-privacy.request_days")).toContainText(`ZZ Complaints policy ${tag}`);
 });

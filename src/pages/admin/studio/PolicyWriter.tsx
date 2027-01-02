@@ -5,13 +5,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { aiWrite, type HtmlOption } from "@/lib/studioAi";
 import { policyAsk } from "@/lib/policiesNeeded";
+import { ruleVariables, tokenText } from "@/lib/policyRules";
 import { dynamicVersion } from "@/lib/studioAssembly";
 import { docxToTemplateHtml } from "@/lib/docxImport";
 import { pdfToHtml } from "@/lib/pdfImport";
 
 const plain = (h: string) => h.replace(/<[^>]*>/g, "").trim();
 
-export default function PolicyWriter({ name, uses = [], html, onPick: pick, editor }: { name: string; uses?: string[]; html: string; onPick: (html: string, source?: { file: string; at: string }) => void; /** shown only once the policy is ready */ editor?: ReactNode }) {
+export default function PolicyWriter({ name, uses = [], ruleKeys = [], html, onPick: pick, editor }: { name: string; uses?: string[]; /** POLICY-RULE-VARIABLES: the rules chosen on the second page; the AI writes their variables where the policy states the value */ ruleKeys?: string[]; html: string; onPick: (html: string, source?: { file: string; at: string }) => void; /** shown only once the policy is ready */ editor?: ReactNode }) {
   // whatever the AI or the file says, the version printed is the version record's own (all four digits)
   const onPick = (h: string, source?: { file: string; at: string }) => pick(dynamicVersion(h), source);
   const [options, setOptions] = useState<HtmlOption[]>([]);
@@ -24,7 +25,8 @@ export default function PolicyWriter({ name, uses = [], html, onPick: pick, edit
   htmlNow.current = html;
   const write = (fill: boolean) => {
     setWriting(true); setError("");
-    aiWrite("policy", policyAsk(name, uses), "")
+    // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value.
+    (ruleKeys.length ? ruleVariables().catch(() => []) : Promise.resolve([])).then((all) => { const chosen = all.filter((v) => ruleKeys.includes(v.key)); return aiWrite("policy", policyAsk(name, uses) + (chosen.length ? ` Where the policy states one of these values, write its variable exactly as given instead of the number: ${chosen.map((v) => `${tokenText(v.token)} for "${v.label}" (now ${v.words})`).join("; ")}.` : ""), ""); })
       .then((o) => { setOptions(o); if (o[0] && (fill || !plain(htmlNow.current))) onPick(o[0].html); if (!o.length) setError("The AI gave no draft this time."); })
       .catch((e) => setError(e instanceof Error ? e.message : "The AI could not write it just now."))
       .finally(() => setWriting(false));

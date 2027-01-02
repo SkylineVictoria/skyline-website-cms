@@ -39,7 +39,7 @@ export default function PolicyVariables({ html, name, version = "1.0.0.0", organ
     {list.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200">{list.map((k) => { const c = from(k); return <li key={k} className="flex flex-wrap items-center gap-3 px-3 py-2">
       <span className="font-mono text-xs">{`{{${k}}}`}</span><span className="flex-1">{c?.label ?? words(k)}</span>
       <span className="text-xs text-foreground-500">e.g. {sampleFor(k, c, organisation ?? "", name, version)}</span>
-      <span className="text-xs text-foreground-500">{c ? "Filled in from the records" : "Filled in by the system"}</span></li>; })}</ul>
+      <span className="text-xs text-foreground-500">{c?.key.startsWith("compliance.") ? "Filled in from Compliance, Rules" : c ? "Filled in from the records" : "Filled in by the system"}</span></li>; })}</ul>
       // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
       : <p className="text-foreground-500">No variables: the policy reads the same everywhere.</p>}
     <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{letterhead ? "How it will look on the letterhead in use" : "How it will read"}</p>

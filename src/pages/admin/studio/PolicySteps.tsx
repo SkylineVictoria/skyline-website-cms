@@ -8,11 +8,12 @@ import { forPreview } from "@/lib/studioDesign";
 import StudioContentEditor, { LetterheadPreview, ReliesOn } from "./StudioContent";
 import PolicyWriter from "./PolicyWriter";
 import PolicyVariables from "./PolicyVariables";
+import { RuleChips, RulePicker } from "./PolicyRules";
 
 const tokens = (html: string) => [...new Set([...html.matchAll(/\{\{\s*([a-z0-9_.]+)\s*\}\}/gi)].map((m) => m[1]))];
 
 export function policySteps(p: { name: string; content: StudioContent; set: (c: StudioContent) => void; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void;
-  publish: boolean; setPublish: (v: boolean) => void; defaults: StudioDefault[] }): WizardStep[] {
+  publish: boolean; setPublish: (v: boolean) => void; defaults: StudioDefault[]; /** POLICY-RULE-VARIABLES: the compliance values the policy relies on (the second page) */ rules: string[]; setRules: (keys: string[]) => void }): WizardStep[] {
   const html = p.content.html ?? "";
   const parts = (Array.isArray((p.content as Record<string, unknown>).parts) ? (p.content as Record<string, unknown>).parts : []) as Array<{ role?: string; item?: string }>;
   const uses = parts.filter((x) => x.role === "includes" || x.role === "relies_on").map((x) => p.items.find((i) => i.id === x.item)?.name).filter((n): n is string => Boolean(n));
@@ -30,6 +31,8 @@ export function policySteps(p: { name: string; content: StudioContent; set: (c: 
       <p className="text-foreground-700">{lhName ? <>“{p.name}” prints on the letterhead in use, <strong>{lhName}</strong> <span className="font-mono">{lhVersion ? numberOf(lhVersion) : ""}</span>. It is connected by the system; when the letterhead changes, the policy's fourth digit moves.</> : <>No letterhead is in use yet, so “{p.name}” can be drafted but not published. Approve a letterhead and make it the default (Brand, Letterheads), then publish it.</>}</p>
       {lhContent ? <LetterheadPreview content={lhContent} versions={p.versions} /> : null}</div> },
     // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+    // rule-policy: technical policy-rule-variables 2027-01-02 owner (POLICY-RULE-VARIABLES): words and steps of a policy's rule variables; the database keeps and checks them; no configurable value.
+    { id: "rules", title: "Variables", body: <RulePicker value={p.rules} onChange={p.setRules} /> },
     { id: "inherit", title: "Included", body: <div className="space-y-2" data-testid="policy-step-inherit">
       {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
       <p className="text-sm text-foreground-700">Does “{p.name}” include the wording of another policy or clause, or rely on one? Pick them here, or press Continue if not.</p>
@@ -37,11 +40,12 @@ export function policySteps(p: { name: string; content: StudioContent; set: (c: 
       <ReliesOn kind="policy" value={p.content} onChange={p.set} items={p.items} versions={p.versions} /></div> },
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
     { id: "write", title: "Write", needs: html.replace(/<[^>]*>/g, "").trim() ? undefined : "Write the policy, or upload it", body: <div className="space-y-2" data-testid="policy-step-write">
-      <PolicyWriter name={p.name} uses={uses} html={html} onPick={(h, source) => p.set({ ...p.content, html: h, ...(source ? { source } : {}) })}
+      <RuleChips keys={p.rules} />
+      <PolicyWriter name={p.name} uses={uses} ruleKeys={p.rules} html={html} onPick={(h, source) => p.set({ ...p.content, html: h, ...(source ? { source } : {}) })}
         /* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */
         editor={<StudioContentEditor kind="policy" bare value={p.content} onChange={p.set} items={p.items} versions={p.versions} onError={p.onError} />} /></div> },
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
-    { id: "variables", title: "Variables", needs: problem || undefined, body: <PolicyVariables html={full} name={p.name} letterhead={lhContent} versions={p.versions} /> },
+    { id: "variables", title: "Check variables", needs: problem || undefined, body: <PolicyVariables html={full} name={p.name} letterhead={lhContent} versions={p.versions} /> },
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
     { id: "publish", title: "Preview and publish", needs: p.publish && !lhVersion ? "Approve a letterhead and make it the default first, or send this for approval" : undefined, body: <div className="space-y-2 text-sm" data-testid="policy-step-publish">
       {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
 import { Button, Card, Field, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -8,7 +8,9 @@ import DraftStatus from "@/pages/admin/components/DraftStatus";
 import { useDraft } from "@/pages/admin/lib/useDraft";
 import { NAV_LIMITS, validateNavigation } from "@/config/cmsLimits";
 import { normalizeCmsPath } from "@/lib/cmsPath";
-import { SiteHeaderView } from "@/components/feature/SiteHeader";
+import { WebsiteHeaderView } from "@/components/website/WebsiteHeader";
+import { loadPublicSiteData } from "@/lib/publicData";
+import { emptyWebsite, targetPath, websiteThemeStyle, type Website } from "@/lib/website";
 import { previewNavigation, publicLikeSettings } from "@/pages/admin/lib/previewModels";
 import { siteThemeFromSettings } from "@/pages/admin/lib/previewTheme";
 import { tenantThemeStyle } from "@/lib/tenantTheme";
@@ -29,6 +31,8 @@ export default function NavigationPage() {
   const [pickLabel, setPickLabel] = useState("");
   const [pickParent, setPickParent] = useState("top");
   const [previewWidth, setPreviewWidth] = useState(1280);
+  const [site, setSite] = useState<Website>(emptyWebsite);
+  useEffect(() => { loadPublicSiteData().then((loaded) => setSite(loaded.website), () => setSite(emptyWebsite)); }, []);
 
   const pagePath = (slug: string) => normalizeCmsPath(slug);
   const pageByPath = useMemo(() => new Map(data.pages.map((p) => [pagePath(p.slug), p] as const).filter(([path]) => path)), [data.pages]);
@@ -129,7 +133,7 @@ export default function NavigationPage() {
         <div className="flex flex-wrap items-center gap-2 border-b border-background-200 px-5 py-3">
           <i className="ri-eye-line text-primary-600" aria-hidden="true" />
           <h2 className="font-heading text-sm font-semibold text-foreground-950">Header preview</h2>
-          <span className="text-xs text-foreground-500">Live: unsaved edits, rendered by the public header. Narrow the window to see items move into "More".</span>
+          <span className="text-xs text-foreground-500">Live: unsaved edits, drawn by the website's own header. Items that do not fit move into the last group; choose the phone width to see the Menu button.</span>
           <div className="ml-auto flex items-center gap-2">
             <label htmlFor="header-preview-width" className="text-xs text-foreground-500">Window width</label>
             <Select id="header-preview-width" aria-label="Preview width" value={previewWidth} onChange={(e) => setPreviewWidth(Number(e.target.value))}>
@@ -137,17 +141,21 @@ export default function NavigationPage() {
               <option value={1280}>1280 px</option>
               <option value={1100}>1100 px</option>
               <option value={1024}>1024 px</option>
+              <option value={390}>390 px (phone)</option>
             </Select>
           </div>
         </div>
         <div className="min-h-[360px] overflow-x-auto bg-background-100 p-3">
           <div
             className="mx-auto font-body"
-            style={{ width: previewWidth, ...tenantThemeStyle(siteThemeFromSettings(data.settings)) }}
+            style={{ width: previewWidth, ...tenantThemeStyle(siteThemeFromSettings(data.settings)), ...websiteThemeStyle(site.theme, site.fonts) }}
             onClickCapture={(event) => { if ((event.target as Element).closest("a, button[type=submit]")) event.preventDefault(); }}
             onSubmitCapture={(event) => event.preventDefault()}
           >
-            <SiteHeaderView preview navigation={previewNavigation(items)} settings={publicLikeSettings(data.settings)} />
+            {/* WEBSITE-MENU (owner 2027-01-02): the preview is drawn by the website's own header, with the published theme and wording */}
+            {/* // rule-policy: technical website-menu 2027-01-02 owner (WEBSITE-MENU): the menu preview uses the public header; no configurable value. */}
+            <WebsiteHeaderView preview compact={previewWidth < 1024} navigation={previewNavigation(items)} texts={site.texts} applyTo={targetPath(site, "flow:application")} signInTo={targetPath(site, "flow:sign-in")}
+              settings={{ ...publicLikeSettings(data.settings), name: data.settings.name, codes: publicLikeSettings(data.settings).legal }} />
           </div>
         </div>
         <p className="border-t border-background-200 px-5 py-2 text-2xs text-foreground-500">The desktop menu appears at 1024 px and wider; below that visitors get the mobile menu. Course mega-menus and page links are not followed in the preview.</p>

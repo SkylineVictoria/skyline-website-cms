@@ -15,11 +15,12 @@ test("Articles: review AI draft, schedule, cancel, publish and reuse in Social",
     keywords: ["study"], intro: "Prepare a plan for your studies.", sections: [{ heading: "Study tips", paragraphs: ["Choose a quiet study space."] }],
     links: [], topics: ["Study planner"], captions: ["Plan your week", "Keep notes", "Review your lessons", "Organise your study space", "Read our study tips"],
   };
-  await page.route("**/functions/v1/social-maker", async route => {
-    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
+  await page.route("**/functions/v1/social-maker*", async route => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": route.request().headers()["access-control-request-headers"] || "authorization, apikey, content-type, x-client-info" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const request = route.request().postDataJSON();
     expect(request.action).toBe("blog");
-    return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, json: { draft, links: [] } });
+    return route.fulfill({ status: 200, contentType: "application/json", headers, body: JSON.stringify({ draft, links: [] }) });
   });
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
@@ -27,7 +28,10 @@ test("Articles: review AI draft, schedule, cancel, publish and reuse in Social",
   await page.getByTestId("article-new").click();
   const studio = page.getByTestId("blog-studio");
   await studio.getByLabel("Article brief").fill("Study tips");
+  const generated = page.waitForResponse(r => r.url().includes("/functions/v1/social-maker") && r.request().method() === "POST");
   await studio.getByRole("button", { name: "Generate article & SEO" }).click();
+  expect((await generated).status()).toBe(200);
+  await expect(studio.getByRole("button", { name: "Use as editable draft" }), await studio.innerText()).toBeVisible();
   await studio.getByRole("button", { name: "Use as editable draft" }).click();
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
   await expect(page.getByTestId("article-body")).toHaveValue(/## Study tips/);

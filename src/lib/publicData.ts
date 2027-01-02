@@ -1,8 +1,8 @@
 import { brandText } from "./brandText";
-import { CAREERS_LINK, withCareersLink } from "@/lib/jobs";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { otherRto, rto } from "@/lib/rto";
 import type { SiteTheme } from "@/lib/tenantTheme";
+import { emptyWebsite, readWebsite, type Website } from "@/lib/website";
 import { LOADER_STYLES, type LoaderStyle } from "@/config/cmsLimits";
 import { safeContentUrl } from "@/lib/contentUrl";
 import { indexCmsPages } from "@/lib/cmsPath";
@@ -149,6 +149,10 @@ export interface PublicSiteData {
   publicVersion?: number;
   courseContent?: Record<string, { description: string; sections: { title: string; body: string }[] }>;
   theme?: SiteTheme;
+  /** WEBSITE-CMS-1: the theme, wording, flows and page sections the CMS publishes. */
+  website: Website;
+  /** WEBSITE-CMS-2: each published course's own record (register and CRICOS fields), by its address. */
+  courseRecords: Record<string, Record<string, unknown>>;
   seo?: { path: string; title: string; description: string; keywords: string }[];
   settings: PublicSettings;
   navigation: NavItem[];
@@ -534,7 +538,10 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
 
   const { courses, featured } = buildCourseResults(courseRows, sectionRows, unitRows, attachmentRows);
   const courseColumns = buildCourseColumns(courses);
-  const settings = buildSettings(settingsRows, socialRows, other);
+  // WEBSITE-CMS-1 (owner 2027-01-02: "don't put anything in front end"): once the database holds the website, every value comes from it.
+  // A blank stays blank: no name, phone, address, link, map or wording is filled in from the code.
+  // rule-policy: technical website-cms-1 2027-01-02 owner (WEBSITE-CMS-1): the public site reads its settings, menu and footer from the database only; no configurable value here.
+  const settings = buildSettings(settingsRows, socialRows, true);
   settings.logo = other ? rto().logo : safeContentUrl(settings.logo, "image");
   settings.favicon = safeContentUrl(settings.favicon, "image");
   settings.signInUrl = safeContentUrl(settings.signInUrl);
@@ -544,19 +551,20 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
 
   return {
     publicVersion,
+    website: readWebsite(snapshot?.website),
+    courseRecords: Object.fromEntries(courseRows.map((row) => [str(row.slug), { ...row, _units: unitRows.filter((unit) => unit.course_id === row.id && unit.is_active !== false && !unit.archived_at) }])),
     courseContent: Object.fromEntries(courseRows.map((row) => [str(row.slug), { description: str(row.full_description), sections: sectionRows.filter((section) => section.course_id === row.id).map((section) => ({ title: str(section.title), body: str(section.body) })) }])),
     theme: other || settingsRows[0]?.theme_configured ? { primaryColor: str(settingsRows[0]?.primary_color), accentColor: str(settingsRows[0]?.accent_color) || undefined, loaderStyle: loaderStyleOf(settingsRows[0]?.loader_style), headingFont: str(settingsRows[0]?.heading_font), bodyFont: str(settingsRows[0]?.body_font) } : undefined,
     seo: (snapshot?.cms_seo ?? []).map((s: Row) => ({ path: str(s.path), title: str(s.title), description: str(s.description), keywords: str(s.keywords) })),
     settings,
-    navigation: other ? buildNavigation(navRows, courseColumns) : withCareersLink(buildNavigation(navRows, courseColumns), { ...CAREERS_LINK }),
-    footer: buildFooter(footerRows, other),
-    footerLinks: other ? footerLinks(footerRows[0]?.quick_links ?? []) : withCareersLink(footerLinks(footerRows[0]?.links_configured ? (footerRows[0]?.quick_links ?? []) : staticFooterLinks), { ...CAREERS_LINK }),
-    studentLinks: footerLinks(other || footerRows[0]?.links_configured ? (footerRows[0]?.student_links ?? []) : staticStudentLinks),
+    navigation: buildNavigation(navRows, courseColumns),
+    footer: buildFooter(footerRows, true),
+    footerLinks: footerLinks(footerRows[0]?.quick_links ?? []),
+    studentLinks: footerLinks(footerRows[0]?.student_links ?? []),
     courses,
     featuredCourses: featured.length ? featured : courses.slice(0, 6),
     courseCategories: orderCategories(courses.map((course) => course.category)),
-    // another organisation's home page is its own saved page; the first one's is built in
-    pages: buildPages(other ? pageRows.map((row) => (str(row.slug) === "/" ? { ...row, slug: "home" } : row)) : pageRows),
+    pages: buildPages(pageRows),
     documentGroups: buildDocumentGroups(documentRows),
     forms: buildForms(formRows, formFieldRows),
     backedByDatabase: true,
@@ -571,9 +579,11 @@ export async function loadPublicSiteData(): Promise<PublicSiteData> {
 export function fallbackSiteData(): PublicSiteData {
   if (otherRto()) {
     return { settings: buildSettings([], [], true), navigation: [], footer: buildFooter([], true), footerLinks: [], studentLinks: [], courses: [], featuredCourses: [], courseCategories: [],
-      pages: {}, documentGroups: [], forms: [], backedByDatabase: false };
+      pages: {}, documentGroups: [], forms: [], backedByDatabase: false, website: emptyWebsite, courseRecords: {} };
   }
   return {
+    website: emptyWebsite,
+    courseRecords: {},
     settings: buildSettings([], []),
     navigation: staticNavigation,
     footer: buildFooter([]),

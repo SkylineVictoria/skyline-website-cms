@@ -5,7 +5,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 do $one_rto$ declare r record; begin perform set_config('zz.slit', (select id::text from public.tenants where is_founding), true); perform set_config('app.tenant_id', current_setting('zz.slit'), true); for r in select tgrelid::regclass c, tgname from pg_trigger where tgfoid in ('tenancy.guard'::regproc, 'tenancy.person_link'::regproc, 'tenancy.person_member'::regproc, 'tenancy.agency_link'::regproc) loop execute format('alter table %s enable always trigger %I', r.c, r.tgname); end loop; end $one_rto$;
 create function pg_temp.rto(p text default null) returns void language sql as $rto$ select set_config('app.tenant_id', coalesce(p, current_setting('zz.slit')), true); $rto$;
 create function pg_temp.rto_files() returns void language sql as $rto$ insert into tenancy.files(bucket_id, name, tenant_id) select o.bucket_id, o.name, current_setting('app.tenant_id')::uuid from storage.objects o where not tenancy.shared_bucket(o.bucket_id) on conflict do nothing; $rto$;
-select plan(8);
+select plan(27);
 select lives_ok($$insert into cms_pages(id,slug,title,status) values('native-trigger-page','native-trigger-page','Fixture','Published')$$,'published page insert queues without document-only field');
 -- A course is published only when reportable (20261126124153: code, field of education, ANZSCO code, qualification level, delivery mode)
 -- with an active unit and an open intake (cms_courses_needs_intake stores an insert without them as Draft): insert as Draft, add both, publish.
@@ -19,6 +19,36 @@ select is((select count(*)::int from public_assistant_index_jobs where source_ke
 select lives_ok($$insert into cms_documents(id,name,status,assistant_publication_approved) values('native-trigger-doc','Private fixture','Published',false)$$,'unapproved published document remains excluded');
 select is((select count(*)::int from public_assistant_index_jobs where source_key='native-trigger-doc'),0,'unapproved document does not enqueue');
 select lives_ok($$update cms_pages set status='Draft' where id='native-trigger-page'$$,'page unpublication succeeds');
+-- WEBSITE-CMS-1 (owner 2027-01-02): the website's theme, sections and wording live in the database
+select is(jsonb_array_length(public.cms_theme_problems((select published from public.cms_theme where id = 1))), 0, 'WEBSITE-CMS-1: the theme published on day one has no hard-to-read pair');
+select is(public.cms_theme_problems(jsonb_set((select draft from public.cms_theme where id = 1), '{colours,button_text}', '"#c8560b"')) -> 0 ->> 'text', 'button_text', 'WEBSITE-CMS-1: button text too close to the button colour is flagged');
+select throws_ok($$select public.cms_theme_clean(jsonb_set((select draft from public.cms_theme where id = 1), '{colours,text}', '"red"'))$$, '23514', null, 'WEBSITE-CMS-1: a colour that is not a six-digit code is refused');
+select throws_ok($$select public.cms_theme_clean(jsonb_set((select draft from public.cms_theme where id = 1), '{heading_font}', '"Comic Sans"'))$$, '23514', null, 'WEBSITE-CMS-1: a font that is not on the list is refused');
+select throws_ok($$select public.cms_layout_clean('[{"id":"zz-one","kind":"cta","content":{"button1_label":"Go","button1_target":"https://example.com/form"}}]')$$, '23514', 'A button can open a page of the website or one of the existing flows, nothing else.', 'WEBSITE-CMS-1: a button cannot open an outside address or a form');
+select throws_ok($$select public.cms_layout_clean('[{"id":"zz-one","kind":"popup","content":{}}]')$$, '23514', null, 'WEBSITE-CMS-1: a section kind the website cannot draw is refused');
+select throws_ok($$select public.cms_layout_clean('[{"id":"zz-one","kind":"hero","content":{"image":"javascript:alert(1)"}}]')$$, '23514', null, 'WEBSITE-CMS-1: a picture must be a secure address');
+update public.cms_pages set status = 'Published' where id = 'native-trigger-page';
+select lives_ok($$insert into public.cms_page_layouts(page_id, draft, published) select 'native-trigger-page', x, x from (select public.cms_layout_clean('[{"id":"zz-one","kind":"cta","content":{"heading":"ZZ shown","button1_label":"Go","button1_target":"page:native-trigger-page","button2_label":"Apply","button2_target":"flow:application"}},{"id":"zz-two","kind":"text","hidden":true,"content":{"heading":"ZZ hidden"}}]') x) s$$, 'WEBSITE-CMS-1: a button may open a page of the site or an existing flow');
+select is((select jsonb_agg(s ->> 'id') from jsonb_array_elements(public.cms_public_snapshot() -> 'website' -> 'layouts' -> 'native-trigger-page') s), '["zz-one"]'::jsonb, 'WEBSITE-CMS-1: visitors get the published sections of a published page, without the hidden ones');
+select throws_ok($$select public.cms_theme_save((select draft from public.cms_theme where id = 1))$$, '42501', null, 'WEBSITE-CMS-1: only signed-in staff change the website');
+select ok(not has_table_privilege('anon', 'public.cms_theme', 'select') and not has_table_privilege('authenticated', 'public.cms_page_layouts', 'update') and has_function_privilege('anon', 'public.cms_website_public()', 'execute')
+  and not has_function_privilege('anon', 'public.cms_theme_publish()', 'execute'), 'WEBSITE-CMS-1: the tables are reached only through their functions; visitors can read what is published');
+update public.cms_pages set status = 'Draft' where id = 'native-trigger-page';
+-- the next start date is kept, never worked out while a visitor waits; a date that has passed is not shown
+update public.cms_courses set is_active = true where id = 'native-trigger-course';  -- the fixture course is stored switched off; the website lists active courses
+insert into public.website_course_starts(course_id, side, starts_on) values ('native-trigger-course', 'coe', public.course_intake_today() + 20), ('native-trigger-course', 'voe', public.course_intake_today() - 1);
+select is(public.cms_website_public() -> 'starts' -> 'native-trigger-course', jsonb_build_object('coe', public.course_intake_today() + 20), 'WEBSITE-CMS-1: the feed shows the kept start date that is still ahead, not one that has passed');
+select throws_ok($$select public.website_start_refresh('native-trigger-course', 'coe')$$, '42501', null, 'WEBSITE-CMS-1: only signed-in staff work the start dates out again');
+delete from public.website_course_starts where course_id = 'native-trigger-course';
+-- WEBSITE-CMS-2 (owner 2027-01-02): articles, events and the policies list
+select throws_ok($$select public.cms_article_save('{"title":"ZZ article"}')$$, '42501', null, 'WEBSITE-CMS-2: only signed-in staff write an article');
+insert into public.cms_articles(slug, title, summary, body, status, published_at) values ('zz-live', 'ZZ live article', 'ZZ summary', 'ZZ text', 'published', now()), ('zz-draft', 'ZZ draft article', 'ZZ summary', 'ZZ text', 'draft', null);
+select is((select jsonb_agg(a ->> 'slug') from jsonb_array_elements(public.cms_website_public() -> 'articles') a where a ->> 'slug' like 'zz-%'), '["zz-live"]'::jsonb, 'WEBSITE-CMS-2: visitors get published articles only');
+insert into public.cms_events(title, starts_at, status) values ('ZZ past event', now() - interval '2 days', 'published'), ('ZZ coming event', now() + interval '2 days', 'published'), ('ZZ draft event', now() + interval '2 days', 'draft');
+select is((select jsonb_agg(e ->> 'title') from jsonb_array_elements(public.cms_website_public() -> 'events') e where e ->> 'title' like 'ZZ %'), '["ZZ coming event"]'::jsonb, 'WEBSITE-CMS-2: an event shows while it is published and not over');
+select is(jsonb_typeof(public.cms_website_public() -> 'policies'), 'array', 'WEBSITE-CMS-2: the feed carries the list of current, approved policies');
+select ok(not has_table_privilege('anon', 'public.cms_articles', 'select') and not has_table_privilege('authenticated', 'public.cms_events', 'insert') and not has_function_privilege('anon', 'public.cms_article_publish(uuid, boolean)', 'execute'), 'WEBSITE-CMS-2: articles and events are reached only through their functions');
+select is((select count(*)::int from public.cms_section_kinds), 20, 'WEBSITE-CMS-2: twenty kinds of section');
 -- LMS rows block deleting a course (archive, not delete, 20261125030517+): the fixture removes its own intake and unit first.
 delete from intake_groups where intake_id in (select id from course_intakes where course_id='native-trigger-course');
 delete from intake_batches where intake_id in (select id from course_intakes where course_id='native-trigger-course');

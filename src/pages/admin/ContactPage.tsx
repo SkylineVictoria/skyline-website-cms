@@ -116,6 +116,14 @@ export default function ContactPage() {
         </div>
       </Card>
 
+      {/* WEBSITE-CMS-2 (owner 2027-01-02): the campus map the website shows is an address kept here, not in the code. */}
+      {/* // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): the map address field of the CMS; the website shows no map while it is blank; no configurable value. */}
+      <Card className="mt-5">
+        <Field label="Campus map (embed address)" hint="The address of the map shown in Contact details sections, starting with https://. In Google Maps: Share, Embed a map, and copy the address inside src. Leave blank to show no map.">
+          <TextInput value={draft.mapEmbedSrc ?? ""} onChange={(e) => set("mapEmbedSrc", e.target.value.trim())} placeholder="https://www.google.com/maps/embed?..." data-testid="contact-map" />
+        </Field>
+      </Card>
+
       <div className="mt-5">
         <CalendlyCard url={draft.calendlyUrl ?? ""} onUrlChange={(value) => set("calendlyUrl", value)} />
       </div>

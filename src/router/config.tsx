@@ -16,20 +16,14 @@ import { DrawerEscape, DrawerScreen } from "@/router/recordDrawer";
 import { AgencyAssessmentInDrawer, AssessmentInDrawer, StudentInDrawer } from "@/router/drawerRecords";
 import SiteLayout from "@/components/feature/SiteLayout";
 import Home from "@/pages/home/page";
-import ContentPageRoute from "@/pages/content/page";
 import CmsPageRoute from "@/pages/content/CmsPageRoute";
-import CoursesPage from "@/pages/courses/page";
+import ArticlePage from "@/pages/news/ArticlePage";
 import CourseDetailPage from "@/pages/course-detail/page";
-import ContactPage from "@/pages/contact/page";
 import EnrollPage from "@/pages/enroll/page";
 import BecomeAnAgentPage from "@/pages/become-an-agent/page";
-import AgentsPage from "@/pages/agents/page";
-import FormsPoliciesPage from "@/pages/forms-policies/page";
-import CareersPage from "@/pages/careers/page";
 import CareerDetailPage from "@/pages/careers/detail/page";
 import CareerApplyPage from "@/pages/careers/apply/page";
 import CmsFormPage from "@/pages/form/page";
-import { contentPages } from "@/data/pages";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import AcceptInvitePage from "@/pages/agency/accept-invite/page";
 import ApplicationInvitePage from "@/pages/agency/application-invite/page";
@@ -67,6 +61,7 @@ import DashboardPage from "@/pages/admin/DashboardPage";
 import AdminCoursesPage from "@/pages/admin/CoursesPage";
 import CourseEditorPage from "@/pages/admin/CourseEditorPage";
 import AdminPagesPage from "@/pages/admin/PagesPage";
+import WebsitePage from "@/pages/admin/website/WebsitePage";
 import NavigationPage from "@/pages/admin/NavigationPage";
 import FooterPage from "@/pages/admin/FooterPage";
 import SettingsPage from "@/pages/admin/SettingsPage";
@@ -182,22 +177,17 @@ const routes: RouteObject[] = [
     element: <SiteLayout />,
     children: [
       { index: true, element: <Home /> },
-      { path: "about-us", element: <ContentPageRoute data={contentPages["about-us"]} /> },
-      { path: "our-courses", element: <CoursesPage /> },
       { path: "courses/:slug", element: <CourseDetailPage /> },
-      { path: "information", element: <ContentPageRoute data={contentPages.information} /> },
-      { path: "student-visa", element: <ContentPageRoute data={contentPages["student-visa"]} /> },
-      { path: "oshc", element: <ContentPageRoute data={contentPages.oshc} /> },
-      { path: "forms-policies", element: <FormsPoliciesPage /> },
+      // WEBSITE-CMS-2 (owner 2027-01-02): a published article. Every other public page (courses, contact, agents, careers, policies,
+      // information pages, news, events) is a CMS page drawn from its sections by the last route below.
+      // rule-policy: technical website-cms-2 2027-01-02 owner (WEBSITE-CMS-2): route of an article page; no configurable value.
+      { path: "news/:slug", element: <ArticlePage /> },
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
       { path: "privacy-policy", element: <PrivacyPolicyPage /> },
       { path: "forms/:id", element: <CmsFormPage /> },
-      { path: "agents", element: <AgentsPage /> },
       { path: "become-an-agent", element: <BecomeAnAgentPage /> },
-      { path: "careers", element: <CareersPage /> },
       { path: "careers/:id", element: <CareerDetailPage /> },
       { path: "careers/:id/apply", element: <CareerApplyPage /> },
-      { path: "contact", element: <ContactPage /> },
       { path: "enroll-now", element: <EnrollPage /> },
       { path: "*", element: <CmsPageRoute /> },
     ],
@@ -380,6 +370,9 @@ const routes: RouteObject[] = [
           { path: "lms/batch/:id", element: <RequireAdmin><BatchDrawerPage /></RequireAdmin> },
           { path: "courses", element: <AdminCoursesPage /> },
           { path: "courses/:slug", element: <CourseEditorPage /> },
+          // WEBSITE-CMS-1 (owner 2027-01-02): Website > Sections, theme and wording (the database decides who may change them)
+          // rule-policy: technical website-cms-1 2027-01-02 owner (WEBSITE-CMS-1): route to the website builder screen; no configurable value.
+          { path: "website", element: <WebsitePage /> },
           { path: "pages", element: <AdminPagesPage /> },
           { path: "navigation", element: <NavigationPage /> },
           { path: "footer", element: <FooterPage /> },

@@ -27,9 +27,6 @@ export const courseCategories: string[] = [
   "Business & Management",
 ];
 
-/* Every category used by a course now has a matching filter tag, so each
-   filter reliably returns its courses. */
-export const visibleCourseCategories: string[] = courseCategories;
 
 export const courses: Course[] = [
   {
@@ -235,5 +232,3 @@ export const courses: Course[] = [
     theoryLocation: "L8, 310 King St, Melbourne, VIC 3000",
   },
 ];
-
-export const courseCount = courses.length;

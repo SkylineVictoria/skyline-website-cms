@@ -18,7 +18,7 @@ const PARTS: [string, string, RegExp][] = [
   ["digital_id", "Digital ID cards", /^\/(admin\/id-cards|(agency|staff)\/my-id|check-id)(\/|$)/],
   ["bookings", "Bookings", /^\/((admin|agency|staff)\/bookings|bookings|booking|book)(\/|$)/],
   ["assistant", "Website assistant", /^\/admin\/knowledge(\/|$)/],
-  ["website", "Website", /^\/(admin\/(pages|navigation|footer|forms|contact|seo)|our-courses|courses|about-us|information|student-visa|oshc|forms-policies|contact|forms)(\/|$)/],
+  ["website", "Website", /^\/(admin\/(website|pages|navigation|footer|forms|contact|seo)|our-courses|courses|about-us|information|student-visa|oshc|forms-policies|contact|forms|news|events)(\/|$)/],
 ];
 /** The name of the switched-off part an address belongs to, or null. */
 export const closedPart = (path: string): string | null => PARTS.find(([key, , match]) => !moduleOn(key) && match.test(path))?.[1] ?? null;

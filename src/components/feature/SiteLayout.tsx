@@ -9,8 +9,11 @@ import { organizationSchema, websiteSchema } from "@/data/seo";
 import { PublicSiteProvider } from "@/hooks/usePublicSite";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 import PublicAssistant from "./PublicAssistant";
-import RtoSitePage from "./RtoSitePage";
 import { tenantThemeStyle } from "@/lib/tenantTheme";
+import { websiteThemeStyle } from "@/lib/website";
+import WebsiteHeader from "@/components/website/WebsiteHeader";
+import WebsiteFooter from "@/components/website/WebsiteFooter";
+import CookieNotice from "@/components/website/CookieNotice";
 
 function ScrollToTop() {
   const location = useLocation();
@@ -92,26 +95,45 @@ function RouteRefresh() {
   return null;
 }
 
-/** Pages built from the organisation's own records are the same for everybody; the rest of an organisation's pages are its own saved words. */
-const FROM_RECORDS = /^\/(our-courses|courses\/[^/]+|forms\/[^/]+|enroll-now|careers(\/.*)?)\/?$/;
+/** WEBSITE-CMS-1: the fonts the published theme names are loaded from the address the CMS holds for each. */
+function ThemeFonts() {
+  const { data } = usePublicSite();
+  const sheets = data.website.fonts.map((font) => font.stylesheet).filter(Boolean).join("|");
+  useEffect(() => {
+    const links = sheets ? sheets.split("|").map((href) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet"; link.href = href; link.dataset.websiteFont = "1";
+      document.head.appendChild(link);
+      return link;
+    }) : [];
+    return () => links.forEach((link) => link.remove());
+  }, [sheets]);
+  return null;
+}
 
 function SiteLayoutInner() {
   const { data } = usePublicSite();
-  const { pathname } = useLocation();
+  // WEBSITE-CMS-1 (owner 2027-01-02): the site is drawn from the theme the CMS publishes. MULTI-TENANT: every
+  // organisation has its own theme, sections and wording, so all of them use the same pages.
+  // rule-policy: technical website-cms-1 2027-01-02 owner (WEBSITE-CMS-1): the published theme styles the whole public site; no configurable value here.
+  const themed = Boolean(data.website.theme);
+  const style = themed ? { ...tenantThemeStyle(data.theme), ...websiteThemeStyle(data.website.theme, data.website.fonts) } : tenantThemeStyle(data.theme);
   return (
-    <div className="site-public flex min-h-screen flex-col bg-background-50 font-body text-base" style={tenantThemeStyle(data.theme)}>
+    <div className={`site-public flex min-h-screen flex-col font-body text-base ${themed ? "bg-[var(--w-page-bg)] text-[var(--w-text)] [font-size:calc(1rem*var(--w-scale,1))]" : "bg-background-50"}`} style={style}>
       {!otherRto() ? <StructuredData data={[organizationSchema, websiteSchema]} /> : <StructuredData data={[
         { "@context": "https://schema.org", "@type": "EducationalOrganization", name: data.settings.name, url: window.location.origin, logo: data.settings.logo, email: data.settings.email, telephone: data.settings.phone, address: data.settings.address },
         { "@context": "https://schema.org", "@type": "WebSite", name: data.settings.name, url: window.location.origin },
       ]} />}
+      {themed ? <ThemeFonts /> : null}
       <ScrollProgress />
       <ScrollToTop />
       <RouteRefresh />
-      <SiteHeader />
-      <main className="flex-1">
-        {otherRto() && !FROM_RECORDS.test(pathname) ? <RtoSitePage path={pathname} /> : <Outlet />}
+      {themed ? <WebsiteHeader /> : <SiteHeader />}
+      <main id="content" className="flex-1">
+        <Outlet />
       </main>
-      <SiteFooter />
+      {themed ? <WebsiteFooter /> : <SiteFooter />}
+      {themed ? <CookieNotice /> : null}
       {moduleOn("assistant") ? <PublicAssistant /> : null}
       <BackToTop />
     </div>
